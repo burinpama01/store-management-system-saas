@@ -21,7 +21,9 @@ export interface DayStatusInput {
   profile?: {
     expectedStartTime?: string; // "HH:MM[:SS]"
     lateGraceMinutes: number;
-    workingDays: number[]; // 0=Sun..6=Sat
+    workingDays: number[]; // 0=Sun..6=Sat — ใช้เมื่อไม่ส่ง isWorkDate
+    /** วันทำงานตามวันที่ (ประวัติตาราง + การสลับ) — ส่งมาเมื่อมี ไม่อย่างนั้นใช้ workingDays ทุกวัน */
+    isWorkDate?: (date: string) => boolean;
   } | null;
   holidays: Set<string>; // YYYY-MM-DD
   leaveDates: Set<string>; // YYYY-MM-DD (from payroll leave adjustments)
@@ -93,6 +95,7 @@ export function computeDayStatuses(input: DayStatusInput): Map<string, DayStatus
   const scanFrom = input.scanFrom ?? `${month}-01`;
   const scanTo = input.scanTo ?? today;
   const workingDays = profile?.workingDays ?? [1, 2, 3, 4, 5];
+  const isWorkDate = profile?.isWorkDate ?? ((date: string) => workingDays.includes(weekdayOf(date)));
   const startMin = profile?.expectedStartTime ? expectedStartMinutes(profile.expectedStartTime) : null;
   const grace = profile?.lateGraceMinutes ?? 0;
 
@@ -152,7 +155,7 @@ export function computeDayStatuses(input: DayStatusInput): Map<string, DayStatus
       continue;
     }
     // Absent only on scheduled working days that have already passed and are inside the scanned range.
-    if (date <= today && date <= scanTo && workingDays.includes(weekdayOf(date))) {
+    if (date <= today && date <= scanTo && isWorkDate(date)) {
       out.set(date, "absent");
       continue;
     }

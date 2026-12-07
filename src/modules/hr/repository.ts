@@ -16,6 +16,7 @@ import type {
 } from "./types";
 import { DEFAULT_HR_SETTINGS } from "./types";
 import type { Database } from "@/server/integrations/supabase/database.types";
+import { attachStoreHistory, attachWorkSchedules, loadWorkSchedules } from "./working-days-repository";
 
 type ProfileRow = Database["public"]["Tables"]["employee_profiles"]["Row"];
 type AdjustmentRow = Database["public"]["Tables"]["payroll_adjustments"]["Row"];
@@ -105,7 +106,9 @@ export async function listEmployeeProfiles(storeId: string) {
     .select("*")
     .eq("store_id", storeId);
   if (error) return { data: null, error: mapError(error) };
-  return { data: (data ?? []).map(mapProfile), error: null };
+  // ประวัติวันทำงาน + การสลับ ติดไปกับโปรไฟล์ — ทุกหน้าที่คิดขาด/หยุดใช้ตารางตามวันที่ (ไม่ย้อนหลัง)
+  const schedules = await loadWorkSchedules(supabase, storeId, { scope: "employees" });
+  return { data: attachWorkSchedules((data ?? []).map(mapProfile), schedules), error: null };
 }
 
 export interface UpsertProfileInput {
@@ -193,14 +196,18 @@ export async function getStoreHrSettings(
     .select("*")
     .eq("store_id", storeId)
     .maybeSingle();
-  if (data) return mapHrSettings(data);
-  return {
-    storeId,
-    organizationId,
-    ...DEFAULT_HR_SETTINGS,
-    createdAt: "",
-    updatedAt: "",
-  };
+  const schedules = await loadWorkSchedules(supabase, storeId, { organizationId, scope: "store" });
+  if (data) return attachStoreHistory(mapHrSettings(data), schedules);
+  return attachStoreHistory(
+    {
+      storeId,
+      organizationId,
+      ...DEFAULT_HR_SETTINGS,
+      createdAt: "",
+      updatedAt: "",
+    },
+    schedules,
+  );
 }
 
 export interface UpsertHrSettingsInput {

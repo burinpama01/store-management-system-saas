@@ -1,3 +1,4 @@
+import type { DayOverride, DayOverrideMap, WorkingDayEntry } from "./working-days";
 export type PayType = "monthly" | "daily" | "hourly";
 /** ประเภทการจ้าง — แยกจากวิธีคิดเงิน (payType): ค่าทักษะ/อายุงาน/โบนัสยอดขาย ให้เฉพาะ permanent */
 export type EmploymentType = "permanent" | "daily" | "part_time" | "temporary";
@@ -19,8 +20,14 @@ export interface EmployeeProfile {
   lateGraceMinutes: number;
   latePenaltyAmount: number;
   absentPenaltyAmount: number;
-  /** Weekdays the employee is expected to work (0=Sun .. 6=Sat). */
+  /** Weekdays the employee is expected to work (0=Sun .. 6=Sat) — ชุดล่าสุดที่บันทึก */
   workingDays: number[];
+  /** ประวัติตารางวันทำงานพร้อมวันที่มีผล — ใช้ผ่าน working-days.ts เท่านั้น (ไม่โหลด = ใช้ workingDays ทุกวัน) */
+  workingDayHistory?: WorkingDayEntry[];
+  /** วันที่สลับวันหยุด: date → off/work */
+  dayOverrides?: DayOverrideMap;
+  /** แถวการสลับแบบเต็ม (มี swapGroup/หมายเหตุ) — ใช้แสดงรายการและยกเลิก */
+  dayOverrideRows?: DayOverride[];
   otEligible: boolean;
   /** รหัสพนักงาน (ไม่ซ้ำในสาขา) */
   employeeCode?: string;
@@ -100,6 +107,8 @@ export interface StoreHrSettings {
   backdatedRightsPerMonth: number;
   /** Weekdays the store is open (0=Sun .. 6=Sat). Default for the attendance calendar. */
   workingDays: number[];
+  /** ประวัติวันเปิดทำการพร้อมวันที่มีผล — ใช้ผ่าน working-days.ts เท่านั้น */
+  workingDayHistory?: WorkingDayEntry[];
   /** ข้อมูลนิติบุคคลบนสลิป — ว่าง = ใช้ชื่อ/ที่อยู่/เลขภาษีจากตั้งค่าใบเสร็จ */
   payslipLegalName?: string;
   payslipAddress?: string;

@@ -15,6 +15,9 @@ import {
 import { getStoreLocalDate } from "@/modules/attendance/date";
 import { nextMonthStart, listStoreHolidays } from "@/modules/attendance/repository";
 import { countBackdateRequestsInMonth, listBackdateRequests, type BackdateRequest } from "@/modules/attendance/backdate-requests";
+import { makeIsWorkDate } from "@/modules/hr/working-days";
+import { getAdvancedPayrollSettings } from "@/modules/hr/advanced/repository";
+import { buildSwapPanel, type SwapPanelData } from "./swap-panel-data";
 import { computeDayStatuses, employmentWindow, resignedBefore, type DayStatus } from "@/modules/attendance/calendar";
 import {
   getStoreHrSettings,
@@ -133,6 +136,8 @@ export default async function AttendancePage({
       expectedStartTime: ownProfile?.expectedStartTime,
       lateGraceMinutes: ownProfile?.lateGraceMinutes ?? 0,
       workingDays: effectiveWorkingDays,
+      // วันที่ผ่านมาใช้ตารางที่มีผลในวันนั้น + การสลับวันหยุด (ไม่ย้อนหลังเมื่อแก้ตาราง)
+      isWorkDate: makeIsWorkDate(ownProfile, hrSettings),
     },
     holidays: new Set(holidays.map((h) => h.date)),
     leaveDates: new Set(myLeaveDates),
@@ -159,6 +164,12 @@ export default async function AttendancePage({
   let teamDayStatus: Record<string, Record<string, DayStatus>> = {};
   let teamOtDays: CalendarOtDay[] = [];
   let pendingBackdateRequests: BackdateRequest[] = [];
+  // สลับวันหยุด: ปฏิทินส่วนตัวเห็นของตัวเอง · ผู้จัดการเห็นทั้งทีม + แผงสลับ
+  const toSwapDays = (rows: { userId: string; date: string; kind: "off" | "work" }[]) =>
+    rows.map((r) => ({ userId: r.userId, date: r.date, kind: r.kind }));
+  const mySwapDays = toSwapDays(ownProfile?.dayOverrideRows ?? []);
+  let teamSwapDays: { userId: string; date: string; kind: "off" | "work" }[] = [];
+  let swapPanel: SwapPanelData | null = null;
 
   if (canManage) {
     const params = await searchParams;
@@ -254,6 +265,7 @@ export default async function AttendancePage({
           expectedStartTime: profile?.expectedStartTime,
           lateGraceMinutes: profile?.lateGraceMinutes ?? 0,
           workingDays: profile?.workingDays?.length ? profile.workingDays : storeWorkingDays,
+          isWorkDate: makeIsWorkDate(profile, hrSettings),
         },
         holidays: calHolidays,
         leaveDates: new Set(
@@ -271,6 +283,17 @@ export default async function AttendancePage({
       }
     }
     teamDayStatus = statusByDate;
+
+    const allRows = profiles.flatMap((p) => p.dayOverrideRows ?? []);
+    teamSwapDays = toSwapDays(allRows.filter((r) => members.some((m) => m.userId === r.userId)));
+    const advSettings = await getAdvancedPayrollSettings(ctx.storeId).catch(() => null);
+    swapPanel = buildSwapPanel({
+      members,
+      profiles,
+      rows: allRows,
+      today,
+      weeklyStartDay: advSettings?.weeklyStartDay ?? 1,
+    });
   }
 
   return (
@@ -307,6 +330,9 @@ export default async function AttendancePage({
       branchFilter={branchFilter}
       myOtDays={myOtDays}
       teamOtDays={teamOtDays}
+      mySwapDays={mySwapDays}
+      teamSwapDays={teamSwapDays}
+      swapPanel={swapPanel}
     />
     </>
   );

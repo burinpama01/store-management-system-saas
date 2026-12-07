@@ -76,6 +76,7 @@ export async function getAdvanceAvailability(input: {
     const worked = workedDayPay(line, profile, cycle.start, today, {
       rateBasis: settings.weeklyRateBasis,
       storeWorkingDays: result.hrSettings.workingDays,
+      storeWorkingDayHistory: result.hrSettings.workingDayHistory,
       payCycleStartDay: settings.payCycleStartDay,
       payDay: settings.payDay,
     });
