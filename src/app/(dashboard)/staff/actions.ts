@@ -19,6 +19,8 @@ import { getAdvancedPayrollAccess } from "@/modules/hr/advanced/store-payroll";
 import { recordPayRateChange, setEmployeeSkills, listStoreSkills } from "@/modules/hr/advanced/repository";
 import { pushPayrollNotification, formatBaht } from "@/modules/hr/advanced/notify";
 import { listEmployeeProfiles } from "@/modules/hr/repository";
+import { BACKDATE_ROLES, recordWorkingDaysChange, resolveEffectiveFrom } from "@/modules/hr/working-days-repository";
+import { normalizeWeekdays, sameWeekdays } from "@/modules/hr/working-days";
 import type { PayType, AdjustmentType } from "@/modules/hr/types";
 import type { Role } from "@/modules/tenants/types";
 
@@ -112,6 +114,44 @@ export async function saveEmployeeProfileAction(formData: FormData): Promise<{ e
         before.dailyRate !== dailyRate ||
         before.hourlyRate !== hourlyRate);
 
+    // วันทำงานประจำแบบมีวันที่มีผล — บันทึกประวัติก่อนโปรไฟล์: ถ้าประวัติล้ม โปรไฟล์ต้องไม่เปลี่ยน
+    // (ไม่อย่างนั้นคอลัมน์จะเป็นชุดใหม่ แต่ประวัติยังชี้ชุดเดิม → แก้แล้วไม่มีผล)
+    const nextWorkingDays = normalizeWeekdays(workingDays);
+    const workingDaysChanged = !before || !sameWeekdays(before.workingDays, nextWorkingDays);
+    let workingDaysEffectiveFrom: string | null = null;
+    if (workingDaysChanged) {
+      const eff = await resolveEffectiveFrom({
+        raw: String(formData.get("workingDaysEffectiveFrom") ?? ""),
+        today,
+        storeId: ctx.storeId,
+        canBackdate: BACKDATE_ROLES.has(ctx.role),
+      });
+      if (eff.error || !eff.date) return { error: eff.error ?? "วันที่มีผลไม่ถูกต้อง" };
+      workingDaysEffectiveFrom = eff.date;
+      const hist = await recordWorkingDaysChange({
+        storeId: ctx.storeId,
+        organizationId: ctx.organizationId,
+        userId,
+        previous: before ? normalizeWeekdays(before.workingDays) : null,
+        next: nextWorkingDays,
+        effectiveFrom: eff.date,
+        actorUserId: user.id,
+      });
+      if (hist.error) {
+        await logSystemEvent({
+          level: "error",
+          source: "hr.working-days",
+          action: "saveEmployeeProfile.workingDays",
+          message: `บันทึกประวัติวันทำงานไม่สำเร็จ: ${hist.error}`,
+          organizationId: ctx.organizationId,
+          storeId: ctx.storeId,
+          actorUserId: user.id,
+          context: { userId, effectiveFrom: eff.date },
+        });
+        return { error: "บันทึกวันทำงานไม่สำเร็จ ลองใหม่อีกครั้ง" };
+      }
+    }
+
     const result = await upsertEmployeeProfile({
       storeId: ctx.storeId,
       organizationId: ctx.organizationId,
@@ -125,17 +165,49 @@ export async function saveEmployeeProfileAction(formData: FormData): Promise<{ e
       lateGraceMinutes,
       latePenaltyAmount,
       absentPenaltyAmount,
-      workingDays: [...new Set(workingDays)].sort(),
+      workingDays: nextWorkingDays,
       otEligible,
       identity,
       advanced,
     });
     if (result.error) {
+      if (workingDaysChanged && workingDaysEffectiveFrom) {
+        // ประวัติบันทึกไปแล้วแต่โปรไฟล์ล้ม — การคิดเงิน/ปฏิทินใช้ประวัติ (ชุดใหม่) แต่ฟอร์มยังโชว์ชุดเดิมจนกว่าจะบันทึกใหม่สำเร็จ
+        await logSystemEvent({
+          level: "warn",
+          source: "hr.working-days",
+          action: "saveEmployeeProfile.partialWrite",
+          message: "บันทึกประวัติวันทำงานแล้ว แต่บันทึกโปรไฟล์ไม่สำเร็จ (คอลัมน์ working_days ยังเป็นชุดเดิม)",
+          organizationId: ctx.organizationId,
+          storeId: ctx.storeId,
+          actorUserId: user.id,
+          context: { userId, effectiveFrom: workingDaysEffectiveFrom, to: nextWorkingDays, code: result.error.code ?? null },
+        });
+      }
       if (result.error.code === "23505") return { error: "รหัสพนักงานนี้มีคนใช้แล้วในสาขานี้" };
       if (result.error.code === "23514") {
         return { error: "ข้อมูลขัดกัน: วันออกงานต้องไม่ก่อนวันเริ่มงาน (ตรวจวันเริ่มงานที่ระบบตั้งให้ด้วย) หรือข้อความยาวเกิน" };
       }
       return { error: result.error.userMessage };
+    }
+
+    if (workingDaysChanged && workingDaysEffectiveFrom) {
+      await logSystemEvent({
+        level: "info",
+        source: "hr.working-days",
+        action: "saveEmployeeProfile.workingDays",
+        message: `เปลี่ยนวันทำงานประจำ มีผล ${workingDaysEffectiveFrom}`,
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        actorUserId: user.id,
+        context: {
+          userId,
+          from: before ? normalizeWeekdays(before.workingDays) : null,
+          to: nextWorkingDays,
+          effectiveFrom: workingDaysEffectiveFrom,
+          backdated: workingDaysEffectiveFrom < today,
+        },
+      });
     }
 
     // ประวัติเรท (R13): เปลี่ยนเรท + เลือกวันมีผล → งวดเก่าคิดเรทเดิม, กลางงวดคิดตามวันจริง (R29)

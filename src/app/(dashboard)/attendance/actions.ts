@@ -25,9 +25,16 @@ import {
 import {
   addPayrollAdjustment,
   deletePayrollAdjustment,
+  getStoreHrSettings,
   updateStoreWorkingDays,
 } from "@/modules/hr/repository";
 import { listStoreMemberships } from "@/modules/settings/repository";
+import {
+  BACKDATE_ROLES,
+  recordStoreWorkingDaysChange,
+  resolveEffectiveFrom,
+} from "@/modules/hr/working-days-repository";
+import { normalizeWeekdays, sameWeekdays } from "@/modules/hr/working-days";
 import { getOpenCashSession } from "@/modules/cashflow/repository";
 import { getStoreLocalDate, storeDateTimeToUtc } from "@/modules/attendance/date";
 import { parseClockLocation, validateAttendanceGpsPolicy } from "@/modules/attendance/policy";
@@ -533,12 +540,54 @@ export async function saveAttendanceSettingsAction(
 export async function saveStoreWorkingDaysAction(formData: FormData): Promise<{ error: string | null }> {
   try {
     await requirePermission("attendance.manage");
-    const { ctx } = await getStoreContext();
+    const { user, ctx } = await getStoreContext();
     const raw = formData.getAll("workingDays").map((v) => Number(String(v)));
-    const workingDays = [...new Set(raw)]
-      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-      .sort((a, b) => a - b);
+    const workingDays = normalizeWeekdays(raw);
     if (workingDays.length === 0) return { error: "ต้องเลือกวันเปิดทำการอย่างน้อย 1 วัน" };
+    // วันเปิดทำการแบบมีวันที่มีผล — วันก่อนหน้ายังคิดตามชุดเดิม (บันทึกประวัติก่อน ล้ม = ไม่เปลี่ยน)
+    const today = getStoreLocalDate(ctx.storeTimezone);
+    const before = await getStoreHrSettings(ctx.storeId, ctx.organizationId);
+    if (!sameWeekdays(before.workingDays, workingDays)) {
+      const eff = await resolveEffectiveFrom({
+        raw: String(formData.get("effectiveFrom") ?? ""),
+        today,
+        storeId: ctx.storeId,
+        canBackdate: BACKDATE_ROLES.has(ctx.role),
+      });
+      if (eff.error || !eff.date) return { error: eff.error ?? "วันที่มีผลไม่ถูกต้อง" };
+      const hist = await recordStoreWorkingDaysChange({
+        storeId: ctx.storeId,
+        organizationId: ctx.organizationId,
+        // ร้านที่ยังไม่เคยบันทึกตั้งค่า HR = ใช้ค่าเริ่มต้น (createdAt ว่าง) ก็ถือเป็นตารางเดิม
+        previous: normalizeWeekdays(before.workingDays),
+        next: workingDays,
+        effectiveFrom: eff.date,
+        actorUserId: user.id,
+      });
+      if (hist.error) {
+        await logSystemEvent({
+          level: "error",
+          source: "hr.working-days",
+          action: "saveStoreWorkingDays",
+          message: `บันทึกประวัติวันเปิดทำการไม่สำเร็จ: ${hist.error}`,
+          organizationId: ctx.organizationId,
+          storeId: ctx.storeId,
+          actorUserId: user.id,
+          context: { effectiveFrom: eff.date },
+        });
+        return { error: "บันทึกวันเปิดทำการไม่สำเร็จ ลองใหม่อีกครั้ง" };
+      }
+      await logSystemEvent({
+        level: "info",
+        source: "hr.working-days",
+        action: "saveStoreWorkingDays",
+        message: `เปลี่ยนวันเปิดทำการ มีผล ${eff.date}`,
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        actorUserId: user.id,
+        context: { from: normalizeWeekdays(before.workingDays), to: workingDays, effectiveFrom: eff.date },
+      });
+    }
     const result = await updateStoreWorkingDays(ctx.storeId, ctx.organizationId, workingDays);
     if (result.error) return { error: result.error.userMessage };
     revalidatePath("/attendance", "page");

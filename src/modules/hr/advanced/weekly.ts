@@ -10,6 +10,7 @@ import type { EmployeeProfile, StoreHrSettings } from "../types";
 import type { AdvancedPayrollLine } from "./compute";
 import { addDays, periodContaining } from "./pay-cycle";
 import { allocateAdvanceDeduction, type AdvanceDue } from "./salary-advance";
+import { baseWorkingDaysOn, countScheduledDays, type WorkingDayEntry } from "../working-days";
 
 export type PayFrequency = "monthly" | "weekly" | "weekly_advance";
 export const PAY_FREQUENCIES: PayFrequency[] = ["monthly", "weekly", "weekly_advance"];
@@ -20,6 +21,15 @@ export const PAY_FREQUENCY_LABEL: Record<PayFrequency, string> = {
 };
 
 export type WeeklyRateBasis = "profile" | "working_days";
+
+/** ตารางของร้านสำหรับคิดเรทรายวัน (พนักงานที่ไม่ได้ตั้งวันทำงานเองใช้ของร้าน) */
+export interface RateScheduleOpts {
+  storeWorkingDays: number[];
+  /** ประวัติวันเปิดทำการ — ไม่ส่ง = ใช้ storeWorkingDays ทุกวัน */
+  storeWorkingDayHistory?: WorkingDayEntry[];
+  payCycleStartDay: number;
+  payDay: number;
+}
 export const WEEKLY_RATE_BASES: WeeklyRateBasis[] = ["profile", "working_days"];
 
 export const WEEKDAY_FULL_LABELS = ["อาทิตย์", "จันทร์", "อังคาร", "พุธ", "พฤหัสบดี", "ศุกร์", "เสาร์"];
@@ -68,30 +78,25 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function eachDate(from: string, to: string): string[] {
-  const out: string[] = [];
-  for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
-  return out;
-}
-
 /**
  * ค่าแรงต่อวันของพนักงานเงินเดือน
  *   profile: เรทรายวันในโปรไฟล์ (ถ้าตั้ง) ไม่ตั้ง = เงินเดือน ÷ 30
  *   working_days: เงินเดือน ÷ วันทำงานตามตารางในงวดเดือนที่วันนั้นอยู่ (ตารางของคน ว่าง = ของร้าน)
+ *   ตารางนับตามที่มีผลในแต่ละวัน (ประวัติวันทำงาน) ไม่รวมการสลับวันหยุด
  */
 export function monthlyDailyRate(
-  profile: Pick<EmployeeProfile, "monthlySalary" | "dailyRate" | "workingDays">,
+  profile: Pick<EmployeeProfile, "monthlySalary" | "dailyRate" | "workingDays" | "workingDayHistory">,
   date: string,
-  opts: { basis: WeeklyRateBasis; storeWorkingDays: number[]; payCycleStartDay: number; payDay: number },
+  opts: RateScheduleOpts & { basis: WeeklyRateBasis },
 ): number {
   if (opts.basis === "profile") {
     if (profile.dailyRate > 0) return profile.dailyRate;
     return profile.monthlySalary > 0 ? profile.monthlySalary / 30 : 0;
   }
   if (!(profile.monthlySalary > 0)) return 0;
-  const working = profile.workingDays.length > 0 ? profile.workingDays : opts.storeWorkingDays;
+  const store = { workingDays: opts.storeWorkingDays, workingDayHistory: opts.storeWorkingDayHistory };
   const period = periodContaining(date, opts.payCycleStartDay, opts.payDay);
-  const scheduled = eachDate(period.start, period.end).filter((d) => working.includes(weekday(d))).length;
+  const scheduled = countScheduledDays(period.start, period.end, (d) => baseWorkingDaysOn(profile, store, d));
   return scheduled > 0 ? profile.monthlySalary / scheduled : profile.monthlySalary / 30;
 }
 
@@ -142,12 +147,12 @@ export interface WorkedDayPay {
  */
 export function workedDayPay(
   line: Pick<AdvancedPayrollLine, "days" | "basePay">,
-  profile: Pick<EmployeeProfile, "payType" | "monthlySalary" | "dailyRate" | "workingDays">,
+  profile: Pick<EmployeeProfile, "payType" | "monthlySalary" | "dailyRate" | "workingDays" | "workingDayHistory">,
   from: string,
   to: string,
-  opts: { rateBasis: WeeklyRateBasis; storeWorkingDays: number[]; payCycleStartDay: number; payDay: number },
+  opts: RateScheduleOpts & { rateBasis: WeeklyRateBasis },
 ): WorkedDayPay {
-  const input = { hrSettings: { workingDays: opts.storeWorkingDays }, rateBasis: opts.rateBasis, payCycleStartDay: opts.payCycleStartDay, payDay: opts.payDay };
+  const input = { rateBasis: opts.rateBasis, payCycleStartDay: opts.payCycleStartDay, payDay: opts.payDay };
     const days: WeeklyPayoutDay[] = line.days
       .filter((d) => d.date >= from && d.date <= to)
       .map((d) => ({ date: d.date, status: d.status, units: d.status === "full" ? 1 : d.status === "half" ? 0.5 : 0, pay: 0 }));
@@ -162,7 +167,8 @@ export function workedDayPay(
         if (!d.units) continue;
         const rate = monthlyDailyRate(profile, d.date, {
           basis: input.rateBasis,
-          storeWorkingDays: input.hrSettings.workingDays,
+          storeWorkingDays: opts.storeWorkingDays,
+          storeWorkingDayHistory: opts.storeWorkingDayHistory,
           payCycleStartDay: input.payCycleStartDay,
           payDay: input.payDay,
         });
@@ -193,7 +199,7 @@ export interface WeeklyComputeInput {
   /** บรรทัดเงินเดือนที่คิดทั้งร้านช่วง week.start–week.end */
   lines: AdvancedPayrollLine[];
   profiles: EmployeeProfile[];
-  hrSettings: Pick<StoreHrSettings, "workingDays">;
+  hrSettings: Pick<StoreHrSettings, "workingDays" | "workingDayHistory">;
   rateBasis: WeeklyRateBasis;
   payCycleStartDay: number;
   payDay: number;
@@ -215,6 +221,7 @@ export function computeWeeklyPayouts(input: WeeklyComputeInput): WeeklyPayout[] 
     const { days, fullDays, halfDays, workedDays, basePay } = workedDayPay(line, profile, input.week.start, input.week.end, {
       rateBasis: input.rateBasis,
       storeWorkingDays: input.hrSettings.workingDays,
+      storeWorkingDayHistory: input.hrSettings.workingDayHistory,
       payCycleStartDay: input.payCycleStartDay,
       payDay: input.payDay,
     });
