@@ -456,7 +456,7 @@ function mapPeriod(r: Record<string, unknown>): PayrollPeriodRow {
   };
 }
 
-export async function listPayrollPeriods(storeId: string, limit = 24): Promise<PayrollPeriodRow[]> {
+export async function listPayrollPeriods(storeId: string, limit = 48): Promise<PayrollPeriodRow[]> {
   const db = await service();
   const { data } = await db
     .from("payroll_periods")
@@ -467,13 +467,15 @@ export async function listPayrollPeriods(storeId: string, limit = 24): Promise<P
   return ((data ?? []) as Record<string, unknown>[]).map(mapPeriod);
 }
 
-export async function getPayrollPeriod(storeId: string, periodStart: string): Promise<PayrollPeriodRow | null> {
+/** งวดระบุด้วยวันเริ่ม+วันจบ (รอบรายคน: งวดเชื่อมอาจเริ่มวันเดียวกับงวดของอีกรอบ) */
+export async function getPayrollPeriod(storeId: string, periodStart: string, periodEnd: string): Promise<PayrollPeriodRow | null> {
   const db = await service();
   const { data } = await db
     .from("payroll_periods")
     .select("*")
     .eq("store_id", storeId)
     .eq("period_start", periodStart)
+    .eq("period_end", periodEnd)
     .maybeSingle();
   return data ? mapPeriod(data) : null;
 }
@@ -497,9 +499,11 @@ export async function savePeriodSnapshot(input: {
   payDate: string;
   closedBy: string | null;
   slips: PayslipSnapshotInsert[];
+  /** งวดเชื่อม = YYYYMMDD ของวันจบ (กันเลขสลิปซ้ำกับงวดปกติที่จบเดือนเดียวกัน) */
+  bridge: boolean;
 }): Promise<{ periodId: string | null; revision: number; alreadyClosed: boolean; error: string | null }> {
   const db = await service();
-  const { data, error } = await db.rpc("close_payroll_period_snapshot", {
+  const args = {
     p_organization_id: input.organizationId,
     p_store_id: input.storeId,
     p_period_start: input.periodStart,
@@ -507,7 +511,13 @@ export async function savePeriodSnapshot(input: {
     p_pay_date: input.payDate,
     p_closed_by: input.closedBy,
     p_slips: input.slips.map((s) => ({ user_id: s.userId, net_pay: s.netPay, data: s.data })),
-  });
+  };
+  const docYm = input.periodEnd.replace(/-/g, "").slice(0, input.bridge ? 8 : 6);
+  let { data, error } = await db.rpc("close_payroll_period_snapshot_v2", { ...args, p_doc_ym: docYm });
+  // migration รอบเงินเดือนรายคนยังไม่ขึ้น → ตัวเดิม (งวดของร้านเท่านั้น ไม่มีงวดเชื่อม)
+  if (error && (error.code === "PGRST202" || /close_payroll_period_snapshot_v2/.test(error.message ?? ""))) {
+    ({ data, error } = await db.rpc("close_payroll_period_snapshot", args));
+  }
   if (error) return { periodId: null, revision: 0, alreadyClosed: false, error: mapError(error).userMessage };
   const r = (data ?? {}) as { status?: string; period_id?: string; revision?: number };
   return {

@@ -32,7 +32,9 @@ import {
 } from "@/modules/hr/advanced/repository";
 import { getAdvancedPayrollAccess } from "@/modules/hr/advanced/store-payroll";
 import { closePayrollPeriodForStore } from "@/modules/hr/advanced/close-period";
-import { businessDate, isPeriodDue, periodContaining } from "@/modules/hr/advanced/pay-cycle";
+import { businessDate, isPeriodDue } from "@/modules/hr/advanced/pay-cycle";
+import { isInPeriod, periodKey, userPeriodContaining } from "@/modules/hr/advanced/employee-pay-cycle";
+import { loadStorePayCycles } from "@/modules/hr/advanced/pay-cycle-repository";
 import { listStoreManagerUserIds, pushPayrollNotification } from "@/modules/hr/advanced/notify";
 import { recentWeeks, weekContaining } from "@/modules/hr/advanced/weekly";
 import { recordWeeklyPayoutsForStore } from "@/modules/hr/advanced/weekly-close";
@@ -271,20 +273,24 @@ export async function archiveStoreSkillAction(skillId: string): Promise<{ error:
 }
 
 /** ปิดงวดเอง (งวดที่จบแล้ว ยังไม่ปิด หรือปิดซ้ำหลังเปิดงวดแก้) */
-export async function closePayrollPeriodAction(periodStart: string): Promise<{ error: string | null }> {
+export async function closePayrollPeriodAction(periodStart: string, periodEnd: string): Promise<{ error: string | null }> {
   try {
     const { user, ctx, access } = await context();
     if (!access.entitled || !access.settings.switches.payCycle) return { error: "ต้องเปิด \"รอบเงินเดือน + ปิดงวดอัตโนมัติ\" ก่อน" };
-    if (!DATE_RE.test(periodStart)) return { error: "งวดไม่ถูกต้อง" };
-    const s = access.settings;
-    const period = periodContaining(periodStart, s.payCycleStartDay, s.payDay);
-    if (period.start !== periodStart) return { error: "วันเริ่มงวดไม่ตรงกับรอบที่ตั้งไว้" };
+    if (!DATE_RE.test(periodStart) || !DATE_RE.test(periodEnd)) return { error: "งวดไม่ถูกต้อง" };
+    // งวดต้องเป็นงวดจริงของพนักงานอย่างน้อย 1 คน (รอบของร้าน หรือรอบรายคน/งวดเชื่อม)
+    const cycles = await loadStorePayCycles({ organizationId: ctx.organizationId, storeId: ctx.storeId, settings: access.settings, strict: true });
+    const holder = cycles.userIds.find((id) =>
+      isInPeriod(cycles.historyByUser.get(id), cycles.store, { start: periodStart, end: periodEnd }),
+    );
+    if (!holder) return { error: "งวดนี้ไม่ตรงกับรอบเงินเดือนของพนักงานคนใด" };
+    const period = userPeriodContaining(cycles.historyByUser.get(holder), cycles.store, periodStart);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- อ่านเวลาปิดร้าน
     const db: any = await createSupabaseServiceClient();
     const { data: store } = await db.from("stores").select("timezone, closing_time").eq("id", ctx.storeId).maybeSingle();
     const today = businessDate(new Date(), store?.timezone ?? ctx.storeTimezone, store?.closing_time ?? null);
     if (!isPeriodDue(period, today)) return { error: "งวดนี้ยังไม่จบ ปิดได้หลังเวลาปิดร้านของวันสุดท้ายในงวด" };
-    const existing = await getPayrollPeriod(ctx.storeId, period.start);
+    const existing = await getPayrollPeriod(ctx.storeId, period.start, period.end);
     if (existing?.status === "closed") return { error: "งวดนี้ปิดแล้ว — ต้องกด \"เปิดงวดแก้ไข\" ก่อน" };
 
     const r = await closePayrollPeriodForStore({
@@ -356,19 +362,26 @@ export async function recordWeeklyPayoutsAction(weekStart: string): Promise<{ er
     const oldest = recentWeeks(today, s.weeklyStartDay, 9).at(-1)!;
     if (week.start < oldest.start) return { error: "ย้อนบันทึกได้สูงสุด 8 สัปดาห์" };
     if (s.switches.payCycle) {
-      const period = periodContaining(week.end, s.payCycleStartDay, s.payDay);
-      const closed = await getPayrollPeriod(ctx.storeId, period.start);
-      if (closed?.status === "closed") {
-        // กระทบเฉพาะแบบล่วงหน้า (ต้องไปหักในงวดนั้น) — ร้านที่มีแต่แบบแยกรอบบันทึกได้
-        const { count: advanceStaff } = await db
-          .from("employee_profiles")
-          .select("id", { count: "exact", head: true })
-          .eq("store_id", ctx.storeId)
-          .eq("pay_frequency", "weekly_advance");
-        if ((advanceStaff ?? 0) > 0) {
-          return {
-            error: `งวดเงินเดือน ${period.start} ถึง ${period.end} ปิดไปแล้ว — บันทึกสัปดาห์นี้ไม่ได้ (ยอดของพนักงานแบบจ่ายล่วงหน้าจะไม่ถูกหัก) ให้เปิดงวดแก้ไขก่อน`,
-          };
+      // กระทบเฉพาะแบบล่วงหน้า (ต้องไปหักในงวดเงินเดือนของคนนั้น) — ร้านที่มีแต่แบบแยกรอบบันทึกได้
+      const { data: advanceRows } = await db
+        .from("employee_profiles")
+        .select("user_id")
+        .eq("store_id", ctx.storeId)
+        .eq("pay_frequency", "weekly_advance");
+      const advanceIds = ((advanceRows ?? []) as { user_id: string }[]).map((r) => r.user_id);
+      if (advanceIds.length > 0) {
+        const cycles = await loadStorePayCycles({ organizationId: ctx.organizationId, storeId: ctx.storeId, settings: s, strict: true });
+        const seen = new Set<string>();
+        for (const id of advanceIds) {
+          const period = userPeriodContaining(cycles.historyByUser.get(id), cycles.store, week.end);
+          if (seen.has(periodKey(period))) continue;
+          seen.add(periodKey(period));
+          const closed = await getPayrollPeriod(ctx.storeId, period.start, period.end);
+          if (closed?.status === "closed") {
+            return {
+              error: `งวดเงินเดือน ${period.start} ถึง ${period.end} ปิดไปแล้ว — บันทึกสัปดาห์นี้ไม่ได้ (ยอดของพนักงานแบบจ่ายล่วงหน้าจะไม่ถูกหัก) ให้เปิดงวดแก้ไขก่อน`,
+            };
+          }
         }
       }
     }

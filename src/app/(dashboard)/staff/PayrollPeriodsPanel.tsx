@@ -2,8 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import type { PayPeriod } from "@/modules/hr/advanced/pay-cycle";
+import type { UserPeriod } from "@/modules/hr/advanced/employee-pay-cycle";
 import type { PayrollPeriodRow } from "@/modules/hr/advanced/repository";
+
+/** งวดในรายการ — จากทุกรอบที่พนักงานใช้ (รอบของร้าน + รอบรายคน + งวดเชื่อม) */
+export type PayrollPeriodOption = UserPeriod & { memberCount: number; label: string };
 import { useConfirm } from "@/shared/components/ui";
 import { closePayrollPeriodAction, reopenPayrollPeriodAction } from "./advanced-actions";
 
@@ -20,7 +23,7 @@ export function PayrollPeriodsPanel({
   dateTo,
   currency,
 }: {
-  periods: PayPeriod[];
+  periods: PayrollPeriodOption[];
   closedRows: PayrollPeriodRow[];
   businessToday: string;
   dateFrom: string;
@@ -30,8 +33,17 @@ export function PayrollPeriodsPanel({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const rowByStart = new Map(closedRows.map((r) => [r.periodStart, r]));
+  const rowByKey = new Map(closedRows.map((r) => [`${r.periodStart}|${r.periodEnd}`, r]));
   const { confirm, confirmDialog } = useConfirm();
+  // หลายรอบในร้าน → แถบเลือกรอบ (งวดเชื่อมอยู่กับรอบใหม่ของมัน) · รอบเดียว = หน้าตาเดิม
+  const cycleDays = [...new Set(periods.map((p) => p.startDay))];
+  const selectedPeriod = periods.find((p) => p.start === dateFrom && p.end === dateTo);
+  const [cycleDay, setCycleDay] = useState<number>(selectedPeriod?.startDay ?? periods[0]?.startDay ?? 0);
+  const shown = cycleDays.length > 1 ? periods.filter((p) => p.startDay === cycleDay) : periods;
+  const peopleInCycle = (day: number) => {
+    const running = periods.find((p) => p.startDay === day && p.start <= businessToday && p.end >= businessToday);
+    return running?.memberCount ?? 0;
+  };
 
   function run(action: () => Promise<{ error: string | null }>) {
     setError(null);
@@ -48,6 +60,28 @@ export function PayrollPeriodsPanel({
       <h2 className="text-sm font-bold text-gray-900">งวดเงินเดือน</h2>
       <p className="text-xs text-gray-500">ระบบปิดงวดเองหลังเวลาปิดร้านของวันสุดท้าย · พนักงานเห็นสลิปตั้งแต่วันจ่าย</p>
       {error && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
+      {cycleDays.length > 1 && (
+        <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="รอบเงินเดือน">
+          {cycleDays.map((day) => {
+            const label = periods.find((p) => p.startDay === day)?.label ?? String(day);
+            const active = day === cycleDay;
+            return (
+              <button
+                key={day}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setCycleDay(day)}
+                className={`min-h-11 rounded-full border px-4 text-sm ${
+                  active ? "border-orange-500 bg-orange-500 font-semibold text-white" : "border-gray-300 text-gray-700"
+                }`}
+              >
+                รอบ {label} · {peopleInCycle(day)} คน
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="mt-3 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -60,16 +94,22 @@ export function PayrollPeriodsPanel({
             </tr>
           </thead>
           <tbody>
-            {periods.map((p) => {
-              const row = rowByStart.get(p.start);
+            {shown.map((p) => {
+              const row = rowByKey.get(`${p.start}|${p.end}`);
               const selected = p.start === dateFrom && p.end === dateTo;
               const ended = businessToday > p.end;
               return (
-                <tr key={p.start} className={`border-b border-gray-50 last:border-0 ${selected ? "bg-orange-50" : ""}`}>
+                <tr key={`${p.start}|${p.end}`} className={`border-b border-gray-50 last:border-0 ${selected ? "bg-orange-50" : ""}`}>
                   <td className="px-2 py-2">
                     <a href={`/staff?dateFrom=${p.start}&dateTo=${p.end}`} className="text-orange-700 hover:underline">
                       {p.start} – {p.end}
                     </a>
+                    {p.bridge && (
+                      <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] text-amber-700" title="งวดสั้นช่วงเปลี่ยนรอบเงินเดือน คิดเงินตามจำนวนวันจริง">
+                        งวดเชื่อม
+                      </span>
+                    )}
+                    {cycleDays.length > 1 && <span className="ml-2 text-[11px] text-gray-400">{p.memberCount} คน</span>}
                   </td>
                   <td className="px-2 py-2 text-gray-600">{p.payDate}</td>
                   <td className="px-2 py-2">
@@ -112,7 +152,7 @@ export function PayrollPeriodsPanel({
                       <button
                         type="button"
                         disabled={isPending}
-                        onClick={() => run(() => closePayrollPeriodAction(p.start))}
+                        onClick={() => run(() => closePayrollPeriodAction(p.start, p.end))}
                         className="text-xs font-semibold text-orange-700 hover:underline"
                       >
                         {row?.status === "reopened" ? "ปิดงวดใหม่" : "ปิดงวดเลย"}

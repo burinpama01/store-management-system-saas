@@ -153,6 +153,8 @@ export async function computeStorePayroll(input: {
   periodStart: string;
   periodEnd: string;
   today: string;
+  /** รอบเงินเดือนรายคน: โบนัสรายเดือนเฉพาะคนในกลุ่มรอบของงวดนี้ (ไม่ส่ง = ทุกคน) */
+  monthlyBonusMember?: (userId: string) => boolean;
 }): Promise<StorePayrollResult> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- อ่านหลายตารางแบบเดียวกับ repository เดิม
   const db: any = await createSupabaseServiceClient();
@@ -241,6 +243,7 @@ export async function computeStorePayroll(input: {
   const adjustments = (adjRes.data ?? []).map(mapAdjustment).filter((a: { userId: string }) => roster.has(a.userId));
   const summaries = computePayrollSummaries(records, null, input.organizationId, input.periodStart, input.periodEnd);
   const adv = await loadAdvancedContext(input.storeId, access.settings, input.periodStart, input.periodEnd, { otDays, records });
+  if (input.monthlyBonusMember) adv.monthlyBonusMember = input.monthlyBonusMember;
 
   const lines = computeAdvancedPayrollLines(
     {

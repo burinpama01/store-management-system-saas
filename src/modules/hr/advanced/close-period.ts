@@ -9,7 +9,9 @@ import type { AdvancedPayrollLine } from "./compute";
 import { fullMonthsBetween, seniorityPayFor } from "./income";
 import { addDays, type PayPeriod } from "./pay-cycle";
 import { replaceSalaryAdvanceDeductions, savePeriodSnapshot } from "./repository";
-import { computeStorePayroll } from "./store-payroll";
+import { computeStorePayroll, getAdvancedPayrollAccess } from "./store-payroll";
+import { isInPeriod, periodDedupeKey, userPeriodContaining } from "./employee-pay-cycle";
+import { loadStorePayCycles } from "./pay-cycle-repository";
 import { formatBaht, listStoreManagerUserIds, pushPayrollNotification } from "./notify";
 
 /** ข้อมูลในสลิปถาวร — พอสำหรับวาดสลิปใหม่โดยไม่ต้องคำนวณซ้ำ (เลขบัญชีเก็บแบบปิดหลักเท่านั้น) */
@@ -41,16 +43,33 @@ export async function closePayrollPeriodForStore(input: {
   /** null = ระบบปิดอัตโนมัติ */
   closedBy: string | null;
 }): Promise<{ ok: boolean; error: string | null; revision: number; total: number; count: number }> {
+  // รอบเงินเดือนรายคน (C4): งวดนี้ออกสลิปเฉพาะคนที่งวดของตัวเองตรงกับงวดนี้พอดี — อ่านรอบไม่ได้ = ไม่ปิด
+  const access = await getAdvancedPayrollAccess(input.organizationId, input.storeId);
+  const cycles = await loadStorePayCycles({
+    organizationId: input.organizationId,
+    storeId: input.storeId,
+    settings: access.settings,
+    strict: true,
+  });
+  const member = (userId: string) => isInPeriod(cycles.historyByUser.get(userId), cycles.store, input.period);
+  // งวดเชื่อม (เปลี่ยนรอบ) — ทุกคนในงวดเดียวกันได้งวดหน้าตาเดียวกัน ดูจากคนแรกพอ
+  const firstMember = cycles.userIds.find(member);
+  const bridge = firstMember
+    ? userPeriodContaining(cycles.historyByUser.get(firstMember), cycles.store, input.period.start).bridge
+    : false;
+  // คิดทั้งสาขาตามช่วงงวดนี้ แล้วค่อยกรองเฉพาะกลุ่ม (ตั้งใจ): โบนัสรายวันโหมดหารต้องนับคนเข้างานทั้งร้านในแต่ละวัน
+  // ค่ากลางของคนนอกกลุ่ม (เช่นยอดหักเบิกตาม cycle_start ของงวดนี้) ไม่ถูกใช้/บันทึก เพราะกรองออกด้านล่าง
   const result = await computeStorePayroll({
     organizationId: input.organizationId,
     storeId: input.storeId,
     periodStart: input.period.start,
     periodEnd: input.period.end,
     today: input.today,
+    monthlyBonusMember: member,
   });
   const profileByUser = new Map(result.profiles.map((p) => [p.userId, p]));
   // จ่ายรายสัปดาห์แบบแยกรอบ = ไม่มีสลิปรายเดือน (W6)
-  const lines = result.lines.filter((l) => !l.paidWeekly && (l.hasProfile || l.netPay !== 0));
+  const lines = result.lines.filter((l) => member(l.userId) && !l.paidWeekly && (l.hasProfile || l.netPay !== 0));
 
   const slips = lines.map((line) => {
     const p = profileByUser.get(line.userId);
@@ -84,6 +103,7 @@ export async function closePayrollPeriodForStore(input: {
     payDate: input.period.payDate,
     closedBy: input.closedBy,
     slips,
+    bridge,
   });
   const total = Math.round(slips.reduce((s, x) => s + x.netPay, 0) * 100) / 100;
 
@@ -132,7 +152,7 @@ export async function closePayrollPeriodForStore(input: {
         storeId: input.storeId,
         userIds: await listStoreManagerUserIds(input.organizationId, input.storeId),
         kind: "advance_deduction_failed",
-        dedupeKey: `${input.period.start}:r${saved.revision}`,
+        dedupeKey: `${periodDedupeKey(input.period, bridge)}:r${saved.revision}`,
         title: "บันทึกยอดหักเบิกเงินไม่สำเร็จ",
         message: `งวด ${input.period.start} ถึง ${input.period.end} — เปิดงวดแก้ไขแล้วปิดใหม่ที่หน้าพนักงาน`,
       }).catch(() => undefined);
@@ -151,7 +171,7 @@ export async function closePayrollPeriodForStore(input: {
     if (result.access.settings.switches.seniorityPay) {
       const nextStart = addDays(input.period.end, 1);
       for (const p of result.profiles) {
-        if (p.employmentType !== "permanent" || !p.seniorityStartDate) continue;
+        if (!member(p.userId) || p.employmentType !== "permanent" || !p.seniorityStartDate) continue;
         const now = seniorityPayFor(fullMonthsBetween(p.seniorityStartDate, input.period.start), result.access.settings.seniorityTiers);
         const next = seniorityPayFor(fullMonthsBetween(p.seniorityStartDate, nextStart), result.access.settings.seniorityTiers);
         if (next > now) {
@@ -165,7 +185,7 @@ export async function closePayrollPeriodForStore(input: {
       storeId: input.storeId,
       userIds: managers,
       kind: "period_closed",
-      dedupeKey: `${input.period.start}:r${saved.revision}`,
+      dedupeKey: `${periodDedupeKey(input.period, bridge)}:r${saved.revision}`,
       title: "ปิดงวดเงินเดือนแล้ว",
       message:
         `งวด ${input.period.start} ถึง ${input.period.end} · ${slips.length} คน · รวม ${formatBaht(total)} · จ่าย ${input.period.payDate}` +

@@ -280,28 +280,39 @@ export async function deleteDaySwap(storeId: string, swapGroup: string): Promise
   return { ok: true, error: null };
 }
 
-/** ช่วงงวดเงินเดือนที่ปิดแล้ว (status = closed) ที่ทับช่วง from–to — ใช้กันแก้วันในงวดที่ปิด */
+/**
+ * ช่วงงวดเงินเดือนที่ปิดแล้ว (status = closed) ที่ทับช่วง from–to — ใช้กันแก้วันในงวดที่ปิด
+ * userId = เฉพาะงวดที่คนนี้มีสลิป (รอบรายคน: งวดของอีกกลุ่มรอบไม่เกี่ยวกับเขา) · ไม่ส่ง = ทุกงวดในสาขา
+ */
 export async function listClosedPayrollRanges(
   storeId: string,
   from: string,
   to: string,
+  userId?: string,
 ): Promise<{ data: { start: string; end: string }[]; error: string | null }> {
   const db: Db = await createSupabaseServiceClient();
   const { data, error } = await db
     .from("payroll_periods")
-    .select("period_start, period_end, status")
+    .select("id, period_start, period_end, status")
     .eq("store_id", storeId)
     .eq("status", "closed")
     .lte("period_start", to)
     .gte("period_end", from);
   if (error && !isMissingTable(error)) return { data: [], error: error.message };
-  return {
-    data: ((error ? [] : data ?? []) as { period_start: string; period_end: string }[]).map((r) => ({
-      start: r.period_start,
-      end: r.period_end,
-    })),
-    error: null,
-  };
+  let rows = (error ? [] : data ?? []) as { id: string; period_start: string; period_end: string }[];
+  if (userId && rows.length > 0) {
+    const slips = await db
+      .from("payslips")
+      .select("period_id")
+      .eq("store_id", storeId)
+      .eq("user_id", userId)
+      .is("superseded_at", null)
+      .in("period_id", rows.map((r) => r.id));
+    if (slips.error) return { data: [], error: slips.error.message };
+    const mine = new Set(((slips.data ?? []) as { period_id: string }[]).map((r) => r.period_id));
+    rows = rows.filter((r) => mine.has(r.id));
+  }
+  return { data: rows.map((r) => ({ start: r.period_start, end: r.period_end })), error: null };
 }
 
 /** ย้อนวันที่มีผลได้ไม่เกินกี่วัน (และต้องไม่แตะงวดเงินเดือนที่ปิดแล้ว) */
@@ -318,6 +329,8 @@ export async function resolveEffectiveFrom(input: {
   today: string;
   storeId: string;
   canBackdate: boolean;
+  /** วันทำงานของพนักงานคนนี้ = เช็กเฉพาะงวดที่เขามีสลิป · ไม่ส่ง (วันเปิดทำการร้าน) = ทุกงวด */
+  userId?: string;
 }): Promise<{ date: string | null; error: string | null }> {
   const raw = input.raw.trim();
   if (!raw) return { date: input.today, error: null };
@@ -332,7 +345,7 @@ export async function resolveEffectiveFrom(input: {
     }
   }
   // ตั้งแต่วันที่มีผลจนถึงวันนี้ (หรือวันนั้นเองถ้าเป็นอนาคต) ต้องไม่อยู่ในงวดที่ปิดแล้ว — รวมกรณีปิดงวดล่วงหน้า
-  const closed = await listClosedPayrollRanges(input.storeId, raw, raw < input.today ? input.today : raw);
+  const closed = await listClosedPayrollRanges(input.storeId, raw, raw < input.today ? input.today : raw, input.userId);
   if (closed.error) return { date: null, error: `ตรวจงวดเงินเดือนไม่สำเร็จ: ${closed.error}` };
   if (closed.data.length > 0) return { date: null, error: "วันที่มีผลอยู่ในงวดเงินเดือนที่ปิดแล้ว เลือกวันหลังจากงวดนั้น" };
   return { date: raw, error: null };

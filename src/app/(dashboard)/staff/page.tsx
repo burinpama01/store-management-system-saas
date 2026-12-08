@@ -13,7 +13,9 @@ import { computeAdvancedPayrollLines, joinedDatesFromMembers } from "@/modules/h
 import { getAdvancedPayrollAccess, loadAdvancedContext } from "@/modules/hr/advanced/store-payroll";
 import { getCashOnHand, listEmployeeSkillGrants, listPayrollPeriods, listSalaryAdvances, listStoreSkills, listWeeklyPayouts } from "@/modules/hr/advanced/repository";
 import { recentWeeks } from "@/modules/hr/advanced/weekly";
-import { businessDate, periodContaining, recentPeriods } from "@/modules/hr/advanced/pay-cycle";
+import { businessDate } from "@/modules/hr/advanced/pay-cycle";
+import { cycleLabel, membersOfPeriod, periodsInUse, type UserPeriod } from "@/modules/hr/advanced/employee-pay-cycle";
+import { listUsersWithPayslip, loadStorePayCycles, storeCycleRule } from "@/modules/hr/advanced/pay-cycle-repository";
 import { maskBankAccount } from "@/modules/hr/employee-identity";
 import { listEmployeeSelfInfo, listPendingSelfInfoRequests } from "@/modules/hr/self-info-repository";
 import { getStore } from "@/modules/stores/repository";
@@ -41,13 +43,29 @@ export default async function StaffPage({
   ]);
   const asw = access.settings.switches;
   const businessToday = businessDate(new Date(), ctx.storeTimezone, storeForCycle.data?.closingTime ?? null);
-  // เปิดรอบเงินเดือน = ค่าเริ่มต้นเป็นงวดปัจจุบัน (เช่น 24–23) แทนวันที่ 1 ถึงวันนี้
-  const currentPeriod = asw.payCycle
-    ? periodContaining(businessToday, access.settings.payCycleStartDay, access.settings.payDay)
+  // รอบเงินเดือนรายคน: งวดของทุกรอบที่พนักงานใช้ (ไม่มีใครตั้งรายคน = งวดของร้านแบบเดิม)
+  const cycles = asw.payCycle
+    ? await loadStorePayCycles({ organizationId: ctx.organizationId, storeId: ctx.storeId, settings: access.settings })
     : null;
+  const periodList: (UserPeriod & { memberCount: number; label: string })[] = cycles
+    ? periodsInUse(cycles.historyByUser, cycles.store, businessToday, 12).map((p) => ({
+        ...p,
+        memberCount: membersOfPeriod(cycles.userIds, cycles.historyByUser, cycles.store, p).length,
+        label: cycleLabel(p.startDay),
+      }))
+    : [];
+  // เปิดรอบเงินเดือน = ค่าเริ่มต้นเป็นงวดปัจจุบัน (เช่น 24–23) แทนวันที่ 1 ถึงวันนี้ — มีหลายรอบ: รอบของร้านก่อน
+  const runningNow = periodList.filter((p) => p.start <= businessToday && p.end >= businessToday && p.memberCount > 0);
+  const currentPeriod = runningNow.find((p) => !p.custom) ?? runningNow[0] ?? null;
   let dateFrom = isValidDate(params.dateFrom ?? "") ? params.dateFrom! : currentPeriod?.start ?? today.slice(0, 7) + "-01";
   let dateTo = isValidDate(params.dateTo ?? "") ? params.dateTo! : currentPeriod?.end ?? today;
   if (dateFrom > dateTo) [dateFrom, dateTo] = [dateTo, dateFrom];
+  // ดูงวดที่ตรงกับงวดจริง = แสดง/คิดเฉพาะคนในกลุ่มรอบนั้น (C4/C5) · ช่วงวันที่อื่น = ทุกคนแบบเดิม
+  const selectedPeriod = periodList.find((p) => p.start === dateFrom && p.end === dateTo) ?? null;
+  const groupMembers =
+    cycles && selectedPeriod && periodList.some((p) => p.custom || p.bridge)
+      ? new Set(membersOfPeriod(cycles.userIds, cycles.historyByUser, cycles.store, selectedPeriod))
+      : null;
 
   // วันให้ OT: ช่วงงวดที่ดู + 31 วันย้อนหลังถึง 1 ปีข้างหน้า (รายการในหน้าตั้งค่า) — โหลดครั้งเดียว
   const otFrom = [dateFrom, addDaysIso(today, -31)].sort()[0];
@@ -102,7 +120,8 @@ export default async function StaffPage({
       .filter((g) => !g.revokedAt)
       .map((g) => g.skillId);
   }
-  const payrollLines = computeAdvancedPayrollLines({
+  if (groupMembers) adv.monthlyBonusMember = (userId) => groupMembers.has(userId);
+  const allPayrollLines = computeAdvancedPayrollLines({
     summaries,
     records,
     profiles,
@@ -116,6 +135,7 @@ export default async function StaffPage({
     timezone: ctx.storeTimezone,
     joinedDates: joinedDatesFromMembers(members.filter((m) => m.role !== "super_admin"), ctx.storeTimezone),
   }, adv);
+  const payrollLines = groupMembers ? allPayrollLines.filter((l) => groupMembers.has(l.userId)) : allPayrollLines;
 
   return (
     <StaffManager
@@ -138,7 +158,10 @@ export default async function StaffPage({
         stored: access.stored,
         skills,
         employeeSkillIds,
-        periods: asw.payCycle ? recentPeriods(businessToday, access.settings.payCycleStartDay, access.settings.payDay, 12) : [],
+        periods: periodList,
+        payCycles: cycles ? Object.fromEntries(cycles.storedByUser) : {},
+        payslipUserIds: cycles ? [...(await listUsersWithPayslip(ctx.storeId))] : [],
+        payCycleStore: cycles?.store ?? storeCycleRule(access.settings),
         closedRows,
         businessToday,
         cashOnHand: cashNow?.amount ?? null,
