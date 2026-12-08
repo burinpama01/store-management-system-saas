@@ -64,6 +64,11 @@ export interface AdvancedComputeContext {
    * คนที่ออกก่อนจบช่วง OT ได้โบนัสยอดขายรายวันตามยอดนี้ · ไม่มี key = ได้ตามยอดทั้งวัน
    */
   salesAtClockOut?: Map<string, number>;
+  /**
+   * รอบเงินเดือนรายคน (C5): โบนัสยอดขายรายเดือนคิดเฉพาะคนในกลุ่มรอบของงวดนี้ (โหมดหาร = หารกันเฉพาะกลุ่ม)
+   * ไม่ส่ง = ทุกคน (แบบเดิม) · โบนัสรายวันไม่ใช้ตัวนี้ (นับคนเข้างานทั้งร้านต่อวัน)
+   */
+  monthlyBonusMember?: (userId: string) => boolean;
 }
 
 export interface AdvancedPayrollLine extends PayrollLine {
@@ -352,7 +357,7 @@ export function computeAdvancedPayrollLines(
   const monthlyBonuses =
     adv && sw?.monthlySalesBonus
       ? computeMonthlySalesBonuses({
-          employees: bonusEmployees,
+          employees: adv.monthlyBonusMember ? bonusEmployees.filter((e) => adv.monthlyBonusMember!(e.userId)) : bonusEmployees,
           // ยอดเฉพาะวันในรอบนี้ (dailySales โหลดตามช่วงงวดอยู่แล้ว)
           periodSales: [...adv.dailySales.entries()]
             .filter(([date]) => date >= periodStart && date <= periodEnd)

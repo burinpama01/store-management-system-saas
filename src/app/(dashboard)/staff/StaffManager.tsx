@@ -31,13 +31,14 @@ import { Button } from "@/shared/components/ui";
 import { useConfirm } from "@/shared/components/ui/useConfirm";
 import type { AdvancedPayrollSettings } from "@/modules/hr/advanced/settings";
 import type { PayrollPeriodRow, StoreSkill } from "@/modules/hr/advanced/repository";
-import type { PayPeriod } from "@/modules/hr/advanced/pay-cycle";
 import type { AdvancedPayrollLine } from "@/modules/hr/advanced/compute";
 import { AdvancedPayrollPanel } from "./AdvancedPayrollPanel";
 import { PAY_FREQUENCIES, PAY_FREQUENCY_LABEL, type PayWeek } from "@/modules/hr/advanced/weekly";
 import { WeeklyPayoutsPanel, type WeeklyPayoutView } from "./WeeklyPayoutsPanel";
 import { SalaryAdvancesPanel, type AdvanceView } from "./SalaryAdvancesPanel";
-import { PayrollPeriodsPanel } from "./PayrollPeriodsPanel";
+import { PayrollPeriodsPanel, type PayrollPeriodOption } from "./PayrollPeriodsPanel";
+import { PayCycleField } from "./PayCycleField";
+import type { CycleRule, PayCycleEntry } from "@/modules/hr/advanced/employee-pay-cycle";
 import { OtDaysPanel } from "./OtDaysPanel";
 
 export interface StaffAdvancedProps {
@@ -49,7 +50,14 @@ export interface StaffAdvancedProps {
   skills: StoreSkill[];
   /** ทักษะที่พนักงานมีตอนนี้ (ยังไม่ถูกถอน) */
   employeeSkillIds: Record<string, string[]>;
-  periods: PayPeriod[];
+  /** งวดของทุกรอบที่พนักงานใช้ (รอบรายคน) */
+  periods: PayrollPeriodOption[];
+  /** ประวัติรอบเงินเดือนรายคนที่บันทึกไว้ (key = userId) */
+  payCycles: Record<string, PayCycleEntry[]>;
+  /** รอบของร้าน */
+  payCycleStore: CycleRule;
+  /** พนักงานที่เคยมีสลิป (ไม่เคย = เปลี่ยนรอบมีผลตั้งแต่งวดนี้) */
+  payslipUserIds: string[];
   closedRows: PayrollPeriodRow[];
   businessToday: string;
   /** จ่ายรายสัปดาห์: สัปดาห์ล่าสุด (ใหม่ → เก่า รวมสัปดาห์ปัจจุบัน) + ยอดที่บันทึกแล้ว */
@@ -520,6 +528,14 @@ export function StaffManager({
                             </select>
                             <span className="mt-1 block text-[11px] font-normal text-gray-400">รายสัปดาห์ = คิดเฉพาะวันที่มา + OT + โบนัสรายวัน</span>
                           </label>
+                        )}
+                        {asw.payCycle && (
+                          <PayCycleField
+                            history={advanced.payCycles[m.userId] ?? []}
+                            store={advanced.payCycleStore}
+                            today={advanced.businessToday}
+                            hasPayslip={advanced.payslipUserIds.includes(m.userId)}
+                          />
                         )}
                         {asw.socialSecurity && (
                           <label className="flex items-center gap-2 text-xs font-medium text-gray-600">

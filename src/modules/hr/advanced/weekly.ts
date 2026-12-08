@@ -8,7 +8,8 @@
  */
 import type { EmployeeProfile, StoreHrSettings } from "../types";
 import type { AdvancedPayrollLine } from "./compute";
-import { addDays, periodContaining } from "./pay-cycle";
+import { addDays } from "./pay-cycle";
+import { userPeriodContaining, type PayCycleEntry } from "./employee-pay-cycle";
 import { allocateAdvanceDeduction, type AdvanceDue } from "./salary-advance";
 import { baseWorkingDaysOn, countScheduledDays, type WorkingDayEntry } from "../working-days";
 
@@ -29,6 +30,8 @@ export interface RateScheduleOpts {
   storeWorkingDayHistory?: WorkingDayEntry[];
   payCycleStartDay: number;
   payDay: number;
+  /** รอบเงินเดือนรายคนของพนักงานคนนี้ — ไม่ส่ง/ว่าง = รอบของร้าน */
+  payCycleHistory?: readonly PayCycleEntry[];
 }
 export const WEEKLY_RATE_BASES: WeeklyRateBasis[] = ["profile", "working_days"];
 
@@ -95,7 +98,7 @@ export function monthlyDailyRate(
   }
   if (!(profile.monthlySalary > 0)) return 0;
   const store = { workingDays: opts.storeWorkingDays, workingDayHistory: opts.storeWorkingDayHistory };
-  const period = periodContaining(date, opts.payCycleStartDay, opts.payDay);
+  const period = userPeriodContaining(opts.payCycleHistory, { startDay: opts.payCycleStartDay, payDay: opts.payDay }, date);
   const scheduled = countScheduledDays(period.start, period.end, (d) => baseWorkingDaysOn(profile, store, d));
   return scheduled > 0 ? profile.monthlySalary / scheduled : profile.monthlySalary / 30;
 }
@@ -171,6 +174,7 @@ export function workedDayPay(
           storeWorkingDayHistory: opts.storeWorkingDayHistory,
           payCycleStartDay: input.payCycleStartDay,
           payDay: input.payDay,
+          payCycleHistory: opts.payCycleHistory,
         });
         d.pay = round2(rate * d.units);
         basePay += rate * d.units;
@@ -203,6 +207,8 @@ export interface WeeklyComputeInput {
   rateBasis: WeeklyRateBasis;
   payCycleStartDay: number;
   payDay: number;
+  /** รอบเงินเดือนรายคน (ไม่มี key = รอบของร้าน) */
+  payCycleHistoryByUser?: ReadonlyMap<string, readonly PayCycleEntry[]>;
   /** เบิกเงินที่ยังไม่ถูกหัก ต่อ userId — หักเฉพาะพนักงานแบบแยกรอบ (แบบล่วงหน้าหักในงวดรายเดือน) */
   salaryAdvances?: Map<string, AdvanceDue[]>;
 }
@@ -224,6 +230,7 @@ export function computeWeeklyPayouts(input: WeeklyComputeInput): WeeklyPayout[] 
       storeWorkingDayHistory: input.hrSettings.workingDayHistory,
       payCycleStartDay: input.payCycleStartDay,
       payDay: input.payDay,
+      payCycleHistory: input.payCycleHistoryByUser?.get(line.userId),
     });
 
     const adjustmentsNet = mode === "weekly" ? round2(line.bonusTotal - line.deductionTotal) : 0;

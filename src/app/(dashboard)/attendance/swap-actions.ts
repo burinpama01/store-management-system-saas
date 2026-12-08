@@ -64,7 +64,7 @@ export async function swapDayOffAction(formData: FormData): Promise<{ error: str
     const week = weekContaining(workDate, settings.weeklyStartDay);
     const [holidaysRes, closed] = await Promise.all([
       listStoreHolidays(ctx.storeId, week.start, week.end),
-      listClosedPayrollRanges(ctx.storeId, week.start, week.end),
+      listClosedPayrollRanges(ctx.storeId, week.start, week.end, userId),
     ]);
     if (holidaysRes.error) return { error: "อ่านวันหยุดร้านไม่สำเร็จ ลองใหม่อีกครั้ง" };
     if (closed.error) return { error: "ตรวจงวดเงินเดือนไม่สำเร็จ ลองใหม่อีกครั้ง" };
@@ -160,7 +160,7 @@ export async function cancelDaySwapAction(formData: FormData): Promise<{ error: 
     if (existing.data.length === 0) return { error: "ไม่พบการสลับนี้ (อาจถูกยกเลิกไปแล้ว)" };
 
     const dates = existing.data.map((r) => r.date).sort();
-    const closed = await listClosedPayrollRanges(ctx.storeId, dates[0], dates[dates.length - 1]);
+    const closed = await listClosedPayrollRanges(ctx.storeId, dates[0], dates[dates.length - 1], existing.data[0].userId);
     if (closed.error) return { error: "ตรวจงวดเงินเดือนไม่สำเร็จ ลองใหม่อีกครั้ง" };
     if (dates.some((d) => inRanges(d, closed.data))) return { error: "การสลับนี้อยู่ในงวดเงินเดือนที่ปิดแล้ว ยกเลิกไม่ได้" };
 

@@ -21,6 +21,15 @@ import { pushPayrollNotification, formatBaht } from "@/modules/hr/advanced/notif
 import { listEmployeeProfiles } from "@/modules/hr/repository";
 import { BACKDATE_ROLES, recordWorkingDaysChange, resolveEffectiveFrom } from "@/modules/hr/working-days-repository";
 import { normalizeWeekdays, sameWeekdays } from "@/modules/hr/working-days";
+import { cycleLabel, defaultPayDayFor, nextCycleEffectiveFrom, payDayLabel } from "@/modules/hr/advanced/employee-pay-cycle";
+import {
+  cycleUnchanged,
+  listEmployeePayCycles,
+  recordPayCycleChange,
+  storeCycleRule,
+  userHasPayslip,
+  userReopenedPeriods,
+} from "@/modules/hr/advanced/pay-cycle-repository";
 import type { PayType, AdjustmentType } from "@/modules/hr/types";
 import type { Role } from "@/modules/tenants/types";
 
@@ -114,6 +123,32 @@ export async function saveEmployeeProfileAction(formData: FormData): Promise<{ e
         before.dailyRate !== dailyRate ||
         before.hourlyRate !== hourlyRate);
 
+    // รอบเงินเดือนรายคน (แผน Per-Employee Pay Cycle v1) — เฉพาะเมื่อเปิดสวิตช์รอบเงินเดือน + ฟอร์มส่งช่องนี้มา
+    // ตรวจทุกอย่างก่อนบันทึกโปรไฟล์ · บันทึกประวัติหลังโปรไฟล์สำเร็จ (ข้อมูลแยกกัน)
+    let payCycleChange: { startDay: number | null; payDay: number | null; effectiveFrom: string; applyNow: boolean } | null = null;
+    if (sw.payCycle && formData.has("payCycleMode")) {
+      const custom = formData.get("payCycleMode") === "custom";
+      let next: { startDay: number | null; payDay: number | null } = { startDay: null, payDay: null };
+      if (custom) {
+        const startDay = intInRange(formData.get("payCycleStartDay"), 1, 28);
+        if (startDay === null) return { error: "วันเริ่มรอบเงินเดือนต้องเป็น 1–28" };
+        const rawPay = String(formData.get("payCyclePayDay") ?? "").trim();
+        const payDay = rawPay === "" ? defaultPayDayFor(startDay) : intInRange(rawPay, 0, 31);
+        if (payDay === null) return { error: "วันจ่ายต้องเป็น 1–31 (หรือ 0 = วันสุดท้ายของเดือน)" };
+        next = { startDay, payDay };
+      }
+      const history = (await listEmployeePayCycles(ctx.storeId, { strict: true })).get(userId);
+      if (!cycleUnchanged(history, next)) {
+        const reopened = await userReopenedPeriods(ctx.storeId, userId);
+        if (reopened.length > 0) {
+          return { error: `มีงวด ${reopened[0].start} ถึง ${reopened[0].end} เปิดแก้ไขค้างอยู่ — ปิดงวดนั้นใหม่ก่อนจึงเปลี่ยนรอบเงินเดือนได้` };
+        }
+        const applyNow = !(await userHasPayslip(ctx.storeId, userId));
+        const effectiveFrom = nextCycleEffectiveFrom({ history, store: storeCycleRule(access.settings), today, next, applyNow });
+        payCycleChange = { ...next, effectiveFrom, applyNow };
+      }
+    }
+
     // วันทำงานประจำแบบมีวันที่มีผล — บันทึกประวัติก่อนโปรไฟล์: ถ้าประวัติล้ม โปรไฟล์ต้องไม่เปลี่ยน
     // (ไม่อย่างนั้นคอลัมน์จะเป็นชุดใหม่ แต่ประวัติยังชี้ชุดเดิม → แก้แล้วไม่มีผล)
     const nextWorkingDays = normalizeWeekdays(workingDays);
@@ -125,6 +160,7 @@ export async function saveEmployeeProfileAction(formData: FormData): Promise<{ e
         today,
         storeId: ctx.storeId,
         canBackdate: BACKDATE_ROLES.has(ctx.role),
+        userId,
       });
       if (eff.error || !eff.date) return { error: eff.error ?? "วันที่มีผลไม่ถูกต้อง" };
       workingDaysEffectiveFrom = eff.date;
@@ -208,6 +244,37 @@ export async function saveEmployeeProfileAction(formData: FormData): Promise<{ e
           backdated: workingDaysEffectiveFrom < today,
         },
       });
+    }
+
+    if (payCycleChange) {
+      const saved = await recordPayCycleChange({
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        userId,
+        startDay: payCycleChange.startDay,
+        payDay: payCycleChange.payDay,
+        effectiveFrom: payCycleChange.effectiveFrom,
+        today,
+        actorUserId: user.id,
+      });
+      const label = payCycleChange.startDay == null ? "รอบของร้าน" : `รอบ ${cycleLabel(payCycleChange.startDay)} จ่าย${payDayLabel(payCycleChange.payDay ?? 0)}`;
+      await logSystemEvent({
+        level: saved.error ? "error" : "info",
+        source: "hr.pay-cycle",
+        action: "saveEmployeeProfile.payCycle",
+        message: saved.error
+          ? `บันทึกรอบเงินเดือนรายคนไม่สำเร็จ: ${saved.error}`
+          : `เปลี่ยนรอบเงินเดือนเป็น${label} มีผล ${payCycleChange.effectiveFrom}`,
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        actorUserId: user.id,
+        context: { userId, ...payCycleChange },
+      });
+      if (saved.error) {
+        return {
+          error: "บันทึกข้อมูลพนักงานและวันทำงานแล้ว แต่รอบเงินเดือน (และการเปลี่ยนเรท/ทักษะในครั้งนี้ ถ้ามี) ยังไม่ถูกบันทึก — กดบันทึกอีกครั้ง",
+        };
+      }
     }
 
     // ประวัติเรท (R13): เปลี่ยนเรท + เลือกวันมีผล → งวดเก่าคิดเรทเดิม, กลางงวดคิดตามวันจริง (R29)
