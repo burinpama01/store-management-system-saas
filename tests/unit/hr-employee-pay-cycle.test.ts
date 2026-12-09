@@ -145,3 +145,13 @@ describe("migration รอบเงินเดือนรายคน", () => 
     expect(repo).toContain('db.rpc("close_payroll_period_snapshot_v2"');
   });
 });
+
+describe("แท็บรวมในงวดเงินเดือน", () => {
+  const panel = readFileSync(join(process.cwd(), "src/app/(dashboard)/staff/PayrollPeriodsPanel.tsx"), "utf8");
+  it("มีแท็บ รวม แสดงทุกงวดทุกรอบ เรียงล่าสุดก่อน และบอกรอบของแต่ละงวด", () => {
+    expect(panel).toContain('setCycleDay("all")');
+    expect(panel).toContain("รวม · {peopleRunningNow} คน");
+    expect(panel).toContain("b.end.localeCompare(a.end)");
+    expect(panel).toContain('cycleDay === "all" ? `รอบ ${p.label} · ` : ""');
+  });
+});

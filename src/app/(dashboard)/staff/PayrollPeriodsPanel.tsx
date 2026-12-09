@@ -38,8 +38,17 @@ export function PayrollPeriodsPanel({
   // หลายรอบในร้าน → แถบเลือกรอบ (งวดเชื่อมอยู่กับรอบใหม่ของมัน) · รอบเดียว = หน้าตาเดิม
   const cycleDays = [...new Set(periods.map((p) => p.startDay))];
   const selectedPeriod = periods.find((p) => p.start === dateFrom && p.end === dateTo);
-  const [cycleDay, setCycleDay] = useState<number>(selectedPeriod?.startDay ?? periods[0]?.startDay ?? 0);
-  const shown = cycleDays.length > 1 ? periods.filter((p) => p.startDay === cycleDay) : periods;
+  // "all" = แท็บรวม: ทุกงวดของทุกรอบ เรียงงวดล่าสุดก่อน
+  const [cycleDay, setCycleDay] = useState<number | "all">(selectedPeriod?.startDay ?? periods[0]?.startDay ?? 0);
+  const shown =
+    cycleDays.length <= 1
+      ? periods
+      : cycleDay === "all"
+        ? [...periods].sort((a, b) => (a.end === b.end ? b.start.localeCompare(a.start) : b.end.localeCompare(a.end)))
+        : periods.filter((p) => p.startDay === cycleDay);
+  const peopleRunningNow = periods
+    .filter((p) => p.start <= businessToday && p.end >= businessToday)
+    .reduce((sum, p) => sum + p.memberCount, 0);
   const peopleInCycle = (day: number) => {
     const running = periods.find((p) => p.startDay === day && p.start <= businessToday && p.end >= businessToday);
     return running?.memberCount ?? 0;
@@ -62,6 +71,17 @@ export function PayrollPeriodsPanel({
       {error && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
       {cycleDays.length > 1 && (
         <div className="mt-3 flex flex-wrap gap-2" role="tablist" aria-label="รอบเงินเดือน">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={cycleDay === "all"}
+            onClick={() => setCycleDay("all")}
+            className={`min-h-11 rounded-full border px-4 text-sm ${
+              cycleDay === "all" ? "border-orange-500 bg-orange-500 font-semibold text-white" : "border-gray-300 text-gray-700"
+            }`}
+          >
+            รวม · {peopleRunningNow} คน
+          </button>
           {cycleDays.map((day) => {
             const label = periods.find((p) => p.startDay === day)?.label ?? String(day);
             const active = day === cycleDay;
@@ -109,7 +129,12 @@ export function PayrollPeriodsPanel({
                         งวดเชื่อม
                       </span>
                     )}
-                    {cycleDays.length > 1 && <span className="ml-2 text-[11px] text-gray-400">{p.memberCount} คน</span>}
+                    {cycleDays.length > 1 && (
+                      <span className="ml-2 text-[11px] text-gray-400">
+                        {cycleDay === "all" ? `รอบ ${p.label} · ` : ""}
+                        {p.memberCount} คน
+                      </span>
+                    )}
                   </td>
                   <td className="px-2 py-2 text-gray-600">{p.payDate}</td>
                   <td className="px-2 py-2">
