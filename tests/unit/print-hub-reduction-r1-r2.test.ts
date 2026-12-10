@@ -1,7 +1,7 @@
 // แผน Print Hub Reduction and Direct Print v1 — R1 (หยุดโพล) + R2 (พิมพ์ตรงเป็นค่าเริ่มต้น)
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HUB_ACTIVE_WINDOW_MS, isHubInUse } from "@/modules/printing/hub-usage";
+import { isHubInUse } from "@/modules/printing/hub-usage";
 import {
   DirectPrintModeError,
   enqueueReceiptPrintJob,
@@ -18,21 +18,14 @@ vi.mock("@/modules/printing/launcher-direct-print", () => ({
   assertDirectPrinted: vi.fn(),
 }));
 
-const NOW = Date.parse("2026-12-10T12:00:00.000Z");
 
 describe("R1 — isHubInUse", () => {
-  it("โหมด hub + Hub ติดต่อภายใน 24 ชม. = ใช้งานอยู่", () => {
-    expect(isHubInUse({ printMode: "hub", hubLastSeen: new Date(NOW - 60_000).toISOString(), now: NOW })).toBe(true);
+  it("โหมด hub = ตรวจคิวต่อ แม้ Hub ออฟไลน์นาน (งานเคลมค้างต้องกลายเป็น unknown ให้คนตัดสิน)", () => {
+    expect(isHubInUse({ printMode: "hub" })).toBe(true);
   });
 
-  it("Hub เงียบเกิน 24 ชม. / ไม่เคยติดต่อ / ค่าเสีย = ไม่ใช้", () => {
-    expect(isHubInUse({ printMode: "hub", hubLastSeen: new Date(NOW - HUB_ACTIVE_WINDOW_MS - 1).toISOString(), now: NOW })).toBe(false);
-    expect(isHubInUse({ printMode: "hub", hubLastSeen: null, now: NOW })).toBe(false);
-    expect(isHubInUse({ printMode: "hub", hubLastSeen: "not-a-date", now: NOW })).toBe(false);
-  });
-
-  it("โหมดพิมพ์ตรง = ไม่ใช้ Hub แม้ agent เก่ายังติดต่อเข้ามา", () => {
-    expect(isHubInUse({ printMode: "direct", hubLastSeen: new Date(NOW).toISOString(), now: NOW })).toBe(false);
+  it("โหมดพิมพ์ตรง = ไม่ใช้ Hub", () => {
+    expect(isHubInUse({ printMode: "direct" })).toBe(false);
   });
 
   it("queue-health ตอบเร็วด้วย hubInUse=false ก่อนเรียก getHubStatus", () => {
@@ -99,5 +92,12 @@ describe("R2 — รอบแก้หลังรีวิว", () => {
 
   it("หน้าตั้งค่า Print Hub: ปุ่มทดสอบบอกให้เปลี่ยนโหมดก่อนเมื่อร้านพิมพ์ตรง", () => {
     expect(readFileSync("src/app/(dashboard)/settings/print-hub/page.tsx", "utf8")).toContain('hubDisabled={printMode === "direct"}');
+  });
+});
+
+describe("R2 — ตั๋วครัว QR บนจอที่ไม่ใช่โปรแกรม StoreOS POS", () => {
+  it("ตัวแจ้งเตือน QR ไม่เตือน leftToLauncher (โปรแกรมบนเครื่องแคชเชียร์เห็นออเดอร์ QR เอง)", () => {
+    const src = readFileSync("src/app/(dashboard)/QrOrderGlobalNotifier.tsx", "utf8");
+    expect(src).toContain("describeStationPrintResult({ ...res, leftToLauncher: 0 })");
   });
 });

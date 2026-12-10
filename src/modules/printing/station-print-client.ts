@@ -16,8 +16,9 @@ export interface StationPrintResult {
   /** พิมพ์ตรงจากโปรแกรม StoreOS POS สำเร็จแล้ว (ร้านโหมดพิมพ์ตรง) */
   printedDirect?: number;
   /**
-   * ร้านโหมดพิมพ์ตรง แต่เครื่องนี้ไม่ใช่โปรแกรม StoreOS POS — ปล่อยให้เครื่องที่เปิดโปรแกรมพิมพ์ (จองกันซ้ำที่ server)
-   * ไม่ใช่ความผิดพลาด ไม่ต้องเตือนพนักงาน (Print Hub Reduction v1 — R2)
+   * ร้านโหมดพิมพ์ตรง แต่เครื่องนี้ไม่ใช่โปรแกรม StoreOS POS — เครื่องนี้พิมพ์เข้าเครื่องพิมพ์ IP ของสถานีไม่ได้
+   * และโปรแกรมบนเครื่องอื่นไม่รู้จักออเดอร์ที่สั่งจากเครื่องนี้ ⇒ ตั๋วอาจไม่ออก ต้องเตือนพนักงาน
+   * (ยกเว้นออเดอร์ QR ที่โปรแกรมเห็นเองผ่านตัวแจ้งเตือน) (Print Hub Reduction v1 — R2)
    */
   leftToLauncher?: number;
   /** จอ/ช่องทางอื่นส่งไปแล้ว และงานนั้นรอพิมพ์/กำลังพิมพ์/พิมพ์แล้ว */
@@ -190,7 +191,7 @@ export function describeStationPrintResult(res: StationPrintResult): string {
     );
   }
   if ((res.leftToLauncher ?? 0) > 0) {
-    parts.push(`ตั๋วครัว ${res.leftToLauncher} สถานีพิมพ์จากเครื่องที่เปิดโปรแกรม StoreOS POS`);
+    parts.push(`ตั๋วครัว ${res.leftToLauncher} สถานียังไม่ได้พิมพ์จากเครื่องนี้ — ตรวจที่เครื่องที่เปิดโปรแกรม StoreOS POS`);
   }
   if (res.failed.length > 0) {
     parts.push(`ส่งตั๋วไม่สำเร็จ ${res.failed.length} สถานี (${res.failed.map((f) => f.stationName).join(", ")})`);
@@ -200,5 +201,5 @@ export function describeStationPrintResult(res: StationPrintResult): string {
 
 /** ต้องให้พนักงานเห็นไหม (ล้มเหลว/ไม่แน่ชัด) — เส้นทางที่ไม่อยากรบกวนตอนสำเร็จใช้ตัวนี้ */
 export function stationPrintNeedsAttention(res: StationPrintResult): boolean {
-  return res.failed.length > 0 || res.uncertain.length > 0;
+  return res.failed.length > 0 || res.uncertain.length > 0 || (res.leftToLauncher ?? 0) > 0;
 }

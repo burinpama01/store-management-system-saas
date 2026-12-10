@@ -28,7 +28,7 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  // ร้านที่ไม่ได้ใช้ Print Hub: ตอบทันทีด้วย query เดียว ไม่ไล่ปิดงานค้าง/อ่านคิว 200 แถว
+  // ร้านที่ไม่ได้ตั้งโหมด Print Hub: ตอบทันทีด้วย query เดียว ไม่ไล่ปิดงานค้าง/อ่านคิว 200 แถว
   // client เห็น hubInUse=false แล้วหยุดโพล (แผน Print Hub Reduction v1 — R1)
   if (!(await getStoreHubInUse(ctx.storeId))) {
     return NextResponse.json({ ok: true, hubInUse: false, pendingJobs: 0, unknownJobs: 0, unknownJobList: [] });

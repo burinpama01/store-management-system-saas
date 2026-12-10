@@ -298,7 +298,11 @@ export function QrOrderGlobalNotifier({
         })),
         stations: stationPrinters,
       }).then((res) => {
-        if (res) setPrintStatus(describeStationPrintResult(res));
+        if (!res) return;
+        // ออเดอร์ QR: เครื่องที่เปิดโปรแกรม StoreOS POS เห็นออเดอร์เดียวกันผ่านตัวแจ้งเตือนของมันเองและพิมพ์ตั๋ว
+        // (จองกันซ้ำที่ server) — จอนี้ไม่ต้องเตือนว่า "ยังไม่ได้พิมพ์จากเครื่องนี้" ทุกออเดอร์ (กัน alarm fatigue)
+        const text = describeStationPrintResult({ ...res, leftToLauncher: 0 });
+        if (text) setPrintStatus(text);
       });
     }
 
