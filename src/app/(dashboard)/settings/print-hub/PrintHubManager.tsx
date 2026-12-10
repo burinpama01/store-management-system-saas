@@ -56,6 +56,8 @@ type SavePrinterAction = (
 ) => Promise<{ error: string | null; saved?: boolean }>;
 
 interface PrintHubManagerProps {
+  /** ร้านโหมดพิมพ์ตรง = server ไม่รับงานเข้าคิว Hub — ปุ่มทดสอบต้องบอกให้เปลี่ยนโหมดก่อน */
+  hubDisabled?: boolean;
   serverUrl: string;
   storeId: string;
   storeName: string;
@@ -449,6 +451,7 @@ function StepCard({
 }
 
 export function PrintHubManager({
+  hubDisabled = false,
   serverUrl,
   storeId,
   storeName,
@@ -509,8 +512,16 @@ export function PrintHubManager({
   }, []);
 
   useEffect(() => {
-    const id = setInterval(refreshStatus, 10_000);
-    return () => clearInterval(id);
+    // แท็บที่ถูกซ่อน (เปิดค้างไว้หลังจอ) ไม่ต้องถามสถานะทุก 10 วิ — กลับมาดูแล้วค่อยถามทันที
+    const tick = () => {
+      if (document.visibilityState === "visible") void refreshStatus();
+    };
+    const id = setInterval(tick, 10_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [refreshStatus]);
 
   const copy = useCallback(async (value: string, key: string) => {
@@ -560,6 +571,10 @@ export function PrintHubManager({
   }
 
   async function testPrint() {
+    if (hubDisabled) {
+      setError("ร้านนี้ใช้โหมดพิมพ์ตรง — ถ้าจะทดสอบ Print Hub ให้เปลี่ยนวิธีพิมพ์เป็น Print Hub ที่ ตั้งค่า > ใบเสร็จ ก่อน");
+      return;
+    }
     if (!testPrinter) {
       setError("ยังไม่มีเครื่องพิมพ์ที่บันทึกไว้ — เพิ่มเครื่องพิมพ์ในขั้นตอนที่ 2 ก่อน");
       return;

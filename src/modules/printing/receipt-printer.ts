@@ -1,6 +1,6 @@
 import { printReceiptAuto, type PrintChannel } from "./print-router";
 import { printService } from "./print-service";
-import { enqueueReceiptPrintJob } from "./network-print-client";
+import { enqueueReceiptPrintJob, isDirectPrintModeError } from "./network-print-client";
 import { getNativeBluetoothPrinterName, isNativePlatform } from "./native-print-client";
 import type { EscPosReceiptInput } from "./escpos";
 import type { Printer, ReceiptData } from "./types";
@@ -107,12 +107,17 @@ export async function autoPrintReceipt({
   }
   const hubPrinter = selectHubReceiptPrinter(printers, preferredPrinterId);
   if (hubPrinter) {
-    const { hubOnline, direct } = await enqueueReceiptPrintJob(
-      hubPrinter.id,
-      { ...browser, paperWidth: hubPrinter.paperWidth },
-      { printer: hubPrinter },
-    );
-    return { channel: "configured", printer: hubPrinter, hubOnline, ...(direct ? { direct } : {}) };
+    try {
+      const { hubOnline, direct } = await enqueueReceiptPrintJob(
+        hubPrinter.id,
+        { ...browser, paperWidth: hubPrinter.paperWidth },
+        { printer: hubPrinter },
+      );
+      return { channel: "configured", printer: hubPrinter, hubOnline, ...(direct ? { direct } : {}) };
+    } catch (error) {
+      // ร้านโหมดพิมพ์ตรง + เครื่องนี้ไม่ใช่โปรแกรม StoreOS POS → พิมพ์ด้วยช่องทางของเครื่องนี้เอง
+      if (!isDirectPrintModeError(error)) throw error;
+    }
   }
   const channel = await printReceiptAuto(escpos, browser);
   return { channel };
@@ -158,8 +163,11 @@ export async function printReceiptWithFallback({
       });
       return { channel: "configured", printer: configuredPrinter };
     } catch (error) {
-      configuredPrinterError = error;
-      onConfiguredPrinterError?.(error, configuredPrinter);
+      // โหมดพิมพ์ตรงไม่ใช่เครื่องพิมพ์เสีย — ไปช่องทางของเครื่องนี้เงียบ ๆ ไม่ขึ้นเตือนว่าเครื่องพิมพ์ใช้ไม่ได้
+      if (!isDirectPrintModeError(error)) {
+        configuredPrinterError = error;
+        onConfiguredPrinterError?.(error, configuredPrinter);
+      }
     }
   }
 

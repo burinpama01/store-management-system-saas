@@ -6,7 +6,7 @@ import { savePrintModeAction, type PrintModeState } from "./print-mode-actions";
 
 const INITIAL: PrintModeState = { error: null, saved: false };
 
-/** การ์ด "วิธีพิมพ์ของร้าน" (เฟส D3) — Print Hub เดิม หรือ พิมพ์ตรงจากโปรแกรม StoreOS POS */
+/** การ์ด "วิธีพิมพ์ของร้าน" — พิมพ์ตรงจากแต่ละเครื่อง (ค่าเริ่มต้นตั้งแต่ R2) หรือ Print Hub เดิม */
 export function PrintModeCard({ mode, canEdit }: { mode: StorePrintMode; canEdit: boolean }) {
   const [state, action, pending] = useActionState(savePrintModeAction, INITIAL);
 
@@ -16,27 +16,26 @@ export function PrintModeCard({ mode, canEdit }: { mode: StorePrintMode; canEdit
       <p className="mt-1 text-sm text-gray-600">เลือกว่าใบเสร็จและตั๋วครัวจะส่งไปเครื่องพิมพ์ทางไหน</p>
       <form action={action} className="mt-3 space-y-2">
         <label className="flex cursor-pointer gap-3 rounded-lg border border-gray-200 p-3 has-[:checked]:border-[var(--tenant-primary)]">
-          <input type="radio" name="printMode" value="hub" defaultChecked={mode === "hub"} disabled={!canEdit} className="mt-1" />
-          <span className="text-sm">
-            <b>Print Hub (แบบเดิม)</b>
-            <br />
-            งานพิมพ์ผ่านคิวบนคลาวด์ ให้ Print Hub บนเครื่องแคชเชียร์พิมพ์ — iPad / มือถือ / ทุกจอสั่งพิมพ์ได้
-          </span>
-        </label>
-        <label className="flex cursor-pointer gap-3 rounded-lg border border-gray-200 p-3 has-[:checked]:border-[var(--tenant-primary)]">
           <input type="radio" name="printMode" value="direct" defaultChecked={mode === "direct"} disabled={!canEdit} className="mt-1" />
           <span className="text-sm">
-            <b>พิมพ์ตรงจากโปรแกรม StoreOS POS</b> (เร็วและเสถียรกว่า)
+            <b>พิมพ์ตรงจากแต่ละเครื่อง</b> (แนะนำ · เร็วและไม่ต้องผ่านอินเทอร์เน็ต)
             <br />
-            ใบเสร็จและตั๋วครัวส่งจากเครื่องแคชเชียร์เข้าเครื่องพิมพ์ IP โดยตรง ไม่ผ่านอินเทอร์เน็ต
+            เครื่องที่เปิดโปรแกรม StoreOS POS พิมพ์เข้าเครื่องพิมพ์ IP/WiFi โดยตรง · แอปมือถือพิมพ์ผ่าน Bluetooth ·
+            เบราว์เซอร์พิมพ์ผ่าน Bluetooth/USB หรือหน้าพิมพ์ของเบราว์เซอร์
             <br />
-            <span className="text-amber-700">
-              ต้องเปิดโปรแกรม StoreOS POS ไว้ตลอดเวลาร้านเปิด · iPad/มือถือ/จออื่นจะสั่งพิมพ์ไม่ได้ · ใช้ได้เฉพาะเครื่องพิมพ์ IP/WiFi
-            </span>
+            <span className="text-amber-700">ตั๋วครัวเข้าเครื่องพิมพ์ IP ต้องเปิดโปรแกรม StoreOS POS ไว้ระหว่างร้านเปิด</span>
             <br />
             <a href="/download/pos-launcher" className="font-semibold text-[var(--tenant-primary)] underline" rel="nofollow">
               ดาวน์โหลดโปรแกรม StoreOS POS สำหรับ Windows
             </a>
+          </span>
+        </label>
+        <label className="flex cursor-pointer gap-3 rounded-lg border border-gray-200 p-3 has-[:checked]:border-[var(--tenant-primary)]">
+          <input type="radio" name="printMode" value="hub" defaultChecked={mode === "hub"} disabled={!canEdit} className="mt-1" />
+          <span className="text-sm">
+            <b>Print Hub (แบบเดิม · กำลังจะเลิกใช้)</b>
+            <br />
+            งานพิมพ์ผ่านคิวบนคลาวด์ ให้ Print Hub บนเครื่องแคชเชียร์พิมพ์ — ช้ากว่าและต้องเปิด Print Hub ไว้ตลอด
           </span>
         </label>
         {canEdit ? (

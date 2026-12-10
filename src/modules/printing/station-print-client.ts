@@ -15,6 +15,11 @@ export interface StationPrintResult {
   queued: number;
   /** พิมพ์ตรงจากโปรแกรม StoreOS POS สำเร็จแล้ว (ร้านโหมดพิมพ์ตรง) */
   printedDirect?: number;
+  /**
+   * ร้านโหมดพิมพ์ตรง แต่เครื่องนี้ไม่ใช่โปรแกรม StoreOS POS — ปล่อยให้เครื่องที่เปิดโปรแกรมพิมพ์ (จองกันซ้ำที่ server)
+   * ไม่ใช่ความผิดพลาด ไม่ต้องเตือนพนักงาน (Print Hub Reduction v1 — R2)
+   */
+  leftToLauncher?: number;
   /** จอ/ช่องทางอื่นส่งไปแล้ว และงานนั้นรอพิมพ์/กำลังพิมพ์/พิมพ์แล้ว */
   alreadyQueued: number;
   /** งานเดิมสถานะ unknown — ไม่รู้ว่าออกไหม ไม่ส่งซ้ำให้อัตโนมัติ ต้องตรวจที่เครื่อง */
@@ -115,7 +120,12 @@ export async function enqueueStationTickets(jobs: StationTicketJob[]): Promise<S
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ printerId: job.printerId, printJobBase64, sourceKey: job.sourceKey }),
       });
-      const body = (await res.json().catch(() => ({}))) as EnqueueResponseBody;
+      const body = (await res.json().catch(() => ({}))) as EnqueueResponseBody & { printMode?: string };
+      if (res.status === 409 && body.printMode === "direct") {
+        // ทั้งร้านโหมดเดียวกัน — ตั๋วที่เหลือก็จะโดนปฏิเสธเหมือนกัน ไม่ต้องยิงต่อ
+        result.leftToLauncher = (result.leftToLauncher ?? 0) + (jobs.length - jobs.indexOf(job));
+        break;
+      }
       if (!res.ok) {
         result.failed.push({ stationName: job.stationName, error: body.error ?? `HTTP ${res.status}` });
       } else if (body.deduped && body.jobStatus === "unknown") {
@@ -178,6 +188,9 @@ export function describeStationPrintResult(res: StationPrintResult): string {
     parts.push(
       `ตั๋ว ${res.uncertain.map((u) => u.stationName).join(", ")} สถานะไม่แน่ชัด — ตรวจที่เครื่องพิมพ์/แถบคิวพิมพ์`,
     );
+  }
+  if ((res.leftToLauncher ?? 0) > 0) {
+    parts.push(`ตั๋วครัว ${res.leftToLauncher} สถานีพิมพ์จากเครื่องที่เปิดโปรแกรม StoreOS POS`);
   }
   if (res.failed.length > 0) {
     parts.push(`ส่งตั๋วไม่สำเร็จ ${res.failed.length} สถานี (${res.failed.map((f) => f.stationName).join(", ")})`);

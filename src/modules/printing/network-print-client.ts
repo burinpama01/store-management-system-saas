@@ -58,6 +58,26 @@ export function printHubUnavailableMessage() {
   return "ส่งงานพิมพ์ไม่สำเร็จ: เปิด StoreOS Print Hub บนเครื่องแคชเชียร์ของร้าน แล้วลองพิมพ์ใหม่อีกครั้ง";
 }
 
+/**
+ * ร้านโหมดพิมพ์ตรง: server ไม่รับงานเข้าคิวคลาวด์ (409 printMode=direct) — เครื่องนี้ต้องพิมพ์ด้วยช่องทางของ
+ * ตัวเอง (Bluetooth/USB/หน้าพิมพ์ของเบราว์เซอร์) แทน ไม่ใช่ความผิดพลาดของเครื่องพิมพ์
+ * (แผน Print Hub Reduction v1 — R2)
+ */
+export class DirectPrintModeError extends Error {
+  constructor(message?: string | null) {
+    super(message || "ร้านนี้พิมพ์ตรงจากแต่ละเครื่อง ไม่ส่งงานผ่านคิวคลาวด์");
+    this.name = "DirectPrintModeError";
+  }
+}
+
+export function isDirectPrintModeError(error: unknown): error is DirectPrintModeError {
+  return error instanceof Error && error.name === "DirectPrintModeError";
+}
+
+function isDirectModeRejection(status: number, body: unknown): boolean {
+  return status === 409 && Boolean(body) && typeof body === "object" && (body as { printMode?: unknown }).printMode === "direct";
+}
+
 async function postJson(fetcher: Fetcher, url: string, body: unknown) {
   const res = await fetcher(url, {
     method: "POST",
@@ -66,6 +86,7 @@ async function postJson(fetcher: Fetcher, url: string, body: unknown) {
   });
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
+    if (isDirectModeRejection(res.status, json)) throw new DirectPrintModeError(parseErrorBody(json));
     throw new Error(parseErrorBody(json) ?? `เชื่อมต่อ IP / WiFi ไม่สำเร็จ (${res.status})`);
   }
 }
@@ -104,6 +125,7 @@ export async function enqueueReceiptPrintJob(
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (isDirectModeRejection(res.status, body)) throw new DirectPrintModeError(parseErrorBody(body));
     throw new Error(parseErrorBody(body) ?? `ส่งงานพิมพ์ผ่าน Hub ไม่สำเร็จ (${res.status})`);
   }
   // hubOnline=false means the job is queued but the cashier PC Hub is offline.
@@ -157,6 +179,7 @@ export async function sendNetworkPrintJob(
         });
         return;
       } catch (enqueueError) {
+        if (isDirectPrintModeError(enqueueError)) throw enqueueError;
         if (enqueueError instanceof TypeError) throw new Error(printHubUnavailableMessage());
         throw enqueueError;
       }
