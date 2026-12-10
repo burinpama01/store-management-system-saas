@@ -15,6 +15,12 @@ export interface StationPrintResult {
   queued: number;
   /** พิมพ์ตรงจากโปรแกรม StoreOS POS สำเร็จแล้ว (ร้านโหมดพิมพ์ตรง) */
   printedDirect?: number;
+  /**
+   * ร้านโหมดพิมพ์ตรง แต่เครื่องนี้ไม่ใช่โปรแกรม StoreOS POS — เครื่องนี้พิมพ์เข้าเครื่องพิมพ์ IP ของสถานีไม่ได้
+   * และโปรแกรมบนเครื่องอื่นไม่รู้จักออเดอร์ที่สั่งจากเครื่องนี้ ⇒ ตั๋วอาจไม่ออก ต้องเตือนพนักงาน
+   * (ยกเว้นออเดอร์ QR ที่โปรแกรมเห็นเองผ่านตัวแจ้งเตือน) (Print Hub Reduction v1 — R2)
+   */
+  leftToLauncher?: number;
   /** จอ/ช่องทางอื่นส่งไปแล้ว และงานนั้นรอพิมพ์/กำลังพิมพ์/พิมพ์แล้ว */
   alreadyQueued: number;
   /** งานเดิมสถานะ unknown — ไม่รู้ว่าออกไหม ไม่ส่งซ้ำให้อัตโนมัติ ต้องตรวจที่เครื่อง */
@@ -115,7 +121,12 @@ export async function enqueueStationTickets(jobs: StationTicketJob[]): Promise<S
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ printerId: job.printerId, printJobBase64, sourceKey: job.sourceKey }),
       });
-      const body = (await res.json().catch(() => ({}))) as EnqueueResponseBody;
+      const body = (await res.json().catch(() => ({}))) as EnqueueResponseBody & { printMode?: string };
+      if (res.status === 409 && body.printMode === "direct") {
+        // ทั้งร้านโหมดเดียวกัน — ตั๋วที่เหลือก็จะโดนปฏิเสธเหมือนกัน ไม่ต้องยิงต่อ
+        result.leftToLauncher = (result.leftToLauncher ?? 0) + (jobs.length - jobs.indexOf(job));
+        break;
+      }
       if (!res.ok) {
         result.failed.push({ stationName: job.stationName, error: body.error ?? `HTTP ${res.status}` });
       } else if (body.deduped && body.jobStatus === "unknown") {
@@ -179,6 +190,9 @@ export function describeStationPrintResult(res: StationPrintResult): string {
       `ตั๋ว ${res.uncertain.map((u) => u.stationName).join(", ")} สถานะไม่แน่ชัด — ตรวจที่เครื่องพิมพ์/แถบคิวพิมพ์`,
     );
   }
+  if ((res.leftToLauncher ?? 0) > 0) {
+    parts.push(`ตั๋วครัว ${res.leftToLauncher} สถานียังไม่ได้พิมพ์จากเครื่องนี้ — ตรวจที่เครื่องที่เปิดโปรแกรม StoreOS POS`);
+  }
   if (res.failed.length > 0) {
     parts.push(`ส่งตั๋วไม่สำเร็จ ${res.failed.length} สถานี (${res.failed.map((f) => f.stationName).join(", ")})`);
   }
@@ -187,5 +201,5 @@ export function describeStationPrintResult(res: StationPrintResult): string {
 
 /** ต้องให้พนักงานเห็นไหม (ล้มเหลว/ไม่แน่ชัด) — เส้นทางที่ไม่อยากรบกวนตอนสำเร็จใช้ตัวนี้ */
 export function stationPrintNeedsAttention(res: StationPrintResult): boolean {
-  return res.failed.length > 0 || res.uncertain.length > 0;
+  return res.failed.length > 0 || res.uncertain.length > 0 || (res.leftToLauncher ?? 0) > 0;
 }

@@ -43,6 +43,7 @@ import {
 import { buildStationTicketSourceKey } from "@/modules/printing/station-routing";
 import { decidePriorStationTicket } from "@/modules/printing/station-ticket-status";
 import { isValidOperationKey } from "./envelope";
+import { getStorePrintMode } from "@/modules/printing/direct-print-repository";
 import { normalizePrintCopies } from "@/modules/printing/types";
 import { parseModifierNames } from "./bill-repository";
 import type { UnifiedPosSettlementResult } from "./settlement";
@@ -347,6 +348,12 @@ export async function resolveSettlementPrintIntent(
   if (!wantReceipt && !wantStations) {
     return empty({ receiptNotice: "การพิมพ์อัตโนมัติปิดอยู่ — จะไม่มีงานพิมพ์ถูกสร้าง" });
   }
+  // ร้านโหมดพิมพ์ตรง: ไม่มี Print Hub มาดึงคิว — งานที่สร้างจะค้างไม่ออกกระดาษ (Print Hub Reduction v1 — R2)
+  if ((await getStorePrintMode(storeId)) === "direct") {
+    return empty({
+      receiptNotice: "ร้านนี้พิมพ์ตรงจากแต่ละเครื่อง — หน้าขายรวมยังไม่พิมพ์อัตโนมัติ ให้พิมพ์จากหน้าขายหลักหรือโปรแกรม StoreOS POS",
+    });
+  }
 
   const orderIds = [...settlement.order_ids];
   if (orderIds.length === 0) {
@@ -590,6 +597,9 @@ export async function reprintUnifiedPosReceipt(input: {
   const operationKey = receiptReference.slice(RECEIPT_REFERENCE_PREFIX.length);
   if (!isValidOperationKey(operationKey)) {
     return { ok: false, code: "up_invalid_item", message: "อ้างอิงใบเสร็จไม่ถูกต้อง" };
+  }
+  if ((await getStorePrintMode(storeId)) === "direct") {
+    return { ok: false, code: "up_print_direct_mode", message: "ร้านนี้พิมพ์ตรงจากแต่ละเครื่อง — พิมพ์ซ้ำผ่านคิว Print Hub ไม่ได้" };
   }
 
   const originalKey = buildReceiptJobSourceKey(receiptReference);

@@ -106,10 +106,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  // ร้านโหมดพิมพ์ตรง (D3): ไม่รับงานเข้าคิวคลาวด์เลย — Print Hub ปิดแล้ว งานที่เข้าคิวจะค้างไม่มีใครพิมพ์
+  // ร้านโหมดพิมพ์ตรง: ไม่รับงานเข้าคิวคลาวด์เลย — Print Hub ปิดแล้ว งานที่เข้าคิวจะค้างไม่มีใครพิมพ์
+  // client เห็น printMode=direct แล้วพิมพ์ด้วยช่องทางของเครื่องตัวเองแทน (Print Hub Reduction v1 — R2)
   if ((await getStorePrintMode(ctx.storeId)) === "direct") {
     return NextResponse.json(
-      { error: "ร้านนี้ตั้งให้พิมพ์จากโปรแกรม StoreOS POS บนเครื่องแคชเชียร์เท่านั้น — สั่งพิมพ์จากเครื่องนั้น", printMode: "direct" },
+      { error: "ร้านนี้พิมพ์ตรงจากแต่ละเครื่อง — เครื่องพิมพ์ IP/ตั๋วครัว สั่งจากเครื่องที่เปิดโปรแกรม StoreOS POS", printMode: "direct" },
       { status: 409 },
     );
   }

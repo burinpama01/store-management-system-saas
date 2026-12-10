@@ -51,7 +51,7 @@ export default async function PrintHubSettingsPage() {
     <>
     {printMode === "direct" ? (
       <section role="status" className="card mb-4 border-amber-300 bg-amber-50 text-sm text-amber-900">
-        <b>ร้านนี้ปิด Print Hub แล้ว</b> — ใบเสร็จและตั๋วครัวพิมพ์ตรงจากโปรแกรม StoreOS POS
+        <b>ร้านนี้ปิด Print Hub แล้ว</b> — แต่ละเครื่องพิมพ์ตรงด้วยช่องทางของตัวเอง (โปรแกรม StoreOS POS → เครื่องพิมพ์ IP, แอปมือถือ → Bluetooth, เบราว์เซอร์ → Bluetooth/USB)
         <br />
         Print Hub ที่ยังติดตั้งอยู่บนเครื่องร้านจะไม่พิมพ์อะไรอีก ถอนการติดตั้งได้ (ดับเบิลคลิก uninstall.cmd ในโฟลเดอร์ Print Hub
         หรือถอน StoreOS Launcher ตัวเก่า) · กลับไปใช้ Print Hub ได้ที่{" "}
@@ -59,6 +59,7 @@ export default async function PrintHubSettingsPage() {
       </section>
     ) : null}
     <PrintHubManager
+      hubDisabled={printMode === "direct"}
       serverUrl={serverUrl}
       storeId={ctx.storeId}
       storeName={ctx.storeName}

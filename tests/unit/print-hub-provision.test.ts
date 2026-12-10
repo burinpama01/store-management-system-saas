@@ -26,6 +26,8 @@ async function loadRoute(options: { authed?: boolean; canManage?: boolean; provi
     provisionHubDeviceToken,
   }));
   vi.doMock("@/modules/system/event-log", () => ({ logSystemEvent }));
+  // เทสต์ชุดนี้คือร้านที่ยังตั้งโหมด Print Hub — ค่าเริ่มต้นใหม่คือ direct (R2) ซึ่ง provision ตอบ 409
+  vi.doMock("@/modules/printing/direct-print-repository", () => ({ getStorePrintMode: vi.fn(async () => "hub") }));
 
   const route = await import("@/app/api/print/hub/provision/route");
   return { route, provisionHubDeviceToken, logSystemEvent };

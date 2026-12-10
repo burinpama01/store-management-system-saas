@@ -21,23 +21,27 @@ async function db(): Promise<any> {
   return createSupabaseServiceClient();
 }
 
+/**
+ * ค่าที่ไม่รู้จัก = "direct" (ค่าเริ่มต้นตั้งแต่ R2) — ถ้าเดาเป็น hub งานจะเข้าคิวที่ไม่มี Print Hub มาดึง ค้างตลอดไป
+ * ส่วน direct แค่ทำให้เครื่องนั้นพิมพ์ด้วยช่องทางของตัวเอง
+ */
 export function parsePrintMode(value: unknown): StorePrintMode {
-  return value === "direct" ? "direct" : "hub";
+  return value === "hub" ? "hub" : "direct";
 }
 
-/** อ่านไม่ได้ = "hub" (พฤติกรรมเดิม) — การพิมพ์ต้องไม่พังเพราะอ่านค่าตั้งไม่ได้ */
+/** อ่านไม่ได้ = "direct" (ดู parsePrintMode) — การพิมพ์ต้องไม่พังเพราะอ่านค่าตั้งไม่ได้ */
 export async function getStorePrintMode(storeId: string): Promise<StorePrintMode> {
   const cached = modeCache.get(storeId);
   if (cached && Date.now() - cached.at < MODE_CACHE_MS) return cached.mode;
   try {
     const client = await db();
     const { data, error } = await client.from("stores").select("print_mode").eq("id", storeId).maybeSingle();
-    if (error) return "hub";
+    if (error) return "direct";
     const mode = parsePrintMode(data?.print_mode);
     modeCache.set(storeId, { mode, at: Date.now() });
     return mode;
   } catch {
-    return "hub";
+    return "direct";
   }
 }
 

@@ -844,7 +844,7 @@ export async function authenticateHubRequest(
   storeId: string,
   token: string,
 ): Promise<{ ok: boolean; organizationId: string | null; printMode: StorePrintMode }> {
-  if (!storeId || !token) return { ok: false, organizationId: null, printMode: "hub" };
+  if (!storeId || !token) return { ok: false, organizationId: null, printMode: "direct" };
 
   const supabase = await createSupabaseServiceClient();
   // print_mode มากับ query เดิม — poll ทุกรอบต้องรู้ว่าร้านปิด Print Hub แล้วหรือยัง (D4) โดยไม่เพิ่มรอบ DB
@@ -857,7 +857,7 @@ export async function authenticateHubRequest(
     data: { organization_id: string; print_hub_token_hash: string | null; print_mode?: unknown } | null;
     error: unknown;
   };
-  if (store.error || !store.data) return { ok: false, organizationId: null, printMode: "hub" };
+  if (store.error || !store.data) return { ok: false, organizationId: null, printMode: "direct" };
   const printMode = parsePrintMode(store.data.print_mode);
 
   // token รายร้านแบบเดิม — เครื่องที่ยังไม่ provision ใหม่ต้องใช้ได้ต่อ

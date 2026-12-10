@@ -31,6 +31,11 @@ vi.mock("@/modules/auth/guards", async (importOriginal) => ({
 const stores = vi.hoisted(() => ({ getPrinter: vi.fn() }));
 vi.mock("@/modules/stores/repository", () => stores);
 
+// เทสต์ชุดนี้คือเส้นทางคิว Print Hub — ร้านต้องอยู่โหมด hub (ค่าเริ่มต้นใหม่คือ direct)
+vi.mock("@/modules/printing/direct-print-repository", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/modules/printing/direct-print-repository")>()),
+  getStorePrintMode: vi.fn(async () => "hub"),
+}));
 vi.mock("@/modules/system/event-log", () => ({ logSystemEvent: vi.fn(async () => undefined) }));
 
 // fake service client สำหรับ settlement intent — ทุก query คืน fixture ของตารางนั้น

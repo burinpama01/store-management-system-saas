@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { describeStationPrintResult, stationPrintNeedsAttention } from "@/modules/printing/station-print-client";
 import { buildStationTicketJobs, type StationRoutingInput } from "@/modules/printing/station-routing";
 
 const baseInput: Omit<StationRoutingInput, "items" | "stations"> = {
@@ -77,5 +78,15 @@ describe("buildStationTicketJobs", () => {
     });
     expect(jobs).toHaveLength(0);
     expect(unroutedItemCount).toBe(1);
+  });
+});
+
+describe("describeStationPrintResult — leftToLauncher (Print Hub Reduction R2)", () => {
+  it("ตั๋วที่เครื่องนี้พิมพ์ไม่ได้ต้องเตือนพนักงาน (ไม่เงียบ — โปรแกรมบนเครื่องอื่นไม่รู้จักออเดอร์นี้)", () => {
+    const res = { queued: 0, alreadyQueued: 0, uncertain: [], failed: [], printedDirect: 1, leftToLauncher: 2 };
+    const text = describeStationPrintResult(res);
+    expect(text).toContain("พิมพ์ตั๋วครัวแล้ว 1 สถานี");
+    expect(text).toContain("ตั๋วครัว 2 สถานียังไม่ได้พิมพ์จากเครื่องนี้");
+    expect(stationPrintNeedsAttention(res)).toBe(true);
   });
 });

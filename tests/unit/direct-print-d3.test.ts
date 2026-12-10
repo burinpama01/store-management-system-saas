@@ -80,11 +80,12 @@ describe("D3 วิธีพิมพ์ระดับร้าน + จอง�
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("ค่าแปลก/อ่านไม่ได้ = hub (พฤติกรรมเดิม)", async () => {
-    expect(parsePrintMode("weird")).toBe("hub");
-    tables.stores = [{ id: STORE, print_mode: "direct" }];
-    expect(await getStorePrintMode(STORE)).toBe("direct");
-    expect(await getStorePrintMode("missing")).toBe("hub");
+  it("ค่าแปลก/อ่านไม่ได้ = direct (ค่าเริ่มต้นตั้งแต่ R2) / hub ต้องตั้งชัด", async () => {
+    expect(parsePrintMode("weird")).toBe("direct");
+    expect(parsePrintMode("hub")).toBe("hub");
+    tables.stores = [{ id: STORE, print_mode: "hub" }];
+    expect(await getStorePrintMode(STORE)).toBe("hub");
+    expect(await getStorePrintMode("missing")).toBe("direct");
   });
 
   it("สองจอจองตั๋วเดียวกัน = ได้จอเดียว", async () => {

@@ -118,3 +118,45 @@ describe("PrintQueueAlert", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/print/queue-health", { cache: "no-store" });
   });
 });
+
+// แผน Print Hub Reduction v1 — R1: ร้านที่ไม่ได้ใช้ Hub ต้องไม่โพลซ้ำทุก 25 วิอีก
+describe("PrintQueueAlert — หยุดโพลเมื่อร้านไม่ได้ใช้ Print Hub", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("server ตอบ hubInUse=false → ถามครั้งเดียวแล้วหยุด", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, hubInUse: false, unknownJobList: [] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = render(<PrintQueueAlert />);
+    await act(async () => {});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it("ร้านที่ยังใช้ Hub โพลทุก 60 วิ (เดิม 25 วิ)", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, hubInUse: true, unknownJobList: [] }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<PrintQueueAlert />);
+    await act(async () => {});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(59_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});

@@ -42,9 +42,14 @@ describe("D4 ปิด Print Hub — auth บอกโหมดพิมพ์�
     await expect(authenticateHubRequest(STORE, TOKEN)).resolves.toEqual({ ok: true, organizationId: "org-1", printMode: "direct" });
   });
 
-  it("ร้านโหมดเดิม / ค่าแปลก: printMode=hub (พฤติกรรมเดิม)", async () => {
-    tables.stores = [{ id: STORE, organization_id: "org-1", print_hub_token_hash: hashHubToken(TOKEN), print_mode: "weird" }];
+  it("ร้านโหมด hub: printMode=hub (พฤติกรรมเดิม)", async () => {
+    tables.stores = [{ id: STORE, organization_id: "org-1", print_hub_token_hash: hashHubToken(TOKEN), print_mode: "hub" }];
     await expect(authenticateHubRequest(STORE, TOKEN)).resolves.toMatchObject({ ok: true, printMode: "hub" });
+  });
+
+  it("ค่าแปลก = direct (ค่าเริ่มต้นตั้งแต่ R2 — เดาเป็น hub งานจะค้างคิวที่ไม่มีใครดึง)", async () => {
+    tables.stores = [{ id: STORE, organization_id: "org-1", print_hub_token_hash: hashHubToken(TOKEN), print_mode: "weird" }];
+    await expect(authenticateHubRequest(STORE, TOKEN)).resolves.toMatchObject({ ok: true, printMode: "direct" });
   });
 
   it("token ผิดยังเป็น 401 ตามเดิม", async () => {
