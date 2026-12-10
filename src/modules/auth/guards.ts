@@ -15,6 +15,7 @@ import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock, type FeatureK
 import { isOrganizationSuspended } from "@/modules/system/repository";
 import { hasBillingAccess } from "@/modules/billing/pricing";
 import { headers } from "next/headers";
+import { isMissingTable } from "@/modules/hr/working-days-repository";
 import { getStoreLocalDate } from "@/modules/attendance/date";
 
 const ROLE_RANK: Record<Role, number> = {
@@ -199,7 +200,9 @@ export async function shouldStartAtAttendance({
 
   const today = getStoreLocalDate(ctx.storeTimezone);
   const supabase = await createSupabaseServerClient();
-  const [holidayResult, recordResult, profileResult] = await Promise.all([
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ตารางวันทำงานใหม่ยังไม่อยู่ใน database.types
+  const untyped = supabase as any;
+  const [holidayResult, recordResult, profileResult, historyResult, overrideResult] = await Promise.all([
     supabase
       .from("store_holidays")
       .select("id")
@@ -223,16 +226,38 @@ export async function shouldStartAtAttendance({
       .eq("organization_id", ctx.organizationId)
       .eq("store_id", ctx.storeId)
       .maybeSingle(),
+    // ตารางที่มีผลวันนี้ (ตั้งวันมีผลล่วงหน้าไว้ = วันนี้ยังใช้ชุดเดิม) + การสลับวันหยุดของวันนี้
+    untyped
+      .from("employee_working_day_history")
+      .select("working_days")
+      .eq("user_id", user.id)
+      .eq("store_id", ctx.storeId)
+      .lte("effective_from", today)
+      .order("effective_from", { ascending: false })
+      .limit(1),
+    untyped
+      .from("employee_day_overrides")
+      .select("kind")
+      .eq("user_id", user.id)
+      .eq("store_id", ctx.storeId)
+      .eq("date", today)
+      .limit(1),
   ]);
 
   if (holidayResult.error || recordResult.error || profileResult.error) return false;
   if ((holidayResult.data?.length ?? 0) > 0) return false;
   if ((recordResult.data?.length ?? 0) > 0) return false;
 
-  const workingDays =
-    Array.isArray(profileResult.data?.working_days) && profileResult.data.working_days.length > 0
-      ? profileResult.data.working_days
-      : DEFAULT_WORKING_DAYS;
+  // ตารางยังไม่ถูกสร้าง (ยังไม่ migrate) = ใช้ค่าในโปรไฟล์แบบเดิม · error อื่น = ไม่พาไปหน้าลงเวลา (ปลอดภัยกว่าเดาผิด)
+  if ((overrideResult.error && !isMissingTable(overrideResult.error)) || (historyResult.error && !isMissingTable(historyResult.error))) {
+    return false;
+  }
+  const override: string | undefined = overrideResult.error ? undefined : overrideResult.data?.[0]?.kind;
+  if (override === "work") return true;
+  if (override === "off") return false;
+  const historyDays: unknown = historyResult.error ? undefined : historyResult.data?.[0]?.working_days;
+  const ownDays = Array.isArray(historyDays) ? (historyDays as number[]) : profileResult.data?.working_days;
+  const workingDays = Array.isArray(ownDays) && ownDays.length > 0 ? ownDays : DEFAULT_WORKING_DAYS;
 
   return workingDays.includes(weekdayOfStoreDate(today));
 }

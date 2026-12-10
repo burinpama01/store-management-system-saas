@@ -655,6 +655,18 @@ describe("คำนวณทั้งงวด: โหมดหาร + รา�
     expect(u1.grossEarnings).toBe(Math.round((plain.basePay + plain.otPay + plain.bonusTotal + 200 + 600) * 100) / 100);
   });
 
+  it("รอบรายคน (C5): โบนัสรายเดือนหารเฉพาะคนในกลุ่มรอบ · โบนัสรายวันยังนับทั้งร้าน", () => {
+    const lines = computeAdvancedPayrollLines(input, {
+      ...ctx({ salesBonusUserIds: ["u1", "u2"], salesBonusMode: "split", monthlyBonusMode: "split", monthlyBonusTiers: [{ minSales: 60000, amount: 900 }] }),
+      monthlyBonusMember: (id) => id === "u1",
+    });
+    const u1 = lines.find((l) => l.userId === "u1")!;
+    const u2 = lines.find((l) => l.userId === "u2")!;
+    expect(u1.monthlySalesBonus).toBe(900); // u2 อยู่อีกรอบ ไม่ร่วมหาร
+    expect(u2.monthlySalesBonus).toBe(0);
+    expect(u1.salesBonus).toBe(50 + 150); // วันที่ 1 ยังหาร 2 คน (คนเข้างานทั้งร้าน)
+  });
+
   it("ปิดสวิตช์รายเดือน = ไม่มีโบนัสรายเดือน", () => {
     const lines = computeAdvancedPayrollLines(input, { ...ctx({}), settings: { ...settingsWith({ salesBonus: true }), monthlyBonusTiers: [{ minSales: 1, amount: 900 }] } });
     expect(lines.every((l) => l.monthlySalesBonus === 0)).toBe(true);

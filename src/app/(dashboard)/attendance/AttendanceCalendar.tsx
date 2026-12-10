@@ -65,6 +65,8 @@ interface Props {
   employeeLeaveDates?: { date: string; userId: string; employeeName: string; note?: string }[];
   /** วันให้ OT (โหมด OT เฉพาะวัน) — โชว์ป้าย "OT" บนช่องวัน */
   otDays?: CalendarOtDay[];
+  /** วันที่สลับวันหยุด (work = สลับมาทำงาน · off = สลับไปหยุด) — โชว์ป้าย "สลับ" บนช่องวัน */
+  swapDays?: { date: string; userId: string; kind: "off" | "work" }[];
   /** IANA timezone of the store — clock times are stored UTC and rendered in this zone. */
   timeZone: string;
 }
@@ -87,6 +89,7 @@ export function AttendanceCalendar({
   holidayDates,
   employeeLeaveDates,
   otDays,
+  swapDays,
   timeZone,
 }: Props) {
   const [filterUser, setFilterUser] = useState<string>("");
@@ -132,6 +135,18 @@ export function AttendanceCalendar({
     }
     return map;
   }, [otDays, month, filterUser]);
+  const swapByDate = useMemo(() => {
+    const map = new Map<string, NonNullable<Props["swapDays"]>>();
+    for (const sw of swapDays ?? []) {
+      if (!sw.date.startsWith(month)) continue;
+      if (filterUser && sw.userId !== filterUser) continue;
+      const next = map.get(sw.date) ?? [];
+      next.push(sw);
+      map.set(sw.date, next);
+    }
+    return map;
+  }, [swapDays, month, filterUser]);
+  const hasSwapDays = useMemo(() => (swapDays ?? []).some((d) => d.date.startsWith(month)), [swapDays, month]);
   const nameByUser = useMemo(() => new Map(employees.map((e) => [e.userId, e.name])), [employees]);
   const hasOtDays = useMemo(() => (otDays ?? []).some((d) => d.date.startsWith(month)), [otDays, month]);
 
@@ -253,6 +268,21 @@ export function AttendanceCalendar({
                     {!personal ? ` · ${otUserIds.length} คน` : ""}
                   </p>
                 )}
+                {(swapByDate.get(date) ?? []).length > 0 && (
+                  <p
+                    className="mb-0.5 inline-flex max-w-full items-center gap-1 truncate rounded bg-fuchsia-100 px-1 text-[10px] font-semibold leading-tight text-fuchsia-700"
+                    title={(swapByDate.get(date) ?? [])
+                      .map((sw) => `${personal ? "" : `${shortName(nameByUser.get(sw.userId) ?? sw.userId.slice(0, 8))} `}${sw.kind === "work" ? "สลับมาทำงาน" : "สลับไปหยุด"}`)
+                      .join(" · ")}
+                    data-swap-day={date}
+                  >
+                    {personal
+                      ? (swapByDate.get(date) ?? [])[0].kind === "work"
+                        ? "สลับ: ทำงาน"
+                        : "สลับ: หยุด"
+                      : `สลับ ${(swapByDate.get(date) ?? []).length} คน`}
+                  </p>
+                )}
                 <div className="space-y-0.5">
                   {personal &&
                     recs.slice(0, 1).map((r) => (
@@ -337,6 +367,11 @@ export function AttendanceCalendar({
               <span className="inline-block h-2 w-2 rounded-sm bg-violet-400" /> วันให้ OT
             </span>
           )}
+          {hasSwapDays && (
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-gray-500">
+              <span className="inline-block h-2 w-2 rounded-sm bg-fuchsia-400" /> สลับวันหยุด
+            </span>
+          )}
         </div>
       ) : (
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-500">
@@ -352,6 +387,11 @@ export function AttendanceCalendar({
           {hasOtDays && (
             <span className="inline-flex items-center gap-1.5">
               <span className="inline-block h-2 w-2 rounded-sm bg-violet-400" /> วันให้ OT
+            </span>
+          )}
+          {hasSwapDays && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-2 w-2 rounded-sm bg-fuchsia-400" /> สลับวันหยุด
             </span>
           )}
         </div>

@@ -6,6 +6,7 @@ import {
   type StoreHrSettings,
   type StoreOtDay,
 } from "./types";
+import { countScheduledDays, isWorkDate, profileWorkingDaysOn } from "./working-days";
 
 export interface PayrollLine {
   userId: string;
@@ -238,21 +239,14 @@ function eachDate(from: string, to: string): string[] {
   return out;
 }
 
-function weekdayOf(date: string): number {
-  return new Date(`${date}T12:00:00Z`).getUTCDay(); // 0=Sun..6=Sat
-}
-
 /**
  * Scheduled working days inside the pay period — the divisor for pro-rating a monthly salary.
  * The period is whatever range payroll is run for, not a calendar month: a store paying from the
  * 6th runs 6 ม.ค.–5 ก.พ., then 6 ก.พ.–5 มี.ค., and each window is its own full month of salary.
+ * นับตามตารางประจำที่มีผลในแต่ละวัน ไม่รวมการสลับวันหยุด — ค่าต่อวันจึงไม่ขยับเพราะการสลับ
  */
-function scheduledDaysInPeriod(periodStart: string, periodEnd: string, workingDays: number[]): number {
-  let count = 0;
-  for (const date of eachDate(periodStart, periodEnd)) {
-    if (workingDays.includes(weekdayOf(date))) count += 1;
-  }
-  return count;
+function scheduledDaysInPeriod(periodStart: string, periodEnd: string, profile: EmployeeProfile): number {
+  return countScheduledDays(periodStart, periodEnd, (date) => profileWorkingDaysOn(profile, date));
 }
 
 /**
@@ -383,11 +377,15 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
       if (isHalfDay(hours, halfDayMaxHours)) halfDays += 1;
       else fullDays += 1;
     }
-    // "เข้างานแต่ไม่ออกงาน" ในวันที่ไม่ใช่วันทำงาน (วันหยุดร้าน หรือวันหยุดประจำของคนนั้น)
+    // ตารางของคนนี้ ณ วันนั้น (ประวัติวันทำงาน + การสลับ) — ไม่ได้ตั้งตารางเอง = ไม่คิดขาด/หยุดอัตโนมัติ (เหมือนเดิม)
+    const hasScheduleOn = (date: string): boolean =>
+      !!profile && (profileWorkingDaysOn(profile, date).length > 0 || !!profile.dayOverrides?.[date]);
+    const isScheduledWorkDate = (date: string): boolean =>
+      !!profile && hasScheduleOn(date) && isWorkDate(profileWorkingDaysOn(profile, date), profile.dayOverrides?.[date], date);
+    // "เข้างานแต่ไม่ออกงาน" ในวันที่ไม่ใช่วันทำงาน (วันหยุดร้าน หรือวันหยุดประจำ/สลับไปหยุดของคนนั้น)
     // ไม่นำมาคิดเงินเดือน และไม่นับเป็นขาดงาน — คนละกรณีกับวันทำงานปกติที่ลืมลงออก
     const isNonWorkingDate = (date: string): boolean =>
-      holidayDateSet.has(date) ||
-      (!!profile && profile.workingDays.length > 0 && !profile.workingDays.includes(weekdayOf(date)));
+      holidayDateSet.has(date) || (hasScheduleOn(date) && !isScheduledWorkDate(date));
     let unpaidHolidayDays = 0;
     for (const date of hasOpenShiftByDay.keys()) {
       if (isNonWorkingDate(date) && !closedHoursByDay.has(date)) unpaidHolidayDays += 1;
@@ -480,11 +478,11 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
       perAbsentDay = absentPenaltyPerDay(
         profile,
         settings,
-        scheduledDaysInPeriod(periodStart, periodEnd, profile.workingDays),
+        scheduledDaysInPeriod(periodStart, periodEnd, profile),
         basePay,
       );
     }
-    if (profile && profile.workingDays.length > 0 && periodStart <= absentScanEnd) {
+    if (profile && periodStart <= absentScanEnd) {
       // Divisor spans the whole period even though absences are only scanned up to today —
       // a mid-period payroll preview must not inflate what each missed day costs.
       // A shift counts as worked only once it is closed. Clocking in and never clocking out
@@ -496,7 +494,7 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
       const leaveDates = new Set(userAdj.filter((a) => a.type === "leave").map((a) => a.date));
       for (const date of eachDate(periodStart, absentScanEnd)) {
         if (
-          profile.workingDays.includes(weekdayOf(date)) &&
+          isScheduledWorkDate(date) &&
           !attendedDates.has(date) &&
           !leaveDates.has(date) &&
           !holidayDateSet.has(date)
@@ -513,7 +511,6 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
 
     // --- ตารางรายวัน: ที่มาของทุกตัวเลขบนสลิป (ใช้กติกาชุดเดียวกับที่คิดเงินด้านบน) ---
     const leaveDateSet = new Set(userAdj.filter((a) => a.type === "leave").map((a) => a.date));
-    const workingDaySet = profile?.workingDays?.length ? profile.workingDays : null;
     const startMinForDays = profile?.expectedStartTime ? expectedStartMinutes(profile.expectedStartTime) : null;
     const days: PayrollDay[] = eachDate(periodStart, periodEnd).map((date) => {
       const hours = round2(closedHoursByDay.get(date) ?? 0);
@@ -536,7 +533,7 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
         status = "holiday";
       } else if (leaveDateSet.has(date)) {
         status = "leave";
-      } else if (date <= absentScanEnd && workingDaySet && workingDaySet.includes(weekdayOf(date))) {
+      } else if (date <= absentScanEnd && isScheduledWorkDate(date)) {
         status = "absent";
       } else {
         status = "off";

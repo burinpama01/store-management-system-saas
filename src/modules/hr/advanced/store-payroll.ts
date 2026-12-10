@@ -3,6 +3,7 @@
  * ใช้ service client — ผู้เรียกต้องตรวจสิทธิ์ (attendance.manage) หรือเป็น cron ที่ยืนยันกุญแจแล้ว
  */
 import { applySelfInfo, type EmployeeSelfInfo } from "../self-info";
+import { attachStoreHistory, attachWorkSchedules, loadWorkSchedules } from "../working-days-repository";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
@@ -152,6 +153,8 @@ export async function computeStorePayroll(input: {
   periodStart: string;
   periodEnd: string;
   today: string;
+  /** รอบเงินเดือนรายคน: โบนัสรายเดือนเฉพาะคนในกลุ่มรอบของงวดนี้ (ไม่ส่ง = ทุกคน) */
+  monthlyBonusMember?: (userId: string) => boolean;
 }): Promise<StorePayrollResult> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- อ่านหลายตารางแบบเดียวกับ repository เดิม
   const db: any = await createSupabaseServiceClient();
@@ -191,9 +194,14 @@ export async function computeStorePayroll(input: {
 
   const timezone: string = storeRes.data?.timezone ?? "Asia/Bangkok";
   const storeName: string = storeRes.data?.name ?? "";
-  const hrSettings: StoreHrSettings = hrRes.data
-    ? mapHrSettings(hrRes.data)
-    : { storeId: input.storeId, organizationId: input.organizationId, ...DEFAULT_HR_SETTINGS, createdAt: "", updatedAt: "" };
+  // ตารางวันทำงานตามวันที่ + การสลับ — อ่านไม่ได้ = โยน error (ห้ามคิดเงินจากตารางผิดชุด)
+  const schedules = await loadWorkSchedules(db, input.storeId, { strict: true, organizationId: input.organizationId });
+  const hrSettings: StoreHrSettings = attachStoreHistory(
+    hrRes.data
+      ? mapHrSettings(hrRes.data)
+      : { storeId: input.storeId, organizationId: input.organizationId, ...DEFAULT_HR_SETTINGS, createdAt: "", updatedAt: "" },
+    schedules,
+  );
   // วันให้ OT ใช้เฉพาะโหมดเฉพาะวัน (โหมดเดิมไม่ต้องอ่าน — DB สะดุดไม่ทำให้ปิดงวดล้ม)
   // อ่านไม่ได้ = โยน error (ห้ามปิดงวดโดยไม่มี OT ที่ร้านตั้งไว้)
   const otDays = hrSettings.otMode === "scheduled" ? await listStoreOtDays(input.storeId, input.periodStart, input.periodEnd) : [];
@@ -225,13 +233,17 @@ export async function computeStorePayroll(input: {
       },
     ]),
   );
-  const profiles: EmployeeProfile[] = (profilesRes.data ?? [])
-    .map(mapProfile)
-    .filter((p: EmployeeProfile) => roster.has(p.userId))
-    .map((p: EmployeeProfile) => applySelfInfo(p, selfByUser.get(p.userId)));
+  const profiles: EmployeeProfile[] = attachWorkSchedules(
+    (profilesRes.data ?? [])
+      .map(mapProfile)
+      .filter((p: EmployeeProfile) => roster.has(p.userId))
+      .map((p: EmployeeProfile) => applySelfInfo(p, selfByUser.get(p.userId))),
+    schedules,
+  );
   const adjustments = (adjRes.data ?? []).map(mapAdjustment).filter((a: { userId: string }) => roster.has(a.userId));
   const summaries = computePayrollSummaries(records, null, input.organizationId, input.periodStart, input.periodEnd);
   const adv = await loadAdvancedContext(input.storeId, access.settings, input.periodStart, input.periodEnd, { otDays, records });
+  if (input.monthlyBonusMember) adv.monthlyBonusMember = input.monthlyBonusMember;
 
   const lines = computeAdvancedPayrollLines(
     {

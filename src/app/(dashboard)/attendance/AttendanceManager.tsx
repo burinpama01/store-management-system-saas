@@ -22,6 +22,9 @@ import {
 } from "./actions";
 import { WEEKDAY_LABELS } from "@/modules/hr/types";
 import { AttendanceCalendar } from "./AttendanceCalendar";
+import { DaySwapPanel } from "./DaySwapPanel";
+import { cancelDaySwapAction, swapDayOffAction } from "./swap-actions";
+import type { SwapPanelData } from "./swap-panel-data";
 import type { DayStatus } from "@/modules/attendance/calendar";
 import type { StoreHoliday } from "@/modules/attendance/repository";
 import type { BackdateRequest } from "@/modules/attendance/backdate-requests";
@@ -70,6 +73,11 @@ interface Props {
   /** วันให้ OT (โหมดเฉพาะวัน) — ปฏิทินส่วนตัว: เฉพาะวันที่ตัวเองได้ · ปฏิทินทีม: ทุกวันพร้อมรายชื่อ */
   myOtDays?: CalendarOtDay[];
   teamOtDays?: CalendarOtDay[];
+  /** วันที่สลับวันหยุด — ปฏิทินส่วนตัว (ของตัวเอง) / ปฏิทินทีม */
+  mySwapDays?: { date: string; userId: string; kind: "off" | "work" }[];
+  teamSwapDays?: { date: string; userId: string; kind: "off" | "work" }[];
+  /** แผงสลับวันหยุด (เฉพาะผู้จัดการ) */
+  swapPanel?: SwapPanelData | null;
 }
 
 function fmtDuration(inIso: string, outIso: string | null): string {
@@ -195,6 +203,9 @@ export function AttendanceManager({
   branchFilter,
   myOtDays,
   teamOtDays,
+  mySwapDays,
+  teamSwapDays,
+  swapPanel,
 }: Props) {
   const router = useRouter();
   /** Clock timestamps are UTC; render them as "HH:MM" in the store's timezone. */
@@ -452,6 +463,7 @@ export function AttendanceManager({
           title="ปฏิทินการเข้า-ออกงานของฉัน"
           dayStatus={dayStatus}
           otDays={myOtDays}
+          swapDays={mySwapDays}
           timeZone={storeTimezone}
         />
       )}
@@ -590,6 +602,25 @@ export function AttendanceManager({
             )}
           </Collapsible>
 
+          {swapPanel && (
+            <Collapsible
+              title="สลับวันหยุด (เฉพาะสัปดาห์)"
+              desc="พนักงานขอเปลี่ยนวันหยุดแค่สัปดาห์เดียว — ไม่แก้ตารางประจำ สัปดาห์อื่นใช้วันหยุดเดิม วันที่สลับมาทำงานแล้วไม่มาจะนับเป็นขาด"
+            >
+              {editError && <p className="mb-2 text-xs text-red-600">{editError}</p>}
+              <DaySwapPanel
+                data={swapPanel}
+                busy={isEditing}
+                onSwap={(fd, reset) => runEdit(() => swapDayOffAction(fd), reset, "บันทึกการสลับวันหยุดแล้ว")}
+                onCancel={(swapGroup) => {
+                  const fd = new FormData();
+                  fd.set("swapGroup", swapGroup);
+                  runEdit(() => cancelDaySwapAction(fd), () => {}, "ยกเลิกการสลับวันหยุดแล้ว");
+                }}
+              />
+            </Collapsible>
+          )}
+
           {/* วันเปิดทำการของร้าน (ค่าเริ่มต้นของปฏิทิน) */}
           <Collapsible
             title="วันเปิดทำการของร้าน"
@@ -616,6 +647,19 @@ export function AttendanceManager({
                   </label>
                 ))}
               </div>
+              <label className="block text-xs font-medium text-gray-600">
+                ถ้าเปลี่ยนวันเปิดทำการ: มีผลตั้งแต่
+                <input
+                  name="effectiveFrom"
+                  type="date"
+                  defaultValue={today}
+                  className="mt-1 block min-h-11 w-full rounded-lg border border-gray-300 px-3 sm:w-56"
+                  style={{ fontSize: 16 }}
+                />
+                <span className="mt-1 block text-[11px] font-normal text-gray-400">
+                  วันก่อนวันนี้ยังใช้วันเปิดทำการเดิม (ไม่ย้อนเปลี่ยนวันขาดงานที่ผ่านมา)
+                </span>
+              </label>
               <Button type="submit" variant="primary" loading={isEditing} loadingText="กำลังบันทึก..." className="min-h-11 px-4 text-sm">
                 บันทึกวันเปิดทำการ
               </Button>
@@ -786,6 +830,7 @@ export function AttendanceManager({
             employeeLeaveDates={leaveAdjustments}
             teamDayStatus={teamDayStatus}
             otDays={teamOtDays}
+            swapDays={teamSwapDays}
             timeZone={storeTimezone}
           />
 

@@ -4,6 +4,8 @@
  *   คนที่บันทึกแล้วในสัปดาห์นั้นไม่ถูกเขียนทับ — กดซ้ำ = เพิ่มเฉพาะคนที่ยังไม่มียอด
  * แจ้งเตือนส่งเมื่อเปิดสวิตช์จ่ายรายสัปดาห์ (ผู้ใช้สั่งให้แจ้งเจ้าของ ไม่ผูกกับสวิตช์แจ้งเตือนเงินเดือน)
  */
+import { loadStorePayCycles } from "./pay-cycle-repository";
+import type { PayCycleEntry } from "./employee-pay-cycle";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { loadSalaryAdvanceDues, replaceSalaryAdvanceDeductions, saveWeeklyPayouts } from "./repository";
 import { computeStorePayroll } from "./store-payroll";
@@ -55,8 +57,11 @@ export async function recordWeeklyPayoutsForStore(input: {
   if (!settings.switches.weeklyPay) return fail("ยังไม่ได้เปิดสวิตช์จ่ายค่าแรงรายสัปดาห์ (หรือแพ็กไม่มีสิทธิ์)");
 
   let salaryAdvances: Awaited<ReturnType<typeof loadSalaryAdvanceDues>>;
+  let payCycleHistoryByUser: Map<string, PayCycleEntry[]>;
   try {
     salaryAdvances = await loadSalaryAdvanceDues(storeId, "weekly", week.start);
+    // เรทรายวัน "÷ วันทำงานในงวด" ใช้งวดเงินเดือนของแต่ละคน (รอบรายคน)
+    payCycleHistoryByUser = (await loadStorePayCycles({ organizationId, storeId, settings, strict: true })).historyByUser;
   } catch (e) {
     return fail(e instanceof Error ? e.message : String(e));
   }
@@ -69,6 +74,7 @@ export async function recordWeeklyPayoutsForStore(input: {
     rateBasis: settings.weeklyRateBasis,
     payCycleStartDay: settings.payCycleStartDay,
     payDay: settings.payDay,
+    payCycleHistoryByUser,
   });
   const saved = await saveWeeklyPayouts(
     payouts.map((p) => ({

@@ -11,7 +11,17 @@ import { DEFAULT_BILLING_STATE, getPlanFeatures } from "@/modules/billing/types"
 import { logActionError, logSystemEvent } from "@/modules/system/event-log";
 import { closePayrollPeriodForStore } from "./close-period";
 import { fullMonthsBetween, salesBonusEligible, seniorityPayFor, tierAmountFor } from "./income";
-import { addDays, businessDate, isPeriodDue, periodContaining, previousPeriod, type PayPeriod } from "./pay-cycle";
+import { addDays, businessDate, isPeriodDue } from "./pay-cycle";
+import {
+  cycleGroups,
+  membersOfPeriod,
+  periodDedupeKey,
+  periodKey,
+  previousUserPeriod,
+  userPeriodContaining,
+  type UserPeriod,
+} from "./employee-pay-cycle";
+import { loadStorePayCycles } from "./pay-cycle-repository";
 import { effectiveSwitches, type AdvancedPayrollSettings } from "./settings";
 import {
   claimPayrollNotification,
@@ -117,80 +127,99 @@ export async function runPayrollCron(now: Date = new Date()): Promise<PayrollCro
         }
       }
 
-      // ---- 1) รอบเงินเดือน: ปิดงวดที่เพิ่งจบ + แจ้งเตือนรอบงวด ----
+      // ---- 1) รอบเงินเดือน: ปิดงวดที่เพิ่งจบ + แจ้งเตือนรอบงวด (ทีละกลุ่มรอบ — รอบรายคน C4) ----
       if (sw.payCycle) {
-        const current = periodContaining(today, settings.payCycleStartDay, settings.payDay);
-        const prev = previousPeriod(current, settings.payCycleStartDay, settings.payDay);
-        // งวดที่จบแล้วแต่ยังไม่ปิด ย้อนได้สูงสุด 6 งวด (cron หยุดไปนาน) — เฉพาะงวดที่จบตั้งแต่วันเปิดรอบเงินเดือน
-        // ไม่ย้อนปิดงวดเก่าก่อนร้านเปิดใช้ (ผู้จัดการปิดเองได้)
-        const due: PayPeriod[] = [];
-        let probe = prev;
-        for (let n = 0; n < 6; n += 1) {
-          if (settings.payCycleEnabledAt && probe.end < settings.payCycleEnabledAt) break;
-          if (!settings.payCycleEnabledAt && n > 0) break;
-          if (isPeriodDue(probe, today) && !(await getPayrollPeriod(c.storeId, probe.start))) due.unshift(probe);
-          probe = previousPeriod(probe, settings.payCycleStartDay, settings.payDay);
-        }
-        for (const period of due) {
-          const closed = await closePayrollPeriodForStore({
-            organizationId: c.organizationId,
-            storeId: c.storeId,
-            period,
-            today,
-            closedBy: null,
-          });
-          if (closed.ok) result.closed += 1;
-          else result.errors += 1;
-          if (!closed.ok && notify) {
-            const managers = await listStoreManagerUserIds(c.organizationId, c.storeId);
-            const r = await pushPayrollNotification({
+        // อ่านรอบรายคนไม่ได้ = โยน error (ห้ามปิดงวดด้วยรายชื่อผิดกลุ่ม) — catch ด้านล่าง log ให้
+        const cycles = await loadStorePayCycles({ organizationId: c.organizationId, storeId: c.storeId, settings, strict: true });
+        const handled = new Set<string>();
+        const notified = new Set<string>();
+        for (const history of cycleGroups(cycles.userIds, cycles.historyByUser)) {
+          const current = userPeriodContaining(history, cycles.store, today);
+          const prev = previousUserPeriod(history, cycles.store, current);
+          // งวดที่จบแล้วแต่ยังไม่ปิด ย้อนได้สูงสุด 6 งวด (cron หยุดไปนาน) — เฉพาะงวดที่จบตั้งแต่วันเปิดรอบเงินเดือน
+          // ไม่ย้อนปิดงวดเก่าก่อนร้านเปิดใช้ (ผู้จัดการปิดเองได้)
+          const due: UserPeriod[] = [];
+          let probe = prev;
+          for (let n = 0; n < 6; n += 1) {
+            if (settings.payCycleEnabledAt && probe.end < settings.payCycleEnabledAt) break;
+            if (!settings.payCycleEnabledAt && n > 0) break;
+            const key = periodKey(probe);
+            if (
+              !handled.has(key) &&
+              isPeriodDue(probe, today) &&
+              membersOfPeriod(cycles.userIds, cycles.historyByUser, cycles.store, probe).length > 0 &&
+              !(await getPayrollPeriod(c.storeId, probe.start, probe.end))
+            ) {
+              due.unshift(probe);
+            }
+            handled.add(key);
+            probe = previousUserPeriod(history, cycles.store, probe);
+          }
+          for (const period of due) {
+            const closed = await closePayrollPeriodForStore({
               organizationId: c.organizationId,
               storeId: c.storeId,
-              userIds: managers,
-              kind: "period_close_failed",
-              dedupeKey: `${period.start}:${today}`,
-              title: "ปิดงวดอัตโนมัติไม่สำเร็จ",
-              message: `งวด ${period.start} ถึง ${period.end} — กดปิดงวดเองได้ที่หน้าพนักงาน แท็บเงินเดือน`,
+              period,
+              today,
+              closedBy: null,
             });
-            result.notified += r.sent;
+            if (closed.ok) result.closed += 1;
+            else result.errors += 1;
+            if (!closed.ok && notify) {
+              const managers = await listStoreManagerUserIds(c.organizationId, c.storeId);
+              const r = await pushPayrollNotification({
+                organizationId: c.organizationId,
+                storeId: c.storeId,
+                userIds: managers,
+                kind: "period_close_failed",
+                dedupeKey: `${periodDedupeKey(period, period.bridge)}:${today}`,
+                title: "ปิดงวดอัตโนมัติไม่สำเร็จ",
+                message: `งวด ${period.start} ถึง ${period.end} — กดปิดงวดเองได้ที่หน้าพนักงาน แท็บเงินเดือน`,
+              });
+              result.notified += r.sent;
+            }
           }
-        }
 
-        if (notify) {
-          const lastClosed = await getPayrollPeriod(c.storeId, prev.start);
-          // วันจ่าย: สลิปเปิดให้พนักงาน → แจ้งรายคน (เฉพาะเมื่อเปิด "สลิปของฉัน")
-          if (lastClosed && lastClosed.status === "closed" && today >= lastClosed.payDate && sw.myPayslip) {
-            const { data: slips } = await db
-              .from("payslips")
-              .select("user_id")
-              .eq("period_id", lastClosed.id)
-              .is("superseded_at", null);
-            const r = await pushPayrollNotification({
-              organizationId: c.organizationId,
-              storeId: c.storeId,
-              userIds: ((slips ?? []) as { user_id: string }[]).map((s) => s.user_id),
-              kind: lastClosed.revision > 1 ? "payslip_revised" : "payslip_ready",
-              dedupeKey: `${lastClosed.periodStart}:r${lastClosed.revision}`,
-              title: lastClosed.revision > 1 ? `สลิปถูกแก้ไข (ครั้งที่ ${lastClosed.revision})` : "สลิปเงินเดือนพร้อมแล้ว",
-              message: `งวด ${lastClosed.periodStart} ถึง ${lastClosed.periodEnd} · แตะเพื่อดูที่เมนู "สลิปของฉัน"`,
-            });
-            result.notified += r.sent;
-          }
-          // 1 วันก่อนวันจ่าย → เจ้าของ/ผู้จัดการ
-          if (lastClosed && lastClosed.status === "closed" && today === addDays(lastClosed.payDate, -1)) {
-            const r = await pushPayrollNotification({
-              organizationId: c.organizationId,
-              storeId: c.storeId,
-              userIds: await listStoreManagerUserIds(c.organizationId, c.storeId),
-              kind: "payday_tomorrow",
-              dedupeKey: `${lastClosed.periodStart}:r${lastClosed.revision}`,
-              title: "พรุ่งนี้วันจ่ายเงินเดือน",
-              message: `ยอดโอนรวม ${formatBaht(lastClosed.totalNetPay)} · ${lastClosed.employeeCount} คน`,
-            });
-            result.notified += r.sent;
+          if (!notify) continue;
+          const prevKey = periodDedupeKey(prev, prev.bridge);
+          if (!notified.has(`prev:${periodKey(prev)}`)) {
+            notified.add(`prev:${periodKey(prev)}`);
+            const lastClosed = await getPayrollPeriod(c.storeId, prev.start, prev.end);
+            // วันจ่าย: สลิปเปิดให้พนักงาน → แจ้งรายคน (เฉพาะเมื่อเปิด "สลิปของฉัน")
+            if (lastClosed && lastClosed.status === "closed" && today >= lastClosed.payDate && sw.myPayslip) {
+              const { data: slips } = await db
+                .from("payslips")
+                .select("user_id")
+                .eq("period_id", lastClosed.id)
+                .is("superseded_at", null);
+              const r = await pushPayrollNotification({
+                organizationId: c.organizationId,
+                storeId: c.storeId,
+                userIds: ((slips ?? []) as { user_id: string }[]).map((s) => s.user_id),
+                kind: lastClosed.revision > 1 ? "payslip_revised" : "payslip_ready",
+                dedupeKey: `${prevKey}:r${lastClosed.revision}`,
+                title: lastClosed.revision > 1 ? `สลิปถูกแก้ไข (ครั้งที่ ${lastClosed.revision})` : "สลิปเงินเดือนพร้อมแล้ว",
+                message: `งวด ${lastClosed.periodStart} ถึง ${lastClosed.periodEnd} · แตะเพื่อดูที่เมนู "สลิปของฉัน"`,
+              });
+              result.notified += r.sent;
+            }
+            // 1 วันก่อนวันจ่าย → เจ้าของ/ผู้จัดการ
+            if (lastClosed && lastClosed.status === "closed" && today === addDays(lastClosed.payDate, -1)) {
+              const r = await pushPayrollNotification({
+                organizationId: c.organizationId,
+                storeId: c.storeId,
+                userIds: await listStoreManagerUserIds(c.organizationId, c.storeId),
+                kind: "payday_tomorrow",
+                dedupeKey: `${prevKey}:r${lastClosed.revision}`,
+                title: "พรุ่งนี้วันจ่ายเงินเดือน",
+                message: `ยอดโอนรวม ${formatBaht(lastClosed.totalNetPay)} · ${lastClosed.employeeCount} คน`,
+              });
+              result.notified += r.sent;
+            }
           }
           // 2 วันก่อนสิ้นงวด → ข้อมูลไม่ครบ
-          if (today === addDays(current.end, -2)) {
+          if (today === addDays(current.end, -2) && !notified.has(`cur:${periodKey(current)}`)) {
+            notified.add(`cur:${periodKey(current)}`);
             const warnings = await incompleteDataWarnings(db, c.organizationId, c.storeId, current.start, today);
             if (warnings.length) {
               const r = await pushPayrollNotification({
@@ -198,7 +227,7 @@ export async function runPayrollCron(now: Date = new Date()): Promise<PayrollCro
                 storeId: c.storeId,
                 userIds: await listStoreManagerUserIds(c.organizationId, c.storeId),
                 kind: "period_data_incomplete",
-                dedupeKey: current.start,
+                dedupeKey: periodDedupeKey(current, current.bridge),
                 title: "ข้อมูลเงินเดือนยังไม่ครบ (อีก 2 วันปิดงวด)",
                 message: warnings.join(" · "),
               });

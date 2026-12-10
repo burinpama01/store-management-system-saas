@@ -31,13 +31,14 @@ import { Button } from "@/shared/components/ui";
 import { useConfirm } from "@/shared/components/ui/useConfirm";
 import type { AdvancedPayrollSettings } from "@/modules/hr/advanced/settings";
 import type { PayrollPeriodRow, StoreSkill } from "@/modules/hr/advanced/repository";
-import type { PayPeriod } from "@/modules/hr/advanced/pay-cycle";
 import type { AdvancedPayrollLine } from "@/modules/hr/advanced/compute";
 import { AdvancedPayrollPanel } from "./AdvancedPayrollPanel";
 import { PAY_FREQUENCIES, PAY_FREQUENCY_LABEL, type PayWeek } from "@/modules/hr/advanced/weekly";
 import { WeeklyPayoutsPanel, type WeeklyPayoutView } from "./WeeklyPayoutsPanel";
 import { SalaryAdvancesPanel, type AdvanceView } from "./SalaryAdvancesPanel";
-import { PayrollPeriodsPanel } from "./PayrollPeriodsPanel";
+import { PayrollPeriodsPanel, type PayrollPeriodOption } from "./PayrollPeriodsPanel";
+import { PayCycleField } from "./PayCycleField";
+import type { CycleRule, PayCycleEntry } from "@/modules/hr/advanced/employee-pay-cycle";
 import { OtDaysPanel } from "./OtDaysPanel";
 
 export interface StaffAdvancedProps {
@@ -49,7 +50,14 @@ export interface StaffAdvancedProps {
   skills: StoreSkill[];
   /** ทักษะที่พนักงานมีตอนนี้ (ยังไม่ถูกถอน) */
   employeeSkillIds: Record<string, string[]>;
-  periods: PayPeriod[];
+  /** งวดของทุกรอบที่พนักงานใช้ (รอบรายคน) */
+  periods: PayrollPeriodOption[];
+  /** ประวัติรอบเงินเดือนรายคนที่บันทึกไว้ (key = userId) */
+  payCycles: Record<string, PayCycleEntry[]>;
+  /** รอบของร้าน */
+  payCycleStore: CycleRule;
+  /** พนักงานที่เคยมีสลิป (ไม่เคย = เปลี่ยนรอบมีผลตั้งแต่งวดนี้) */
+  payslipUserIds: string[];
   closedRows: PayrollPeriodRow[];
   businessToday: string;
   /** จ่ายรายสัปดาห์: สัปดาห์ล่าสุด (ใหม่ → เก่า รวมสัปดาห์ปัจจุบัน) + ยอดที่บันทึกแล้ว */
@@ -453,6 +461,20 @@ export function StaffManager({
                               );
                             })}
                           </div>
+                          <label className="mt-2 block text-xs font-medium text-gray-600">
+                            ถ้าเปลี่ยนวันทำงาน: มีผลตั้งแต่
+                            <input
+                              name="workingDaysEffectiveFrom"
+                              type="date"
+                              defaultValue={today}
+                              className="mt-1 w-full min-h-11 rounded-lg border border-gray-300 px-3 text-sm sm:w-56"
+                              style={{ fontSize: 16 }}
+                            />
+                            <span className="mt-1 block text-[11px] font-normal text-gray-400">
+                              วันก่อนวันนี้ยังใช้ตารางเดิม ทั้งในปฏิทินและการคิดเงินเดือน (ย้อนหลังได้เฉพาะเจ้าของ/ผู้จัดการ)
+                            </span>
+                          </label>
+                          <WorkingDayHistoryList history={profile?.workingDayHistory} />
                         </div>
                         <label className="flex items-center gap-2 text-xs font-medium text-gray-600">
                           <input type="checkbox" name="otEligible" defaultChecked={profile?.otEligible ?? true} className="accent-orange-500" />
@@ -506,6 +528,14 @@ export function StaffManager({
                             </select>
                             <span className="mt-1 block text-[11px] font-normal text-gray-400">รายสัปดาห์ = คิดเฉพาะวันที่มา + OT + โบนัสรายวัน</span>
                           </label>
+                        )}
+                        {asw.payCycle && (
+                          <PayCycleField
+                            history={advanced.payCycles[m.userId] ?? []}
+                            store={advanced.payCycleStore}
+                            today={advanced.businessToday}
+                            hasPayslip={advanced.payslipUserIds.includes(m.userId)}
+                          />
                         )}
                         {asw.socialSecurity && (
                           <label className="flex items-center gap-2 text-xs font-medium text-gray-600">
@@ -921,6 +951,25 @@ export function StaffManager({
           </div>
         </section>
       )}
+    </div>
+  );
+}
+
+/** ประวัติวันทำงานประจำ (ใหม่ → เก่า) — แถวแรกของระบบแสดงเป็น "ก่อนหน้านั้น" */
+function WorkingDayHistoryList({ history }: { history?: { effectiveFrom: string; workingDays: number[] }[] }) {
+  if (!history || history.length < 2) return null;
+  const rows = [...history].sort((a, b) => b.effectiveFrom.localeCompare(a.effectiveFrom)).slice(0, 6);
+  const fmt = (d: string) =>
+    new Date(`${d}T12:00:00Z`).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return (
+    <div className="mt-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-[11px] font-normal text-gray-600">
+      <div className="mb-1 font-medium text-gray-700">ประวัติวันทำงาน</div>
+      {rows.map((h) => (
+        <div key={h.effectiveFrom} className="flex gap-2 border-t border-gray-200 py-1 first:border-t-0">
+          <span className="w-32 shrink-0">{h.effectiveFrom <= "2000-01-01" ? "ก่อนหน้านั้น" : `ตั้งแต่ ${fmt(h.effectiveFrom)}`}</span>
+          <span>{h.workingDays.length ? h.workingDays.map((d) => WEEKDAY_LABELS[d]).join(" ") : "ตามวันเปิดทำการร้าน"}</span>
+        </div>
+      ))}
     </div>
   );
 }

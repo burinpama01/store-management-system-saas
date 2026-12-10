@@ -4,7 +4,9 @@
  */
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { logSystemEvent } from "@/modules/system/event-log";
-import { addDays, businessDate, periodContaining } from "./pay-cycle";
+import { addDays, businessDate } from "./pay-cycle";
+import { userPeriodContaining } from "./employee-pay-cycle";
+import { listEmployeePayCycles, storeCycleRule } from "./pay-cycle-repository";
 import { getCashOnHand, listSalaryAdvances, listWeeklyPayouts, type SalaryAdvanceRow } from "./repository";
 import { cashAdvanceMax, computeAdvanceCap, type AdvanceCap } from "./salary-advance";
 import { computeStorePayroll, getAdvancedPayrollAccess } from "./store-payroll";
@@ -60,7 +62,11 @@ export async function getAdvanceAvailability(input: {
   const today = businessDate(input.now ?? new Date(), store?.timezone ?? "Asia/Bangkok", store?.closing_time ?? null);
 
   // รอบ: พนักงานรายสัปดาห์แบบแยกรอบ = สัปดาห์ปัจจุบัน · อื่น ๆ = งวดเงินเดือนปัจจุบัน
-  const period = periodContaining(today, settings.payCycleStartDay, settings.payDay);
+  // งวดของพนักงานคนนี้ (รอบรายคน) — ไม่มีรอบรายคน/ปิดสวิตช์รอบเงินเดือน = งวดของร้านแบบเดิม
+  const payCycleHistory = settings.switches.payCycle
+    ? (await listEmployeePayCycles(input.storeId, { strict: true, db })).get(input.userId)
+    : undefined;
+  const period = userPeriodContaining(payCycleHistory, storeCycleRule(settings), today);
   let cycle: AdvanceAvailability["cycle"] = { kind: "monthly", start: period.start, end: period.end };
   if (settings.switches.weeklyPay && own?.pay_frequency === "weekly") {
     const week = weekContaining(today, settings.weeklyStartDay);
@@ -76,8 +82,10 @@ export async function getAdvanceAvailability(input: {
     const worked = workedDayPay(line, profile, cycle.start, today, {
       rateBasis: settings.weeklyRateBasis,
       storeWorkingDays: result.hrSettings.workingDays,
+      storeWorkingDayHistory: result.hrSettings.workingDayHistory,
       payCycleStartDay: settings.payCycleStartDay,
       payDay: settings.payDay,
+      payCycleHistory,
     });
     earned = round2(worked.basePay + line.otPay);
     workedDays = worked.workedDays;
