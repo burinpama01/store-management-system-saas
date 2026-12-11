@@ -20,7 +20,13 @@ export async function POST(req: NextRequest) {
   const { ctx, resolved } = authz;
   if (!resolved.can("pos.use")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const body = (await req.json().catch(() => ({}))) as { sourceKey?: unknown; outcome?: unknown; error?: unknown; failover?: unknown };
+  const body = (await req.json().catch(() => ({}))) as {
+    sourceKey?: unknown;
+    outcome?: unknown;
+    error?: unknown;
+    failover?: unknown;
+    manualRetry?: unknown;
+  };
   const parsed = parseStationTicketSourceKey(body.sourceKey);
   const outcome = body.outcome === "printed" || body.outcome === "failed" || body.outcome === "unknown" ? body.outcome : null;
   if (!parsed || !outcome) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
@@ -29,6 +35,23 @@ export async function POST(req: NextRequest) {
   const error = typeof body.error === "string" ? body.error.slice(0, 300) : null;
   // ครัวสำรอง (R3b): เครื่องของสถานีไม่ตอบ พิมพ์ที่เครื่องหลักแทน — เตือนใน log ให้ร้าน/ผู้ดูแลเห็นว่าเครื่องครัวมีปัญหา
   const failover = body.failover === true;
+  // พิมพ์ใหม่จากการ์ดแจ้งเตือน (R3e) หลังผล unknown — คนดูกระดาษแล้วยืนยันเอง การจองคงสถานะเดิม (กันจออื่นพิมพ์ซ้ำ) แค่บันทึก log
+  if (body.manualRetry === true) {
+    void logSystemEvent({
+      level: outcome === "printed" ? "info" : "warn",
+      source: "printing.direct",
+      action: `station_manual_retry_${outcome}`,
+      message:
+        outcome === "printed"
+          ? "พนักงานกดพิมพ์ตั๋วครัวใหม่จากการ์ดแจ้งเตือน — พิมพ์ออกแล้ว"
+          : `พนักงานกดพิมพ์ตั๋วครัวใหม่ — ยังไม่ออก (${outcome}): ${error ?? "-"}`,
+      organizationId: ctx.organizationId,
+      storeId: ctx.storeId,
+      actorUserId: ctx.userId,
+      context: { sourceKey, outcome, manualRetry: true },
+    });
+    return NextResponse.json({ ok: true });
+  }
   await finishDirectStationTicket({ storeId: ctx.storeId, sourceKey, userId: ctx.userId, outcome, error });
   void logSystemEvent({
     level: outcome === "printed" && !failover ? "info" : "warn",

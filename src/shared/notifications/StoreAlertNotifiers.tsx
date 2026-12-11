@@ -8,6 +8,7 @@ import { QrOrderGlobalNotifier } from "@/app/(dashboard)/QrOrderGlobalNotifier";
 import { DeliveryGlobalNotifier } from "@/app/(dashboard)/DeliveryGlobalNotifier";
 import { NotificationGlobalNotifier } from "@/app/(dashboard)/NotificationGlobalNotifier";
 import { LauncherUpdateBanner } from "./LauncherUpdateBanner";
+import { LocalPrintAlert } from "@/modules/printing/LocalPrintAlert";
 
 interface Props {
   storeId: string;
@@ -70,6 +71,8 @@ export async function StoreAlertNotifiers({
   return (
     <>
       <LauncherUpdateBanner />
+      {/* พิมพ์ตรงไม่ออก → การ์ดพิมพ์ใหม่ในเครื่องทันที (R3e) — ทุกหน้าที่มีตัวเด้งออเดอร์ (พิมพ์อัตโนมัติเกิดได้ทุกหน้า) */}
+      <LocalPrintAlert />
       {canViewNotifications && (
         <NotificationGlobalNotifier storeId={storeId} voiceEnabled={voiceEnabled} />
       )}

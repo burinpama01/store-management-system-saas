@@ -6,6 +6,7 @@ import { QrCode } from "@/shared/components/ui/QrCode";
 import { Button } from "@/shared/components/ui";
 import { buildPromptPayPayload } from "@/modules/printing/promptpay-qr";
 import { printReceiptWithFallback } from "@/modules/printing/receipt-printer";
+import { DIRECT_PRINT_SEE_ALERT_MESSAGE, isDirectPrintFailedError } from "@/modules/printing/launcher-direct-print";
 import type { ReceiptData } from "@/modules/printing/types";
 import type { Printer, ReceiptSettings } from "@/modules/stores/types";
 import { listTableBillsAction, settleWholeTableAction, type TableBill } from "./actions";
@@ -193,7 +194,7 @@ export function TableBillModal({
       });
       setPrintMsg(mode.status === "unpaid" ? "พิมพ์ใบแจ้งยอดแล้ว" : "พิมพ์ใบเสร็จรับเงินแล้ว");
     } catch (e) {
-      setPrintMsg(e instanceof Error ? `พิมพ์ไม่สำเร็จ: ${e.message}` : "พิมพ์ไม่สำเร็จ");
+      setPrintMsg(isDirectPrintFailedError(e) ? DIRECT_PRINT_SEE_ALERT_MESSAGE : e instanceof Error ? `พิมพ์ไม่สำเร็จ: ${e.message}` : "พิมพ์ไม่สำเร็จ");
     } finally {
       setIsPrinting(false);
     }

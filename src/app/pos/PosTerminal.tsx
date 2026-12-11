@@ -88,6 +88,7 @@ import { OnlineOrderAlertBanner, OnlineOrderTicketDialog, OnlineOrderTicketList,
 import { useRepeatingAlert } from "@/shared/notifications/alert-sound";
 import type { Printer, ReceiptSettings } from "@/modules/stores/types";
 import { printReceiptWithFallback, type ReceiptPrintResult } from "@/modules/printing/receipt-printer";
+import { DIRECT_PRINT_SEE_ALERT_MESSAGE, describePrintError, isDirectPrintFailedError } from "@/modules/printing/launcher-direct-print";
 import {
   describeStationPrintResult,
   dispatchOrderStationTickets,
@@ -3840,7 +3841,7 @@ function ReceiptPanel({
       });
       setPrintNotice(printSuccessMessage("พิมพ์ใบเสร็จแล้ว", result, printerLoadError));
     } catch (err) {
-      setPrintError(err instanceof Error ? err.message : "พิมพ์ไม่สำเร็จ");
+      setPrintError(describePrintError(err, "พิมพ์ไม่สำเร็จ"));
     } finally {
       setIsPrinting(false);
     }
@@ -5386,8 +5387,8 @@ export function PosTerminal({
       setPrintStatusMessage(message);
       setTicketMessage(message);
     } catch (err) {
-      setPrintStatusMessage("พิมพ์ใบสั่งออเดอร์ไม่สำเร็จ กดพิมพ์ซ้ำหรือใช้ browser print fallback");
-      setTicketMessage(err instanceof Error ? err.message : "พิมพ์ใบสั่งออเดอร์ไม่สำเร็จ");
+      setPrintStatusMessage(isDirectPrintFailedError(err) ? DIRECT_PRINT_SEE_ALERT_MESSAGE : "พิมพ์ใบสั่งออเดอร์ไม่สำเร็จ กดพิมพ์ซ้ำ");
+      setTicketMessage(describePrintError(err, "พิมพ์ใบสั่งออเดอร์ไม่สำเร็จ"));
     } finally {
       setIsPrintingTicket(false);
       setPrintingTicketId(null);
@@ -5706,7 +5707,7 @@ export function PosTerminal({
       });
       setPrintStatusMessage(printSuccessMessage(`พิมพ์ซ้ำ ${order.orderNumber} แล้ว`, result, printerLoadError));
     } catch (err) {
-      setPrintStatusMessage(err instanceof Error ? err.message : "พิมพ์ซ้ำไม่สำเร็จ");
+      setPrintStatusMessage(describePrintError(err, "พิมพ์ซ้ำไม่สำเร็จ"));
     }
   }
 
