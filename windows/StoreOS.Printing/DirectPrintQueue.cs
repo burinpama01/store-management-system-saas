@@ -131,7 +131,7 @@ public sealed class DirectPrintQueue(IPrintTransport transport, DirectPrintQueue
         // spooler รับงานเข้าคิวได้แม้เครื่องถอดสาย แล้วพิมพ์ออกทีหลัง — ออฟไลน์ = ไม่ส่ง (ลองใหม่ได้ปลอดภัย)
         if (printer.Offline)
         {
-            return Record(job, Fail(job, $"เครื่องพิมพ์ \"{printer.Name}\" ออฟไลน์ใน Windows — ตรวจสาย USB/เปิดเครื่อง แล้วลองใหม่"), device);
+            return Record(job, Fail(job, $"เครื่องพิมพ์ \"{printer.Name}\" ออฟไลน์หรือหยุดชั่วคราวใน Windows — ตรวจสาย USB/เปิดเครื่อง/กด Resume ในคิวเครื่องพิมพ์ แล้วลองใหม่"), device);
         }
 
         var gate = _locks.GetOrAdd($"usb:{printer.Name}", _ => new SemaphoreSlim(1, 1));

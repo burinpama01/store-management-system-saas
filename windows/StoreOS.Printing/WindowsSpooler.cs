@@ -24,7 +24,7 @@ public sealed class WindowsSpooler : IUsbSpooler
 {
     /// <summary>
     /// รอดูงานออกจากคิวหลังส่ง (ทำงานบน Task.Run ของคิวพิมพ์ — ทีละงานต่อเครื่องพิมพ์ จึงกิน thread ไม่เกินจำนวนเครื่อง)
-    /// ครบเวลาแล้วงานยังอยู่โดยไม่มีสถานะผิดปกติ = ถือว่ากำลังพิมพ์ (ใบยาว/เครื่องช้า) ไม่ใช่ล้มเหลว
+    /// ครบเวลาแล้วงานยังอยู่: กำลัง spool/พิมพ์ = ถือว่าพิมพ์อยู่ (ใบยาว/เครื่องช้า), ไม่ได้ทำงาน = ค้าง (unknown)
     /// </summary>
     public TimeSpan JobWatch { get; init; } = TimeSpan.FromSeconds(5);
 
@@ -45,7 +45,9 @@ public sealed class WindowsSpooler : IUsbSpooler
                 var info = Marshal.PtrToStructure<PRINTER_INFO_2>(buffer + i * size);
                 var name = Marshal.PtrToStringUni(info.pPrinterName) ?? "";
                 var port = Marshal.PtrToStringUni(info.pPortName) ?? "";
-                var offline = (info.Attributes & PRINTER_ATTRIBUTE_WORK_OFFLINE) != 0 || (info.Status & PRINTER_STATUS_OFFLINE) != 0;
+                // คิวที่ถูกหยุดชั่วคราว (Pause printing) รับงานแต่ไม่พิมพ์ — นับเป็นใช้ไม่ได้เหมือนออฟไลน์
+                var offline = (info.Attributes & PRINTER_ATTRIBUTE_WORK_OFFLINE) != 0
+                    || (info.Status & (PRINTER_STATUS_OFFLINE | PRINTER_STATUS_PAUSED)) != 0;
                 if (name.Length > 0) result.Add(new UsbPrinterInfo(name, port, offline));
             }
             return result;
@@ -103,21 +105,25 @@ public sealed class WindowsSpooler : IUsbSpooler
         }
     }
 
-    /// <summary>null = งานออกจากคิวแล้ว หรือยังพิมพ์อยู่โดยไม่มีสถานะผิดปกติ</summary>
+    private const string StuckMessage =
+        "งานค้างในคิวเครื่องพิมพ์ของ Windows (เครื่องพิมพ์ออฟไลน์/หยุดชั่วคราว/กระดาษหมด/สายหลุด) — ตรวจเครื่องพิมพ์ งานอาจพิมพ์ออกเองเมื่อเครื่องพร้อม อย่าเพิ่งกดพิมพ์ซ้ำ";
+
+    /// <summary>
+    /// null = งานออกจากคิวแล้ว หรือครบเวลาแต่ Windows ยังรายงานว่ากำลังพิมพ์อยู่ (ใบยาว/เครื่องช้า)
+    /// ครบเวลาแล้วงานยังค้างโดยไม่ได้กำลังพิมพ์ (เช่น status 0 = คิวถูกพักหลัง spool เสร็จ) = ค้าง ไม่ใช่สำเร็จ
+    /// </summary>
     private string? WatchJob(IntPtr handle, int jobId)
     {
         var deadline = DateTime.UtcNow + JobWatch;
+        uint? status = null;
         while (DateTime.UtcNow < deadline)
         {
-            var status = JobStatus(handle, jobId);
+            status = JobStatus(handle, jobId);
             if (status is null) return null; // ออกจากคิวแล้ว = ส่งถึงเครื่องพิมพ์
-            if ((status.Value & JOB_STATUS_PROBLEM) != 0)
-            {
-                return "งานค้างในคิวเครื่องพิมพ์ของ Windows (เครื่องพิมพ์ออฟไลน์/กระดาษหมด/สายหลุด) — ตรวจเครื่องพิมพ์ งานอาจพิมพ์ออกเองเมื่อเครื่องพร้อม อย่าเพิ่งกดพิมพ์ซ้ำ";
-            }
+            if ((status.Value & JOB_STATUS_PROBLEM) != 0) return StuckMessage;
             Thread.Sleep(250);
         }
-        return null;
+        return status is uint last && (last & JOB_STATUS_ACTIVE) != 0 ? null : StuckMessage;
     }
 
     private static uint? JobStatus(IntPtr handle, int jobId)
@@ -138,9 +144,12 @@ public sealed class WindowsSpooler : IUsbSpooler
 
     private const uint PRINTER_ENUM_LOCAL = 0x2;
     private const uint PRINTER_ATTRIBUTE_WORK_OFFLINE = 0x400;
+    private const uint PRINTER_STATUS_PAUSED = 0x1;
     private const uint PRINTER_STATUS_OFFLINE = 0x80;
-    // ERROR | OFFLINE | PAPEROUT | BLOCKED_DEVQ | USER_INTERVENTION
-    private const uint JOB_STATUS_PROBLEM = 0x2 | 0x20 | 0x40 | 0x200 | 0x10000;
+    // PAUSED | ERROR | OFFLINE | PAPEROUT | BLOCKED_DEVQ | USER_INTERVENTION
+    private const uint JOB_STATUS_PROBLEM = 0x1 | 0x2 | 0x20 | 0x40 | 0x200 | 0x10000;
+    // SPOOLING | PRINTING | PRINTED — Windows ยังทำงานกับงานนี้อยู่
+    private const uint JOB_STATUS_ACTIVE = 0x8 | 0x10 | 0x80;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct DOC_INFO_1
