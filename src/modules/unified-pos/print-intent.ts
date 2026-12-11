@@ -374,6 +374,7 @@ async function buildDirectLocalPrint(input: {
     }
     const stationById = new Map(stationRows.map((station) => [station.id, station]));
     let unroutedItemCount = 0;
+    const oversizedStations: string[] = [];
     // ต่อ (ออเดอร์, สถานี) — คีย์เดียวกับตอนส่งเข้าครัวจากหน้าขายหลัก: รอบที่พิมพ์ไปแล้ว การจองจะตอบ "taken"
     const groups = new Map<string, { order: SettledOrderRow; station: Pick<KitchenStationRow, "id" | "name" | "printer_id">; rows: SettledItemRow[] }>();
     for (const item of items) {
@@ -399,7 +400,10 @@ async function buildDirectLocalPrint(input: {
           }),
         ),
       );
-      if (payload.error || !payload.payload) continue; // เกินขนาด — ข้าม (fail-safe)
+      if (payload.error || !payload.payload) {
+        oversizedStations.push(group.station.name); // เกินขนาด — ไม่พิมพ์ แต่ต้องบอกพนักงาน
+        continue;
+      }
       stations.push({
         sourceKey,
         stationName: group.station.name,
@@ -407,7 +411,12 @@ async function buildDirectLocalPrint(input: {
         payloadB64: payload.payload,
       });
     }
-    if (unroutedItemCount > 0) stationNotice = `รายการ ${unroutedItemCount} ชิ้นไม่ได้ผูกสถานีครัว/เครื่องพิมพ์ — ไม่มีตั๋วครัว`;
+    const notices: string[] = [];
+    if (unroutedItemCount > 0) notices.push(`รายการ ${unroutedItemCount} ชิ้นไม่ได้ผูกสถานีครัว/เครื่องพิมพ์ — ไม่มีตั๋วครัว`);
+    if (oversizedStations.length > 0) {
+      notices.push(`ตั๋วครัว ${[...new Set(oversizedStations)].join(", ")} ยาวเกินกว่าจะพิมพ์ได้ — แจ้งครัวเอง`);
+    }
+    if (notices.length > 0) stationNotice = notices.join(" · ");
   } else {
     stationNotice = "การพิมพ์ตั๋วครัวอัตโนมัติปิดอยู่";
   }

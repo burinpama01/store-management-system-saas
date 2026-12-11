@@ -235,5 +235,8 @@ describe("R3 — หน้าขายรวม (unified POS) พิมพ์ต
     expect(helper).not.toContain("enqueuePrintJob(");
     expect(helper.indexOf("if (replayed)")).toBeLessThan(helper.indexOf("buildSettlementReceiptPayload("));
     expect(helper).toContain("buildStationTicketSourceKey(order.id, station.id)");
+    // ตั๋วเกินขนาดต้องแจ้งพนักงาน ไม่ข้ามเงียบ
+    expect(helper).toContain("oversizedStations.push(group.station.name)");
+    expect(helper).toMatch(/ยาวเกินกว่าจะพิมพ์ได้/);
   });
 });
