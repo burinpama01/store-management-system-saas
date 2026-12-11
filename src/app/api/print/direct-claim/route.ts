@@ -8,7 +8,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { AuthorizationError, getOptionalResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { resolveStationTicketSource } from "@/modules/printing/print-hub-repository";
 import { parseStationTicketSourceKey } from "@/modules/printing/station-routing";
-import { claimDirectStationTicket, getStorePrintMode } from "@/modules/printing/direct-print-repository";
+import {
+  claimDirectStationTicket,
+  getStorePrintMode,
+  resolveKitchenFailoverPrinter,
+} from "@/modules/printing/direct-print-repository";
 import { getPrinter } from "@/modules/stores/repository";
 import { logSystemEvent } from "@/modules/system/event-log";
 
@@ -87,10 +91,16 @@ export async function POST(req: NextRequest) {
     actorUserId: ctx.userId,
     context: { sourceKey, ...(claim.claim === "taken" ? { status: claim.status } : {}) },
   });
+  // ครัวสำรอง (R3b): ส่งเครื่องหลักไปด้วยเฉพาะตอนจอนี้ได้พิมพ์ — ใช้เมื่อเครื่องของสถานีเชื่อมต่อไม่ได้เท่านั้น
+  const fallbackPrinter =
+    claim.claim === "mine"
+      ? await resolveKitchenFailoverPrinter({ storeId: ctx.storeId, organizationId: ctx.organizationId, stationPrinterId: printer.id })
+      : null;
   return NextResponse.json({
     mode: "direct",
     ...claim,
     sourceKey,
     printer: { id: printer.id, host: printer.ipAddress, port: printer.port ?? 9100 },
+    ...(fallbackPrinter ? { fallbackPrinter } : {}),
   });
 }

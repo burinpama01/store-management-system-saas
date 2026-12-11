@@ -3,6 +3,7 @@
 import { bytesToBase64 } from "./print-job-base64";
 import { buildReceiptPrinterBytes } from "./receipt-printer-bytes";
 import { isDirectPrintAvailable, printDirect } from "./launcher-direct-print";
+import { prependKitchenBackupBanner, shouldUseKitchenFailover } from "./kitchen-failover";
 import {
   buildStationTicketJobs,
   type StationRoutingItem,
@@ -15,6 +16,8 @@ export interface StationPrintResult {
   queued: number;
   /** พิมพ์ตรงจากโปรแกรม StoreOS POS สำเร็จแล้ว (ร้านโหมดพิมพ์ตรง) */
   printedDirect?: number;
+  /** เครื่องพิมพ์ของสถานีไม่ตอบ — พิมพ์ที่เครื่องพิมพ์หลักแทนแล้ว (ครัวสำรอง R3b) ต้องบอกพนักงานให้ส่งตั๋วเข้าครัว */
+  failoverStations?: string[];
   /**
    * ร้านโหมดพิมพ์ตรง แต่เครื่องนี้ไม่ใช่โปรแกรม StoreOS POS — เครื่องนี้พิมพ์เข้าเครื่องพิมพ์ IP ของสถานีไม่ได้
    * และโปรแกรมบนเครื่องอื่นไม่รู้จักออเดอร์ที่สั่งจากเครื่องนี้ ⇒ ตั๋วอาจไม่ออก ต้องเตือนพนักงาน
@@ -50,7 +53,16 @@ interface DirectClaimBody {
   claim?: "mine" | "taken" | "skip";
   status?: string;
   printer?: { id: string; host: string; port: number };
+  /** ครัวสำรอง (R3b) — มีเฉพาะเมื่อร้านเปิดและมีเครื่องหลักเป็น IP */
+  fallbackPrinter?: { id: string; host: string; port: number };
   error?: string;
+}
+
+/** ตั๋วที่พิมพ์ตรงได้ — ทั้งจาก StationTicketJob (หน้าขายหลัก) และไบต์ที่ server สร้าง (หน้าขายรวม) */
+export interface DirectStationTicket {
+  readonly sourceKey: string;
+  readonly stationName: string;
+  readonly label: string;
 }
 
 /**
@@ -58,7 +70,7 @@ interface DirectClaimBody {
  * เครื่องพิมพ์ของสถานี คืน null = ร้านยังโหมด hub (ให้ไปทางคิวเดิม)
  */
 async function printStationTicketDirect(
-  job: StationTicketJob,
+  job: DirectStationTicket,
   printJobBase64: string,
   result: StationPrintResult,
 ): Promise<"done" | "hub"> {
@@ -83,14 +95,31 @@ async function printStationTicketDirect(
     result.failed.push({ stationName: job.stationName, error: "จองตั๋วครัวไม่สำเร็จ" });
     return "done";
   }
-  const printed = await printDirect({
+  let printed = await printDirect({
     printerId: claim.printer.id,
     host: claim.printer.host,
     port: claim.printer.port,
     bytesBase64: printJobBase64,
     kind: "kitchen",
-    label: `${job.stationName} ${job.receipt.orderNumber ?? ""}`.trim(),
+    label: job.label,
   });
+  // ครัวสำรอง: เครื่องของสถานีเชื่อมต่อไม่ได้ (ยังไม่ได้ส่งอะไร) → เครื่องพิมพ์หลักแทน พร้อมป้าย KITCHEN BACKUP
+  let failover = false;
+  if (claim.fallbackPrinter && shouldUseKitchenFailover(printed.outcome, true)) {
+    const primaryError = printed.error;
+    printed = await printDirect({
+      printerId: claim.fallbackPrinter.id,
+      host: claim.fallbackPrinter.host,
+      port: claim.fallbackPrinter.port,
+      bytesBase64: prependKitchenBackupBanner(printJobBase64),
+      kind: "kitchen",
+      label: `${job.label} (สำรอง)`,
+    });
+    failover = true;
+    if (printed.outcome !== "printed") {
+      printed = { ...printed, error: `เครื่องครัว: ${primaryError ?? "-"} · เครื่องสำรอง: ${printed.error ?? "-"}` };
+    }
+  }
   // รายงานผลให้ server — failed = ปล่อยการจองให้ลองใหม่ได้ / printed, unknown = กันพิมพ์ซ้ำ
   // ลองซ้ำ 3 ครั้ง: ถ้าไม่ถึงเลย การจองค้าง "claimed" แล้วอีก 2 นาทีจออื่นจองต่อได้ = เสี่ยงตั๋วซ้ำ
   let reported = false;
@@ -99,11 +128,14 @@ async function printStationTicketDirect(
     reported = await fetch("/api/print/direct-result", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sourceKey: job.sourceKey, outcome: printed.outcome, error: printed.error }),
+      body: JSON.stringify({ sourceKey: job.sourceKey, outcome: printed.outcome, error: printed.error, failover }),
     }).then((res) => res.ok, () => false);
   }
   if (!reported) console.warn("[direct-print] รายงานผลตั๋วครัวไม่ถึง server", job.sourceKey, printed.outcome);
-  if (printed.outcome === "printed") result.printedDirect = (result.printedDirect ?? 0) + 1;
+  if (printed.outcome === "printed") {
+    result.printedDirect = (result.printedDirect ?? 0) + 1;
+    if (failover) result.failoverStations = [...(result.failoverStations ?? []), job.stationName];
+  }
   else if (printed.outcome === "unknown") result.uncertain.push({ stationName: job.stationName });
   else result.failed.push({ stationName: job.stationName, error: printed.error ?? "พิมพ์ไม่สำเร็จ" });
   return "done";
@@ -115,7 +147,16 @@ export async function enqueueStationTickets(jobs: StationTicketJob[]): Promise<S
   for (const job of jobs) {
     try {
       const printJobBase64 = bytesToBase64(await buildReceiptPrinterBytes(job.receipt, job.receipt));
-      if (direct && job.sourceKey && (await printStationTicketDirect(job, printJobBase64, result)) === "done") continue;
+      if (
+        direct &&
+        job.sourceKey &&
+        (await printStationTicketDirect(
+          { sourceKey: job.sourceKey, stationName: job.stationName, label: `${job.stationName} ${job.receipt.orderNumber ?? ""}`.trim() },
+          printJobBase64,
+          result,
+        )) === "done"
+      )
+        continue;
       const res = await fetch("/api/print/enqueue", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -141,6 +182,36 @@ export async function enqueueStationTickets(jobs: StationTicketJob[]): Promise<S
         stationName: job.stationName,
         error: e instanceof Error ? e.message : "ส่งตั๋วครัวไม่สำเร็จ",
       });
+    }
+  }
+  return result;
+}
+
+/**
+ * หน้าขายรวม (unified POS) โหมดพิมพ์ตรง: server สร้างไบต์ตั๋วต่อ (ออเดอร์, สถานี) มาให้ — เครื่องที่เปิดโปรแกรม
+ * StoreOS POS จอง (กันซ้ำกับหน้าขายหลัก/จออื่นด้วยคีย์เดียวกัน) แล้วพิมพ์ตรง; เครื่องอื่น = leftToLauncher
+ */
+export async function printServerBuiltStationTickets(
+  tickets: ReadonlyArray<DirectStationTicket & { readonly payloadB64: string }>,
+): Promise<StationPrintResult> {
+  const result: StationPrintResult = { queued: 0, alreadyQueued: 0, uncertain: [], failed: [] };
+  if (tickets.length === 0) return result;
+  if (!(await isDirectPrintAvailable())) {
+    result.leftToLauncher = tickets.length;
+    return result;
+  }
+  for (const ticket of tickets) {
+    try {
+      const outcome = await printStationTicketDirect(ticket, ticket.payloadB64, result);
+      if (outcome === "hub") {
+        // ร้านเพิ่งเปลี่ยนกลับเป็นโหมด hub ระหว่างทาง — ทั้งร้านโหมดเดียวกัน ตั๋วที่เหลือไม่ต้องถามซ้ำ
+        for (const rest of tickets.slice(tickets.indexOf(ticket))) {
+          result.failed.push({ stationName: rest.stationName, error: "ร้านเปลี่ยนเป็นโหมด Print Hub — สั่งพิมพ์ใหม่" });
+        }
+        break;
+      }
+    } catch (e) {
+      result.failed.push({ stationName: ticket.stationName, error: e instanceof Error ? e.message : "พิมพ์ตั๋วครัวไม่สำเร็จ" });
     }
   }
   return result;
@@ -181,6 +252,9 @@ export async function dispatchOrderStationTickets(
 export function describeStationPrintResult(res: StationPrintResult): string {
   const parts: string[] = [];
   if ((res.printedDirect ?? 0) > 0) parts.push(`พิมพ์ตั๋วครัวแล้ว ${res.printedDirect} สถานี`);
+  if ((res.failoverStations ?? []).length > 0) {
+    parts.push(`เครื่องพิมพ์ ${res.failoverStations!.join(", ")} ไม่ตอบ — ตั๋วออกที่เครื่องหน้าร้านแทน ส่งเข้าครัวด้วย`);
+  }
   if (res.queued > 0) parts.push(`ส่งตั๋วครัวเข้าคิว ${res.queued} สถานี`);
   if (res.alreadyQueued > 0) {
     parts.push(res.queued > 0 ? `อีก ${res.alreadyQueued} สถานีจออื่นส่งแล้ว` : "ตั๋วครัวถูกส่งจากอีกจอแล้ว");
@@ -201,5 +275,10 @@ export function describeStationPrintResult(res: StationPrintResult): string {
 
 /** ต้องให้พนักงานเห็นไหม (ล้มเหลว/ไม่แน่ชัด) — เส้นทางที่ไม่อยากรบกวนตอนสำเร็จใช้ตัวนี้ */
 export function stationPrintNeedsAttention(res: StationPrintResult): boolean {
-  return res.failed.length > 0 || res.uncertain.length > 0 || (res.leftToLauncher ?? 0) > 0;
+  return (
+    res.failed.length > 0 ||
+    res.uncertain.length > 0 ||
+    (res.leftToLauncher ?? 0) > 0 ||
+    (res.failoverStations ?? []).length > 0
+  );
 }

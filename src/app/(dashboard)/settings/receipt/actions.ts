@@ -8,6 +8,7 @@ import { normalizeNetworkPrinterEndpoint } from "@/modules/printing/network-prin
 import { validateHubBluetoothPort, validateHubUsbPrinterName } from "@/modules/printing/print-hub";
 import { RECEIPT_MESSAGE_MAX_LENGTH } from "@/modules/settings/receipt-limits";
 import { upsertReceiptSettings } from "@/modules/settings/repository";
+import { clearKitchenFailoverCache } from "@/modules/printing/direct-print-repository";
 import {
   upsertHubBluetoothPrinter,
   upsertHubUsbPrinter,
@@ -40,7 +41,7 @@ export async function upsertReceiptSettingsAction(
 ): Promise<{ error: string | null }> {
   try {
     await requirePermission("settings.manage_store");
-    const { ctx } = await getStoreContext();
+    const { user, ctx } = await getStoreContext();
 
     const storeName = (formData.get("storeName") as string | null)?.trim() ?? "";
     const address = (formData.get("address") as string | null)?.trim() || undefined;
@@ -57,6 +58,8 @@ export async function upsertReceiptSettingsAction(
     const hideFooterImageWithSystemQr = formData.get("hideFooterImageWithSystemQr") === "on";
     const autoPrintReceipt = formData.get("autoPrintReceipt") === "1";
     const autoPrintStationTickets = formData.get("autoPrintStationTickets") === "1";
+    const kitchenFailoverRaw = formData.get("kitchenFailover");
+    const kitchenFailover = kitchenFailoverRaw === "on" ? true : kitchenFailoverRaw === "off" ? false : null;
     const paperWidth = formData.get("paperWidth") as "58mm" | "80mm" | null;
     const printCopiesRaw = formData.get("printCopies") as string | null;
     const showVatBreakdown = formData.get("showVatBreakdown") === "1";
@@ -100,6 +103,7 @@ export async function upsertReceiptSettingsAction(
       hideFooterImageWithSystemQr,
       autoPrintReceipt,
       autoPrintStationTickets,
+      kitchenFailover,
       paperWidth,
       printCopies,
       showVatBreakdown,
@@ -108,6 +112,18 @@ export async function upsertReceiptSettingsAction(
 
     if (result.error) return { error: result.error.userMessage };
 
+    clearKitchenFailoverCache(ctx.storeId);
+    // ครัวสำรอง (R3b) — log ทุกครั้งที่บันทึก ให้ผู้ดูแลเห็นว่าร้านตั้งเปิด/ปิดเมื่อไร
+    void logSystemEvent({
+      level: "info",
+      source: "printing.direct",
+      action: "kitchen_failover_saved",
+      message: `ตั้งค่าครัวสำรอง: ${kitchenFailover === null ? "อัตโนมัติ" : kitchenFailover ? "เปิด" : "ปิด"}`,
+      organizationId: ctx.organizationId,
+      storeId: ctx.storeId,
+      actorUserId: user.id,
+      context: { kitchenFailover },
+    });
     revalidatePath("/settings/receipt");
     return { error: null };
   } catch (e) {
@@ -153,6 +169,7 @@ export async function saveNetworkPrinterAction(
     });
     if (result.error) return { error: result.error.userMessage };
 
+    clearKitchenFailoverCache(ctx.storeId); // เครื่องหลักอาจเปลี่ยน
     revalidatePath("/settings/receipt");
     return { error: null, saved: true };
   } catch (e) {
@@ -263,6 +280,7 @@ export async function saveHubBluetoothPrinterAction(
     });
     if (result.error) return { error: result.error.userMessage };
 
+    clearKitchenFailoverCache(ctx.storeId); // เครื่องหลักอาจเปลี่ยน
     revalidatePath("/settings/receipt");
     return { error: null, saved: true };
   } catch (e) {

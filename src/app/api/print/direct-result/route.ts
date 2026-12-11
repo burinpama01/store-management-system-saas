@@ -20,23 +20,30 @@ export async function POST(req: NextRequest) {
   const { ctx, resolved } = authz;
   if (!resolved.can("pos.use")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const body = (await req.json().catch(() => ({}))) as { sourceKey?: unknown; outcome?: unknown; error?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { sourceKey?: unknown; outcome?: unknown; error?: unknown; failover?: unknown };
   const parsed = parseStationTicketSourceKey(body.sourceKey);
   const outcome = body.outcome === "printed" || body.outcome === "failed" || body.outcome === "unknown" ? body.outcome : null;
   if (!parsed || !outcome) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
 
   const sourceKey = `station_ticket:${parsed.orderId}:${parsed.stationId}`;
   const error = typeof body.error === "string" ? body.error.slice(0, 300) : null;
+  // ครัวสำรอง (R3b): เครื่องของสถานีไม่ตอบ พิมพ์ที่เครื่องหลักแทน — เตือนใน log ให้ร้าน/ผู้ดูแลเห็นว่าเครื่องครัวมีปัญหา
+  const failover = body.failover === true;
   await finishDirectStationTicket({ storeId: ctx.storeId, sourceKey, userId: ctx.userId, outcome, error });
   void logSystemEvent({
-    level: outcome === "printed" ? "info" : "warn",
+    level: outcome === "printed" && !failover ? "info" : "warn",
     source: "printing.direct",
-    action: `station_${outcome}`,
-    message: outcome === "printed" ? "พิมพ์ตั๋วครัวตรงสำเร็จ" : `พิมพ์ตั๋วครัวตรงไม่สำเร็จ (${outcome}): ${error ?? "-"}`,
+    action: failover ? `station_failover_${outcome}` : `station_${outcome}`,
+    message:
+      outcome === "printed"
+        ? failover
+          ? "เครื่องพิมพ์ครัวไม่ตอบ — พิมพ์ตั๋วที่เครื่องพิมพ์หลักแทน (ครัวสำรอง)"
+          : "พิมพ์ตั๋วครัวตรงสำเร็จ"
+        : `พิมพ์ตั๋วครัวตรงไม่สำเร็จ (${outcome}${failover ? " รวมเครื่องสำรอง" : ""}): ${error ?? "-"}`,
     organizationId: ctx.organizationId,
     storeId: ctx.storeId,
     actorUserId: ctx.userId,
-    context: { sourceKey, outcome },
+    context: { sourceKey, outcome, failover },
   });
   return NextResponse.json({ ok: true });
 }
