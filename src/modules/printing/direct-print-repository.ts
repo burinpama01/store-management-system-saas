@@ -156,3 +156,69 @@ export async function finishDirectStationTicket(input: {
     .eq("claimed_by", input.userId)
     .eq("status", "claimed");
 }
+
+export interface FailoverPrinterTarget {
+  readonly id: string;
+  readonly host: string;
+  readonly port: number;
+}
+
+/** ครัวสำรองมีผลไหม — null = อัตโนมัติ: เปิดเมื่อสถานีที่ผูกเครื่องพิมพ์ไม่เกิน 1 (R3b) */
+export function isKitchenFailoverEnabled(setting: boolean | null | undefined, stationsWithPrinter: number): boolean {
+  if (setting === true || setting === false) return setting;
+  return stationsWithPrinter <= 1;
+}
+
+/** ค่าตั้งครัวสำรองเปลี่ยนน้อยมาก — แคชต่อ instance กัน query 3 ตารางทุกตั๋วครัว (โปรเจคเคยโดน egress เกินโควตา) */
+const FAILOVER_CACHE_MS = 60_000;
+const failoverCache = new Map<string, { enabled: boolean; printer: FailoverPrinterTarget | null; at: number }>();
+
+/** เรียกหลังบันทึกค่าตั้งใบเสร็จ/เครื่องพิมพ์ — instance อื่นได้ค่าใหม่ภายใน 60 วิ */
+export function clearKitchenFailoverCache(storeId?: string): void {
+  if (storeId) failoverCache.delete(storeId);
+  else failoverCache.clear();
+}
+
+/**
+ * เครื่องพิมพ์หลักของร้าน (IP) ที่ใช้รับตั๋วครัวแทนเมื่อเครื่องพิมพ์ของสถานีไม่ตอบ (แผน Print Hub Reduction v1 — R3b)
+ * คืน null เมื่อปิดครัวสำรอง / ไม่มีเครื่องหลักที่เป็น IP / เครื่องหลักคือเครื่องเดียวกับของสถานี
+ * อ่านไม่ได้ = null (ไม่มีเครื่องสำรอง = พฤติกรรมเดิม แจ้งพิมพ์ไม่สำเร็จ)
+ */
+export async function resolveKitchenFailoverPrinter(input: {
+  storeId: string;
+  organizationId: string;
+  stationPrinterId: string;
+}): Promise<FailoverPrinterTarget | null> {
+  const cached = failoverCache.get(input.storeId);
+  if (cached && Date.now() - cached.at < FAILOVER_CACHE_MS) {
+    if (!cached.enabled || !cached.printer || cached.printer.id === input.stationPrinterId) return null;
+    return cached.printer;
+  }
+  try {
+    const client = await db();
+    const [settings, stations, printers] = await Promise.all([
+      client.from("receipt_settings").select("kitchen_failover").eq("store_id", input.storeId).maybeSingle(),
+      client.from("kitchen_stations").select("id").eq("store_id", input.storeId).not("printer_id", "is", null),
+      client
+        .from("printers")
+        .select("id, type, ip_address, port")
+        .eq("store_id", input.storeId)
+        .eq("organization_id", input.organizationId)
+        .eq("is_default", true)
+        .limit(1),
+    ]);
+    if (settings.error || stations.error || printers.error) return null; // อ่านไม่ได้ไม่แคช — รอบหน้าลองใหม่
+    const stationCount = Array.isArray(stations.data) ? stations.data.length : 0;
+    const enabled = isKitchenFailoverEnabled(settings.data?.kitchen_failover ?? null, stationCount);
+    const row = Array.isArray(printers.data) ? printers.data[0] : null;
+    const printer: FailoverPrinterTarget | null =
+      row && (row.type === "ip" || row.type === "escpos") && row.ip_address
+        ? { id: row.id, host: row.ip_address, port: row.port ?? 9100 }
+        : null;
+    failoverCache.set(input.storeId, { enabled, printer, at: Date.now() });
+    if (!enabled || !printer || printer.id === input.stationPrinterId) return null;
+    return printer;
+  } catch {
+    return null;
+  }
+}

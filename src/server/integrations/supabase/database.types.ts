@@ -4879,6 +4879,7 @@ export interface Database {
           footer_image_hide_with_system_qr: boolean;
           auto_print_receipt: boolean;
           auto_print_station_tickets: boolean;
+          kitchen_failover: boolean | null;
           paper_width: "58mm" | "80mm";
           print_copies: number;
           show_vat_breakdown: boolean;
@@ -4904,6 +4905,7 @@ export interface Database {
           footer_image_hide_with_system_qr?: boolean;
           auto_print_receipt?: boolean;
           auto_print_station_tickets?: boolean;
+          kitchen_failover?: boolean | null;
           paper_width?: "58mm" | "80mm";
           print_copies?: number;
           show_vat_breakdown?: boolean;
@@ -4929,6 +4931,7 @@ export interface Database {
           footer_image_hide_with_system_qr?: boolean;
           auto_print_receipt?: boolean;
           auto_print_station_tickets?: boolean;
+          kitchen_failover?: boolean | null;
           paper_width?: "58mm" | "80mm";
           print_copies?: number;
           show_vat_breakdown?: boolean;

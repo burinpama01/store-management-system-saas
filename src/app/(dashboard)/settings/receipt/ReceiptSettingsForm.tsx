@@ -194,6 +194,23 @@ function ReceiptSettingsDialog({
                 พิมพ์ตั๋วครัว/บาร์อัตโนมัติเมื่อมีออร์เดอร์เข้า (แยกตามเครื่องพิมพ์ของแต่ละสถานี)
               </span>
             </label>
+
+            <label className="block">
+              <span className="block text-sm text-gray-700">ครัวสำรอง — เครื่องพิมพ์ครัวไม่ตอบ ให้พิมพ์ตั๋วที่เครื่องพิมพ์หลักแทน</span>
+              <select
+                name="kitchenFailover"
+                defaultValue={settings?.kitchenFailover === true ? "on" : settings?.kitchenFailover === false ? "off" : "auto"}
+                disabled={!canEdit}
+                className="mt-1 min-h-11 rounded-md border border-gray-300 px-2 text-sm"
+              >
+                <option value="auto">อัตโนมัติ (เปิดเมื่อร้านมีสถานีครัวเดียว)</option>
+                <option value="on">เปิด</option>
+                <option value="off">ปิด</option>
+              </select>
+              <span className="mt-1 block text-xs text-gray-500">
+                ใช้กับโหมดพิมพ์ตรงจากโปรแกรม StoreOS POS · ตั๋วที่ส่งไปแล้วแต่ไม่รู้ผลจะไม่พิมพ์ซ้ำที่เครื่องสำรอง
+              </span>
+            </label>
           </div>
 
           <div>
