@@ -26,6 +26,7 @@
  */
 
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
+import { directTargetForPrinterRow, toDirectPrinterRef, type DirectPrinterRef } from "@/modules/printing/direct-print-target";
 import type { Database } from "@/server/integrations/supabase/database.types";
 import { CMD, buildEscPosReceipt, type EscPosReceiptInput } from "@/modules/printing/escpos";
 import {
@@ -97,7 +98,7 @@ export interface SettlementPrintIntentView {
 }
 
 export interface UnifiedLocalPrint {
-  readonly receipt: { readonly payloadB64: string; readonly printer: { readonly id: string; readonly host: string; readonly port: number } } | null;
+  readonly receipt: { readonly payloadB64: string; readonly printer: DirectPrinterRef } | null;
   /** ตั๋วต่อ (ออเดอร์, สถานี) — sourceKey เดียวกับหน้าขายหลัก (station_ticket:order:station) จึงจองกันซ้ำข้ามจอได้ */
   readonly stations: ReadonlyArray<{ readonly sourceKey: string; readonly stationName: string; readonly label: string; readonly payloadB64: string }>;
 }
@@ -310,10 +311,12 @@ export function buildStationTicketBytes(input: {
 }
 
 /** เครื่องพิมพ์ IP ที่ใช้พิมพ์ใบเสร็จตรง — เครื่องหลักก่อน (printers เรียง is_default มาแล้ว) */
-function selectDirectReceiptPrinter(printers: readonly PrinterRow[]): { id: string; host: string; port: number } | null {
+/** เครื่องพิมพ์ใบเสร็จของหน้าขายรวม — IP หรือ USB (R3a) ตามลำดับเครื่องพิมพ์ของร้าน (เครื่องหลักก่อน) */
+function selectDirectReceiptPrinter(printers: readonly PrinterRow[]): DirectPrinterRef | null {
   for (const printer of printers) {
-    const target = toHubRoutableTarget(printer);
-    if (target?.kind === "ip" && target.host) return { id: printer.id, host: target.host, port: target.port ?? 9100 };
+    if (!toHubRoutableTarget(printer)) continue; // ตรวจ IP/ชื่อ USB แบบเดียวกับเส้นทางเดิม
+    const target = directTargetForPrinterRow(printer);
+    if (target) return toDirectPrinterRef(printer.id, target);
   }
   return null;
 }
@@ -342,7 +345,7 @@ async function buildDirectLocalPrint(input: {
   if (wantReceipt) {
     const printer = selectDirectReceiptPrinter(printers);
     if (!printer) {
-      receiptNotice = "ร้านโหมดพิมพ์ตรงยังไม่มีเครื่องพิมพ์ IP — พิมพ์ใบเสร็จจากหน้าขายหลักแทน";
+      receiptNotice = "ร้านโหมดพิมพ์ตรงยังไม่มีเครื่องพิมพ์ IP/USB — พิมพ์ใบเสร็จจากหน้าขายหลักแทน";
     } else {
       const built = buildSettlementReceiptPayload({
         settings,
@@ -503,7 +506,7 @@ export async function resolveSettlementPrintIntent(
       .eq("status", "completed"),
     supabase
       .from("printers")
-      .select("id, name, type, is_default, ip_address, port, hub_bluetooth_port")
+      .select("id, name, type, is_default, ip_address, port, hub_bluetooth_port, hub_usb_enabled, hub_usb_name, hub_usb_binding_policy")
       .eq("store_id", storeId)
       .eq("organization_id", organizationId)
       .order("is_default", { ascending: false })

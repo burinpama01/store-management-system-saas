@@ -32,7 +32,7 @@ public partial class MainWindow : Window
 
     private readonly PosLauncherSettings _settings;
     private readonly string _baseUrl;
-    private readonly DirectPrintQueue _queue = new(new TcpPrintTransport());
+    private readonly DirectPrintQueue _queue = new(new TcpPrintTransport(), usb: new WindowsSpooler());
     private readonly DispatcherTimer _probeTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     /// <summary>เครื่องพิมพ์ที่เคยพิมพ์จากเครื่องนี้ (host:port) — ใช้ตรวจสถานะเป็นระยะ</summary>
@@ -264,7 +264,7 @@ public partial class MainWindow : Window
             switch (request.Type)
             {
                 case PosBridgeProtocol.HelloRequest:
-                    Post(PosBridgeProtocol.Hello(AppVersion));
+                    Post(PosBridgeProtocol.Hello(AppVersion, _queue.SupportsUsb));
                     break;
                 case PosBridgeProtocol.PrintJob when request.Job is not null:
                     await HandlePrintAsync(request.Job);
@@ -279,6 +279,9 @@ public partial class MainWindow : Window
                 case PosBridgeProtocol.HistoryGet:
                     Post(PosBridgeProtocol.History(request.RequestId, _queue.History()));
                     break;
+                case PosBridgeProtocol.UsbList:
+                    Post(PosBridgeProtocol.Usb(request.RequestId, await Task.Run(_queue.ListUsbPrinters)));
+                    break;
             }
         }
         catch (Exception ex)
@@ -291,7 +294,7 @@ public partial class MainWindow : Window
     {
         _activeJobs++;
         _lastJobAt = DateTime.UtcNow;
-        SetStatus($"● กำลังส่งงานพิมพ์ · {job.Host}:{job.Port}", WarnBg, WarnFg);
+        SetStatus(job.IsUsb ? $"● กำลังส่งงานพิมพ์ · USB {job.UsbName ?? "(ตรวจจับเอง)"}" : $"● กำลังส่งงานพิมพ์ · {job.Host}:{job.Port}", WarnBg, WarnFg);
         try
         {
             var result = await _queue.PrintAsync(job);

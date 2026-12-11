@@ -2,7 +2,8 @@ import type { Printer } from "@/modules/stores/types";
 import type { ReceiptData } from "./types";
 import { bytesToBase64 } from "./print-job-base64";
 import { buildReceiptPrinterBytes } from "./receipt-printer-bytes";
-import { assertDirectPrinted, isDirectPrintAvailable, isDirectPrintablePrinter, printDirect } from "./launcher-direct-print";
+import { assertDirectPrinted, directRequestTarget, isDirectTargetAvailable, printDirect } from "./launcher-direct-print";
+import { directTargetForPrinter } from "./direct-print-target";
 
 export const DEFAULT_LOCAL_PRINT_BRIDGE_URL = "http://127.0.0.1:17878";
 
@@ -104,13 +105,13 @@ export async function enqueueReceiptPrintJob(
 ): Promise<{ hubOnline: boolean | null; direct?: boolean }> {
   const fetcher = options.fetcher ?? fetch;
   const printJobBase64 = bytesToBase64(await buildReceiptPrinterBytes(receiptData, receiptData));
-  // เปิดใน StoreOS POS Launcher + เครื่องพิมพ์ IP → ยิงตรงเข้าเครื่องพิมพ์ ไม่ผ่านคิวคลาวด์
-  if (isDirectPrintablePrinter(options.printer) && (await isDirectPrintAvailable())) {
+  // เปิดใน StoreOS POS Launcher + เครื่องพิมพ์ IP (หรือ USB ในโปรแกรม 1.3.0+) → พิมพ์ตรง ไม่ผ่านคิวคลาวด์
+  const directTarget = directTargetForPrinter(options.printer);
+  if (directTarget && (await isDirectTargetAvailable(directTarget))) {
     assertDirectPrinted(
       await printDirect({
         printerId,
-        host: options.printer!.ipAddress!,
-        port: options.printer!.port ?? 9100,
+        ...directRequestTarget(directTarget),
         bytesBase64: printJobBase64,
         kind: options.kind ?? "receipt",
         label: receiptData.orderNumber,
@@ -142,12 +143,12 @@ export async function sendNetworkPrintJob(
 
   // StoreOS POS Launcher: พิมพ์ตรงจากเครื่องนี้ (เร็วสุด ไม่ออกอินเทอร์เน็ต) — ล้มแล้วไม่ส่งต่อเข้า Hub
   // เพราะผล "unknown" อาจออกกระดาษไปแล้ว ส่งซ้ำทางอื่นจะได้ใบซ้ำ
-  if (isDirectPrintablePrinter(printer) && (await isDirectPrintAvailable())) {
+  const directTarget = directTargetForPrinter(printer);
+  if (directTarget && (await isDirectTargetAvailable(directTarget))) {
     assertDirectPrinted(
       await printDirect({
         printerId: payload.printerId,
-        host: printer.ipAddress!,
-        port: printer.port ?? 9100,
+        ...directRequestTarget(directTarget),
         bytesBase64: payload.printJobBase64,
         kind: payload.receiptData.orderNumber ? "receipt" : "test",
         label: payload.receiptData.orderNumber || null,

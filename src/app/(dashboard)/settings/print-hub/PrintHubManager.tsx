@@ -14,6 +14,7 @@ import { bytesToBase64 } from "@/modules/printing/print-job-base64";
 import type { ReceiptData } from "@/modules/printing/types";
 import type { Printer } from "@/modules/stores/types";
 import { PRINT_HUB_VERSION } from "@/modules/printing/hub-version";
+import { listLauncherUsbPrinters } from "@/modules/printing/launcher-direct-print";
 
 /** งานที่ Hub เคลมไปแล้วแต่ไม่ได้รายงานผล — ต้องให้คนดูกระดาษจริงก่อนตัดสิน */
 export interface UnknownPrintJob {
@@ -283,9 +284,12 @@ function DetectedUsbPrinters({
   currentDefault,
   saveAction,
   onRefresh,
+  launcherMode = false,
 }: {
   devices: HubDevice[];
   hubOnline: boolean;
+  /** ร้านโหมดพิมพ์ตรง: รายชื่อมาจากโปรแกรม StoreOS POS บนเครื่องนี้ (R3a) ไม่ใช่จาก Print Hub */
+  launcherMode?: boolean;
   paperWidth: "58mm" | "80mm";
   existingPrinter: Printer | null;
   currentDefault: Printer | null;
@@ -326,7 +330,9 @@ function DetectedUsbPrinters({
 
       {!hubOnline ? (
         <p className="rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Hub ยังออฟไลน์ — ติดตั้ง Print Hub บนเครื่องแคชเชียร์ในขั้นตอนที่ 1 ก่อน แล้วรายชื่อเครื่องพิมพ์จะขึ้นเองภายในไม่กี่วินาที
+          {launcherMode
+            ? "เปิดหน้านี้ในโปรแกรม StoreOS POS รุ่น 1.3.0 ขึ้นไป บนเครื่องที่เสียบเครื่องพิมพ์ USB เพื่อดูรายชื่อเครื่องพิมพ์ (หรือกดใช้โหมดตรวจจับอัตโนมัติด้านล่างได้เลย)"
+            : "Hub ยังออฟไลน์ — ติดตั้ง Print Hub บนเครื่องแคชเชียร์ในขั้นตอนที่ 1 ก่อน แล้วรายชื่อเครื่องพิมพ์จะขึ้นเองภายในไม่กี่วินาที"}
         </p>
       ) : devices.length === 0 ? (
         <p className="rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
@@ -401,7 +407,9 @@ function DetectedUsbPrinters({
           {saving ? "กำลังบันทึก..." : "ใช้โหมดตรวจจับอัตโนมัติ (แนะนำ)"}
         </button>
         <p className="mt-1 text-[11px] text-[var(--muted)]">
-          ไม่ผูกชื่อเครื่องพิมพ์ไว้ — Hub จะเลือกเครื่องพิมพ์ USB ที่เสียบอยู่ให้เองทุกครั้งที่พิมพ์
+          {launcherMode
+            ? "ไม่ผูกชื่อเครื่องพิมพ์ไว้ — โปรแกรม StoreOS POS จะเลือกเครื่องพิมพ์ USB ที่เสียบอยู่ให้เองทุกครั้งที่พิมพ์"
+            : "ไม่ผูกชื่อเครื่องพิมพ์ไว้ — Hub จะเลือกเครื่องพิมพ์ USB ที่เสียบอยู่ให้เองทุกครั้งที่พิมพ์"}
         </p>
       </form>
 
@@ -481,6 +489,23 @@ export function PrintHubManager({
       (p.type === "usb" && p.hubUsbEnabled),
   );
   const usbHubPrinter = printers.find((p) => p.type === "usb" && p.hubUsbEnabled) ?? null;
+
+  // ร้านโหมดพิมพ์ตรง: ถามรายชื่อเครื่องพิมพ์ USB จากโปรแกรม StoreOS POS บนเครื่องนี้ (null = ไม่ได้เปิดในโปรแกรม 1.3.0+)
+  const [launcherDevices, setLauncherDevices] = useState<HubDevice[] | null>(null);
+  const refreshLauncherDevices = useCallback(async () => {
+    const listed = await listLauncherUsbPrinters();
+    setLauncherDevices(
+      listed
+        ? listed.printers.map((p) => ({ name: p.name, port: p.port, isDefault: false, isUsb: p.candidate, offline: p.offline }))
+        : null,
+    );
+  }, []);
+  useEffect(() => {
+    if (!hubDisabled) return;
+    // ถามโปรแกรมแบบ async — setState เกิดหลังได้คำตอบ ไม่ใช่ระหว่าง effect
+    const timer = setTimeout(() => void refreshLauncherDevices(), 0);
+    return () => clearTimeout(timer);
+  }, [hubDisabled, refreshLauncherDevices]);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -755,13 +780,14 @@ export function PrintHubManager({
           <b>Bluetooth ผ่าน Hub</b>
         </p>
         <DetectedUsbPrinters
-          devices={status.devices}
-          hubOnline={status.online}
+          launcherMode={hubDisabled}
+          devices={hubDisabled ? (launcherDevices ?? []) : status.devices}
+          hubOnline={hubDisabled ? launcherDevices !== null : status.online}
           paperWidth={paperWidth}
           existingPrinter={usbHubPrinter}
           currentDefault={printers.find((p) => p.isDefault) ?? null}
           saveAction={saveHubUsbPrinterAction}
-          onRefresh={refreshStatus}
+          onRefresh={hubDisabled ? refreshLauncherDevices : refreshStatus}
         />
         <p className="mb-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--muted)]">
           🔵 เครื่องพิมพ์ Bluetooth: จับคู่กับเครื่องแคชเชียร์ก่อน แล้วดับเบิลคลิก <code>find-bluetooth-ports.cmd</code> (อยู่ในตัวติดตั้ง) เพื่อดูเลขพอร์ต COM

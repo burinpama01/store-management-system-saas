@@ -3,8 +3,9 @@
 // หน้าขายรวม (unified POS) ร้านโหมดพิมพ์ตรง — พิมพ์ไบต์ที่ server สร้างจากเครื่องนี้ (แผน Print Hub Reduction v1 — R3)
 // เปิดในโปรแกรม StoreOS POS → ยิงตรงเข้าเครื่องพิมพ์ IP / เครื่องอื่น → บอกตามจริงว่าเครื่องนี้พิมพ์ไม่ได้
 
-import { isDirectPrintAvailable, printDirect } from "@/modules/printing/launcher-direct-print";
+import { isDirectPrintAvailable, isDirectUsbAvailable, printDirect } from "@/modules/printing/launcher-direct-print";
 import {
+  USB_NEEDS_UPDATE_MESSAGE,
   describeStationPrintResult,
   printServerBuiltStationTickets,
   stationPrintNeedsAttention,
@@ -25,11 +26,14 @@ export async function printUnifiedLocal(localPrint: UnifiedLocalPrint, label: st
     if (!direct) {
       parts.push("ใบเสร็จยังไม่ได้พิมพ์ — เครื่องนี้ไม่ใช่โปรแกรม StoreOS POS (พิมพ์จากหน้าขายหลักหรือเครื่องแคชเชียร์)");
       needsAttention = true;
+    } else if (localPrint.receipt.printer.usb && !(await isDirectUsbAvailable())) {
+      parts.push(`ใบเสร็จยังไม่ได้พิมพ์ — ${USB_NEEDS_UPDATE_MESSAGE}`);
+      needsAttention = true;
     } else {
+      const ref = localPrint.receipt.printer;
       const printed = await printDirect({
-        printerId: localPrint.receipt.printer.id,
-        host: localPrint.receipt.printer.host,
-        port: localPrint.receipt.printer.port,
+        printerId: ref.id,
+        ...(ref.usb ? { usb: ref.usb } : { host: ref.host, port: ref.port }),
         bytesBase64: localPrint.receipt.payloadB64,
         kind: "receipt",
         label,

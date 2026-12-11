@@ -26,10 +26,13 @@ public static class PosBridgeProtocol
     public const string PrinterProbe = "printer.probe";
     public const string PrintersScan = "printers.scan";
     public const string HistoryGet = "print.history";
+    public const string UsbList = "printers.usb";
 
     public const string CapabilityDirectPrint = "print.direct";
     public const string CapabilityProbe = "printer.probe";
     public const string CapabilityScan = "printers.scan";
+    /// <summary>พิมพ์ USB ผ่านคิวเครื่องพิมพ์ของ Windows (โปรแกรม 1.3.0+) — แผน Print Hub Reduction R3a</summary>
+    public const string CapabilityUsb = "print.usb";
 
     // base64 ของ 256KB ≈ 350KB + ส่วนหัว JSON
     private const int MaxMessageChars = 400_000;
@@ -50,6 +53,7 @@ public static class PosBridgeProtocol
                 case HelloRequest:
                 case PrintersScan:
                 case HistoryGet:
+                case UsbList:
                     return new PosBridgeRequest(type, requestId);
                 case PrinterProbe:
                 {
@@ -59,9 +63,16 @@ public static class PosBridgeProtocol
                 case PrintJob:
                 {
                     var jobId = ShortId(Str(root, "jobId"));
-                    var host = Str(root, "host");
+                    var isUsb = Str(root, "target") == "usb";
+                    var host = isUsb ? "" : Str(root, "host");
                     var base64 = Str(root, "bytesBase64");
                     if (jobId is null || host is null || base64 is null) return null;
+                    string? usbName = null;
+                    if (isUsb && Str(root, "usbName") is { Length: > 0 } rawName)
+                    {
+                        usbName = UsbPrinterSelector.NormalizeName(rawName);
+                        if (usbName is null) return null; // ชื่อแปลกปลอม — ไม่เดาเครื่องอื่นแทน
+                    }
                     byte[] bytes;
                     try { bytes = Convert.FromBase64String(base64); }
                     catch (FormatException) { return null; }
@@ -69,7 +80,9 @@ public static class PosBridgeProtocol
                     if (kind is null || !AllowedKinds.Contains(kind)) kind = "other";
                     var label = Str(root, "label");
                     if (label is { Length: > 80 }) label = label[..80];
-                    var job = new DirectPrintJob(jobId, ShortId(Str(root, "printerId")), host, Port(root), bytes, kind, label);
+                    var job = new DirectPrintJob(jobId, ShortId(Str(root, "printerId")), host, Port(root), bytes, kind, label,
+                        isUsb ? "usb" : "ip", usbName,
+                        UsbAuto: !(root.TryGetProperty("usbAuto", out var auto) && auto.ValueKind == JsonValueKind.False));
                     return new PosBridgeRequest(type, jobId, Job: job);
                 }
                 default:
@@ -82,13 +95,24 @@ public static class PosBridgeProtocol
         }
     }
 
-    public static string Hello(string appVersion) => Serialize(new
+    public static string Hello(string appVersion, bool usb = false) => Serialize(new
     {
         channel = Channel,
         type = "hello",
         version = appVersion,
         protocol = ProtocolVersion,
-        capabilities = new[] { CapabilityDirectPrint, CapabilityProbe, CapabilityScan },
+        capabilities = usb
+            ? new[] { CapabilityDirectPrint, CapabilityProbe, CapabilityScan, CapabilityUsb }
+            : new[] { CapabilityDirectPrint, CapabilityProbe, CapabilityScan },
+    });
+
+    public static string Usb(string? requestId, IReadOnlyList<UsbPrinterInfo> printers) => Serialize(new
+    {
+        channel = Channel,
+        type = "printers.usb",
+        requestId,
+        auto = UsbPrinterSelector.Select(printers, null).Printer?.Name,
+        printers = printers.Select(p => new { name = p.Name, port = p.Port, offline = p.Offline, candidate = UsbPrinterSelector.IsAutoCandidate(p) }).ToArray(),
     });
 
     public static string Result(DirectPrintResult result) => Serialize(new
@@ -101,6 +125,7 @@ public static class PosBridgeProtocol
         attempts = result.Attempts,
         elapsedMs = result.ElapsedMs,
         bytes = result.Bytes,
+        device = result.Device,
     });
 
     public static string Probe(string? requestId, PrinterProbeResult probe) => Serialize(new
