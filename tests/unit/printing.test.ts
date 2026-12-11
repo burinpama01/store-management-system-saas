@@ -729,7 +729,7 @@ describe("printer adapters", () => {
     expect(adapter).toContain("Web Bluetooth ไม่รองรับ");
     expect(adapter).toContain("ensureBluetoothConnected");
     expect(adapter).toContain("printViaBluetooth");
-    expect(adapter).toContain("buildReceiptPrinterBytes(data, data)");
+    expect(adapter).toContain("buildReceiptPrinterBytes(data, data, { feedLines: printer.feedLines })");
     expect(adapter).not.toContain("service/characteristic");
   });
 
@@ -983,12 +983,12 @@ describe("printer adapters", () => {
     const route = read("src/app/api/print/ip/route.ts");
 
     expect(router).toContain("buildReceiptPrinterBytes");
-    expect(usbAdapter).toContain("buildReceiptPrinterBytes(data, data)");
+    expect(usbAdapter).toContain("buildReceiptPrinterBytes(data, data, { feedLines: printer.feedLines })");
     expect(usbAdapter).not.toContain("buildEscPosReceipt({");
     expect(ipAdapter).toContain("printJobBase64");
-    expect(ipAdapter).toContain("buildReceiptPrinterBytes(data, data)");
+    expect(ipAdapter).toContain("buildReceiptPrinterBytes(data, data, { feedLines: printer.feedLines })");
     expect(escposAdapter).toContain("printJobBase64");
-    expect(escposAdapter).toContain("buildReceiptPrinterBytes(data, data)");
+    expect(escposAdapter).toContain("buildReceiptPrinterBytes(data, data, { feedLines: printer.feedLines })");
     expect(route).toContain("printJobBase64");
   });
 

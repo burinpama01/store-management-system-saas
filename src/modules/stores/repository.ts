@@ -139,6 +139,8 @@ function mapPrinter(row: PrinterRow): Printer {
       row.hub_usb_identity && typeof row.hub_usb_identity === "object" && !Array.isArray(row.hub_usb_identity)
         ? ((row.hub_usb_identity as Record<string, unknown>).queueName as string | undefined) ?? undefined
         : undefined,
+    feedLines: row.feed_lines ?? null,
+    ticketCopies: row.ticket_copies ?? null,
     paperWidth: row.paper_width,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

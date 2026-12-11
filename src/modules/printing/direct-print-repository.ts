@@ -199,7 +199,7 @@ export async function resolveKitchenFailoverPrinter(input: {
       client.from("kitchen_stations").select("id").eq("store_id", input.storeId).not("printer_id", "is", null),
       client
         .from("printers")
-        .select("id, type, ip_address, port, hub_usb_enabled, hub_usb_name, hub_usb_binding_policy")
+        .select("id, type, ip_address, port, hub_usb_enabled, hub_usb_name, hub_usb_binding_policy, feed_lines, ticket_copies")
         .eq("store_id", input.storeId)
         .eq("organization_id", input.organizationId)
         .eq("is_default", true)
@@ -210,7 +210,7 @@ export async function resolveKitchenFailoverPrinter(input: {
     const enabled = isKitchenFailoverEnabled(settings.data?.kitchen_failover ?? null, stationCount);
     const row = Array.isArray(printers.data) ? printers.data[0] : null;
     const target = row ? directTargetForPrinterRow(row) : null;
-    const printer: FailoverPrinterTarget | null = row && target ? toDirectPrinterRef(row.id, target) : null;
+    const printer: FailoverPrinterTarget | null = row && target ? toDirectPrinterRef(row.id, target, { feedLines: row.feed_lines, ticketCopies: row.ticket_copies }) : null;
     failoverCache.set(input.storeId, { enabled, printer, at: Date.now() });
     if (!enabled || !printer || printer.id === input.stationPrinterId) return null;
     return printer;

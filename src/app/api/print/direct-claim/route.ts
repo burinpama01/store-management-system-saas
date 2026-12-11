@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
     mode: "direct",
     ...claim,
     sourceKey,
-    printer: toDirectPrinterRef(printer.id, target),
+    printer: toDirectPrinterRef(printer.id, target, printer),
     ...(fallbackPrinter ? { fallbackPrinter } : {}),
   });
 }
