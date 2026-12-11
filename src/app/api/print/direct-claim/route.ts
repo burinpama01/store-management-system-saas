@@ -14,6 +14,7 @@ import {
   resolveKitchenFailoverPrinter,
 } from "@/modules/printing/direct-print-repository";
 import { getPrinter } from "@/modules/stores/repository";
+import { directTargetForPrinter, toDirectPrinterRef } from "@/modules/printing/direct-print-target";
 import { logSystemEvent } from "@/modules/system/event-log";
 
 export const dynamic = "force-dynamic";
@@ -54,8 +55,9 @@ export async function POST(req: NextRequest) {
   const printerRes = await getPrinter(source.data.printerId, ctx.storeId, ctx.organizationId);
   const printer = printerRes.data;
   if (printerRes.error || !printer) return NextResponse.json({ error: "ไม่พบเครื่องพิมพ์ของสถานี" }, { status: 404 });
-  if ((printer.type !== "ip" && printer.type !== "escpos") || !printer.ipAddress) {
-    return NextResponse.json({ error: `เครื่องพิมพ์ของสถานี "${printer.name}" ไม่ใช่เครื่องพิมพ์ IP — โหมดพิมพ์ตรงใช้ได้เฉพาะเครื่องพิมพ์ IP/WiFi` }, { status: 409 });
+  const target = directTargetForPrinter(printer);
+  if (!target) {
+    return NextResponse.json({ error: `เครื่องพิมพ์ของสถานี "${printer.name}" พิมพ์ตรงไม่ได้ — โหมดพิมพ์ตรงใช้ได้กับเครื่องพิมพ์ IP/WiFi หรือ USB ที่เสียบกับเครื่องโปรแกรม StoreOS POS` }, { status: 409 });
   }
 
   const sourceKey = `station_ticket:${parsed.orderId}:${parsed.stationId}`;
@@ -100,7 +102,7 @@ export async function POST(req: NextRequest) {
     mode: "direct",
     ...claim,
     sourceKey,
-    printer: { id: printer.id, host: printer.ipAddress, port: printer.port ?? 9100 },
+    printer: toDirectPrinterRef(printer.id, target),
     ...(fallbackPrinter ? { fallbackPrinter } : {}),
   });
 }

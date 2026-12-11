@@ -151,11 +151,13 @@ export async function printReceiptWithFallback({
         // unavailable on iPad; the Hub agent writes to the paired COM port.
         // USB ก็ผ่านคิวเดียวกัน: บน Windows ไดรเวอร์ usbprint.sys ยึดอุปกรณ์ไว้ WebUSB
         // จึง claim ไม่ได้ ต้องให้ Hub ส่ง raw ผ่าน spooler แทน
-        const { hubOnline } = await enqueueReceiptPrintJob(configuredPrinter.id, {
-          ...browser,
-          paperWidth: configuredPrinter.paperWidth,
-        });
-        return { channel: "configured", printer: configuredPrinter, hubOnline };
+        // โปรแกรม StoreOS POS 1.3.0+ พิมพ์ USB เองผ่าน spooler (ส่ง printer ไปให้เลือกทางตรงได้)
+        const { hubOnline, direct } = await enqueueReceiptPrintJob(
+          configuredPrinter.id,
+          { ...browser, paperWidth: configuredPrinter.paperWidth },
+          { printer: configuredPrinter },
+        );
+        return { channel: "configured", printer: configuredPrinter, hubOnline, ...(direct ? { direct } : {}) };
       }
       await printService.print(configuredPrinter, {
         ...browser,

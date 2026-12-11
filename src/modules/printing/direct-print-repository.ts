@@ -2,6 +2,7 @@
 // service client เท่านั้น — ผู้เรียก (route/server action) ต้องตรวจสิทธิ์และร้านของผู้ใช้แล้ว
 
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
+import { directTargetForPrinterRow, toDirectPrinterRef, type DirectPrinterRef } from "./direct-print-target";
 
 export type StorePrintMode = "hub" | "direct";
 
@@ -157,11 +158,8 @@ export async function finishDirectStationTicket(input: {
     .eq("status", "claimed");
 }
 
-export interface FailoverPrinterTarget {
-  readonly id: string;
-  readonly host: string;
-  readonly port: number;
-}
+/** เครื่องพิมพ์หลักที่รับตั๋วครัวแทน — IP หรือ USB (R3a) */
+export type FailoverPrinterTarget = DirectPrinterRef;
 
 /** ครัวสำรองมีผลไหม — null = อัตโนมัติ: เปิดเมื่อสถานีที่ผูกเครื่องพิมพ์ไม่เกิน 1 (R3b) */
 export function isKitchenFailoverEnabled(setting: boolean | null | undefined, stationsWithPrinter: number): boolean {
@@ -201,7 +199,7 @@ export async function resolveKitchenFailoverPrinter(input: {
       client.from("kitchen_stations").select("id").eq("store_id", input.storeId).not("printer_id", "is", null),
       client
         .from("printers")
-        .select("id, type, ip_address, port")
+        .select("id, type, ip_address, port, hub_usb_enabled, hub_usb_name, hub_usb_binding_policy")
         .eq("store_id", input.storeId)
         .eq("organization_id", input.organizationId)
         .eq("is_default", true)
@@ -211,10 +209,8 @@ export async function resolveKitchenFailoverPrinter(input: {
     const stationCount = Array.isArray(stations.data) ? stations.data.length : 0;
     const enabled = isKitchenFailoverEnabled(settings.data?.kitchen_failover ?? null, stationCount);
     const row = Array.isArray(printers.data) ? printers.data[0] : null;
-    const printer: FailoverPrinterTarget | null =
-      row && (row.type === "ip" || row.type === "escpos") && row.ip_address
-        ? { id: row.id, host: row.ip_address, port: row.port ?? 9100 }
-        : null;
+    const target = row ? directTargetForPrinterRow(row) : null;
+    const printer: FailoverPrinterTarget | null = row && target ? toDirectPrinterRef(row.id, target) : null;
     failoverCache.set(input.storeId, { enabled, printer, at: Date.now() });
     if (!enabled || !printer || printer.id === input.stationPrinterId) return null;
     return printer;

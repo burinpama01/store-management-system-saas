@@ -7,9 +7,12 @@
 //     ไม่ผ่านคิวบนคลาวด์ (ตัดเวลารอคิว + ดาวน์โหลดงาน + แจ้งผลกลับ)
 
 import type { Printer } from "@/modules/stores/types";
+import type { DirectPrintTarget, DirectUsbTarget } from "./direct-print-target";
 
 export const POS_CHANNEL = "storeos.pos";
 export const DIRECT_PRINT_CAPABILITY = "print.direct";
+/** โปรแกรม 1.3.0+ พิมพ์ USB ผ่านคิวเครื่องพิมพ์ของ Windows ได้ (R3a) */
+export const USB_PRINT_CAPABILITY = "print.usb";
 export const POS_HELLO_TIMEOUT_MS = 1500;
 /** โปรแกรมลองใหม่เองได้สูงสุด 3 ครั้ง (2+5 วิ) + ส่ง 30 วิ — รอเกินนี้ถือว่าไม่แน่ใจ */
 export const DIRECT_PRINT_RESULT_TIMEOUT_MS = 60_000;
@@ -26,8 +29,11 @@ export interface DirectPrintOutcome {
 
 export interface DirectPrintRequest {
   readonly printerId?: string | null;
-  readonly host: string;
+  /** IP เครื่องพิมพ์ — ไม่ใช้เมื่อส่ง usb */
+  readonly host?: string | null;
   readonly port?: number | null;
+  /** พิมพ์ USB ผ่านคิวเครื่องพิมพ์ของ Windows แทน TCP */
+  readonly usb?: DirectUsbTarget | null;
   readonly bytesBase64: string;
   readonly kind: DirectPrintKind;
   readonly label?: string | null;
@@ -138,6 +144,56 @@ export async function isDirectPrintAvailable(): Promise<boolean> {
   return Boolean(capabilities?.includes(DIRECT_PRINT_CAPABILITY));
 }
 
+export async function isDirectUsbAvailable(): Promise<boolean> {
+  const capabilities = await getPosLauncherCapabilities();
+  return Boolean(capabilities?.includes(USB_PRINT_CAPABILITY));
+}
+
+/** โปรแกรมบนเครื่องนี้พิมพ์ปลายทางนี้ได้ไหม (USB ต้องโปรแกรม 1.3.0+) */
+export async function isDirectTargetAvailable(target: DirectPrintTarget | null | undefined): Promise<boolean> {
+  if (!target) return false;
+  return target.kind === "usb" ? isDirectUsbAvailable() : isDirectPrintAvailable();
+}
+
+/** แปลงปลายทางเป็นฟิลด์ของคำขอพิมพ์ */
+export function directRequestTarget(target: DirectPrintTarget): Pick<DirectPrintRequest, "host" | "port" | "usb"> {
+  return target.kind === "usb" ? { usb: target.usb } : { host: target.host, port: target.port };
+}
+
+export interface LauncherUsbPrinter {
+  readonly name: string;
+  readonly port: string;
+  readonly offline: boolean;
+  readonly candidate: boolean;
+}
+
+/** รายชื่อเครื่องพิมพ์ใน Windows ของเครื่องนี้ (null = ไม่ใช่โปรแกรม 1.3.0+) — ใช้ในหน้าตั้งค่า */
+export async function listLauncherUsbPrinters(): Promise<{ printers: LauncherUsbPrinter[]; auto: string | null } | null> {
+  if (!(await isDirectUsbAvailable())) return null;
+  const view = getWebView();
+  if (!view) return null;
+  const requestId = newId().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 60);
+  const reply = waitFor(`req:${requestId}`, 10_000);
+  try {
+    view.postMessage({ channel: POS_CHANNEL, type: "printers.usb", requestId });
+  } catch {
+    pending.delete(`req:${requestId}`);
+    return null;
+  }
+  const message = await reply;
+  if (!message || !Array.isArray(message.printers)) return null;
+  const printers = message.printers
+    .filter((p): p is Record<string, unknown> => Boolean(p) && typeof p === "object" && typeof (p as Record<string, unknown>).name === "string")
+    .slice(0, 50)
+    .map((p) => ({
+      name: String(p.name).slice(0, 128),
+      port: typeof p.port === "string" ? p.port.slice(0, 64) : "",
+      offline: p.offline === true,
+      candidate: p.candidate === true,
+    }));
+  return { printers, auto: typeof message.auto === "string" ? message.auto : null };
+}
+
 /** เครื่องพิมพ์ที่พิมพ์ตรงได้ = เครื่องพิมพ์ IP/WiFi ที่ตั้ง IP ไว้ */
 export function isDirectPrintablePrinter(printer: Pick<Printer, "type" | "ipAddress"> | null | undefined): boolean {
   return Boolean(printer && (printer.type === "ip" || printer.type === "escpos") && printer.ipAddress);
@@ -175,8 +231,9 @@ export async function printDirect(request: DirectPrintRequest): Promise<DirectPr
       type: "print.job",
       jobId,
       printerId: request.printerId ?? null,
-      host: request.host,
-      port: request.port ?? 9100,
+      ...(request.usb
+        ? { target: "usb", usbName: request.usb.name, usbAuto: request.usb.auto }
+        : { host: request.host ?? "", port: request.port ?? 9100 }),
       bytesBase64: request.bytesBase64,
       kind: request.kind,
       label: request.label ? request.label.slice(0, 80) : null,

@@ -264,7 +264,16 @@ describe("printReceiptWithFallback — Bluetooth via Hub", () => {
     const result = await printReceiptWithFallback({ printers: [btHub], escpos, browser: receipt });
     expect(result.channel).toBe("configured");
     expect(result.printer).toBe(btHub);
-    expect(enqueueReceiptPrintJob).toHaveBeenCalledWith(btHub.id, { ...receipt, paperWidth: "80mm" });
+    expect(enqueueReceiptPrintJob).toHaveBeenCalledWith(btHub.id, { ...receipt, paperWidth: "80mm" }, { printer: btHub });
+    expect(printService.print).not.toHaveBeenCalled();
+  });
+
+  it("R3a: เครื่องพิมพ์ USB ส่ง printer ไปด้วย ให้โปรแกรม StoreOS POS 1.3.0 พิมพ์ตรงผ่าน spooler", async () => {
+    const usb: Printer = { ...printer("usb-p", true), type: "usb", hubUsbEnabled: true, hubUsbName: "XP-58", ipAddress: undefined };
+    vi.mocked(enqueueReceiptPrintJob).mockResolvedValueOnce({ hubOnline: true, direct: true });
+    const result = await printReceiptWithFallback({ printers: [usb], escpos, browser: receipt });
+    expect(result).toMatchObject({ channel: "configured", printer: usb, direct: true });
+    expect(enqueueReceiptPrintJob).toHaveBeenCalledWith(usb.id, { ...receipt, paperWidth: "80mm" }, { printer: usb });
     expect(printService.print).not.toHaveBeenCalled();
   });
 });

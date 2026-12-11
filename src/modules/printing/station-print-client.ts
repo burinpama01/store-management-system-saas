@@ -2,7 +2,8 @@
 
 import { bytesToBase64 } from "./print-job-base64";
 import { buildReceiptPrinterBytes } from "./receipt-printer-bytes";
-import { isDirectPrintAvailable, printDirect } from "./launcher-direct-print";
+import { isDirectPrintAvailable, isDirectUsbAvailable, printDirect, type DirectPrintOutcome } from "./launcher-direct-print";
+import type { DirectPrinterRef } from "./direct-print-target";
 import { prependKitchenBackupBanner, shouldUseKitchenFailover } from "./kitchen-failover";
 import {
   buildStationTicketJobs,
@@ -52,10 +53,21 @@ interface DirectClaimBody {
   mode?: "hub" | "direct";
   claim?: "mine" | "taken" | "skip";
   status?: string;
-  printer?: { id: string; host: string; port: number };
-  /** ครัวสำรอง (R3b) — มีเฉพาะเมื่อร้านเปิดและมีเครื่องหลักเป็น IP */
-  fallbackPrinter?: { id: string; host: string; port: number };
+  printer?: DirectPrinterRef;
+  /** ครัวสำรอง (R3b) — มีเฉพาะเมื่อร้านเปิดและมีเครื่องหลักที่พิมพ์ตรงได้ (IP หรือ USB) */
+  fallbackPrinter?: DirectPrinterRef;
   error?: string;
+}
+
+export const USB_NEEDS_UPDATE_MESSAGE = "เครื่องพิมพ์ USB ต้องใช้โปรแกรม StoreOS POS รุ่น 1.3.0 ขึ้นไป — อัปเดตโปรแกรมก่อน";
+
+/** พิมพ์ไปที่เครื่องพิมพ์ที่ server ส่งมา — USB แต่โปรแกรมรุ่นเก่า = failed (ยังไม่ได้ส่ง ปล่อยการจองให้ลองใหม่ได้) */
+async function printToRef(ref: DirectPrinterRef, bytesBase64: string, label: string): Promise<DirectPrintOutcome> {
+  if (ref.usb) {
+    if (!(await isDirectUsbAvailable())) return { outcome: "failed", error: USB_NEEDS_UPDATE_MESSAGE, attempts: 0, elapsedMs: 0 };
+    return printDirect({ printerId: ref.id, usb: ref.usb, bytesBase64, kind: "kitchen", label });
+  }
+  return printDirect({ printerId: ref.id, host: ref.host, port: ref.port, bytesBase64, kind: "kitchen", label });
 }
 
 /** ตั๋วที่พิมพ์ตรงได้ — ทั้งจาก StationTicketJob (หน้าขายหลัก) และไบต์ที่ server สร้าง (หน้าขายรวม) */
@@ -95,26 +107,12 @@ async function printStationTicketDirect(
     result.failed.push({ stationName: job.stationName, error: "จองตั๋วครัวไม่สำเร็จ" });
     return "done";
   }
-  let printed = await printDirect({
-    printerId: claim.printer.id,
-    host: claim.printer.host,
-    port: claim.printer.port,
-    bytesBase64: printJobBase64,
-    kind: "kitchen",
-    label: job.label,
-  });
+  let printed = await printToRef(claim.printer, printJobBase64, job.label);
   // ครัวสำรอง: เครื่องของสถานีเชื่อมต่อไม่ได้ (ยังไม่ได้ส่งอะไร) → เครื่องพิมพ์หลักแทน พร้อมป้าย KITCHEN BACKUP
   let failover = false;
   if (claim.fallbackPrinter && shouldUseKitchenFailover(printed.outcome, true)) {
     const primaryError = printed.error;
-    printed = await printDirect({
-      printerId: claim.fallbackPrinter.id,
-      host: claim.fallbackPrinter.host,
-      port: claim.fallbackPrinter.port,
-      bytesBase64: prependKitchenBackupBanner(printJobBase64),
-      kind: "kitchen",
-      label: `${job.label} (สำรอง)`,
-    });
+    printed = await printToRef(claim.fallbackPrinter, prependKitchenBackupBanner(printJobBase64), `${job.label} (สำรอง)`);
     failover = true;
     if (printed.outcome !== "printed") {
       printed = { ...printed, error: `เครื่องครัว: ${primaryError ?? "-"} · เครื่องสำรอง: ${printed.error ?? "-"}` };
