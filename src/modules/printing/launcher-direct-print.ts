@@ -8,6 +8,7 @@
 
 import type { Printer } from "@/modules/stores/types";
 import type { DirectPrintTarget, DirectUsbTarget } from "./direct-print-target";
+import { pushLocalPrintAlert, type LocalPrintAlertKind } from "./local-print-alerts";
 
 export const POS_CHANNEL = "storeos.pos";
 export const DIRECT_PRINT_CAPABILITY = "print.direct";
@@ -37,6 +38,11 @@ export interface DirectPrintRequest {
   readonly bytesBase64: string;
   readonly kind: DirectPrintKind;
   readonly label?: string | null;
+  /**
+   * ใบเสร็จ/บิลโต๊ะที่พิมพ์ไม่ออกจะขึ้นการ์ดแจ้งเตือนพร้อมปุ่มพิมพ์ใหม่ให้เอง (R3e) — false = ผู้เรียกจัดการเอง
+   * (ตั๋วครัวต้องจองใหม่ก่อนพิมพ์ซ้ำ จึงแจ้งเตือนเองใน station-print-client)
+   */
+  readonly alertOnFail?: boolean;
 }
 
 interface WebViewLike {
@@ -220,7 +226,30 @@ export function parseDirectPrintResult(message: Record<string, unknown> | null):
   };
 }
 
+/** งานที่แจ้งเตือนพร้อมปุ่มพิมพ์ใหม่ให้เองเมื่อพิมพ์ไม่ออก — ทดสอบพิมพ์/ตั๋วครัวไม่นับ */
+const AUTO_ALERT_KINDS: Partial<Record<DirectPrintKind, LocalPrintAlertKind>> = {
+  receipt: "receipt",
+  table: "table",
+  other: "other",
+};
+
 export async function printDirect(request: DirectPrintRequest): Promise<DirectPrintOutcome> {
+  const result = await sendDirectPrint(request);
+  const alertKind = AUTO_ALERT_KINDS[request.kind];
+  // ไม่ได้เปิดในโปรแกรมเลย (ไม่มี webview) = ผู้เรียกใช้ผิดทาง ไม่ใช่เครื่องพิมพ์มีปัญหา
+  if (result.outcome !== "printed" && alertKind && request.alertOnFail !== false && getWebView()) {
+    pushLocalPrintAlert({
+      kind: alertKind,
+      label: request.label,
+      outcome: result.outcome,
+      error: result.error,
+      retry: () => sendDirectPrint(request),
+    });
+  }
+  return result;
+}
+
+async function sendDirectPrint(request: DirectPrintRequest): Promise<DirectPrintOutcome> {
   const view = getWebView();
   if (!view) return { outcome: "failed", error: "ไม่ได้เปิดใน StoreOS POS Launcher", attempts: 0, elapsedMs: 0 };
   const jobId = newId();
@@ -250,13 +279,40 @@ export function assertDirectPrinted(result: DirectPrintOutcome): void {
   if (result.outcome === "printed") return;
   if (result.outcome === "unknown") {
     // attempts 0 = ไม่ได้ผลกลับเลย ข้อความอธิบายในตัวแล้ว / >0 = ส่งไปบางส่วนแล้วหลุด
-    throw new Error(
+    throw new DirectPrintFailedError(
+      "unknown",
       result.attempts === 0
         ? (result.error ?? "ไม่ได้รับผลการพิมพ์")
         : `${result.error ?? "ส่งไม่ครบ"} — อาจพิมพ์ออกไปแล้วบางส่วน ตรวจกระดาษก่อนกดพิมพ์ซ้ำ`,
     );
   }
-  throw new Error(result.error ?? "พิมพ์ไม่สำเร็จ");
+  throw new DirectPrintFailedError("failed", result.error ?? "พิมพ์ไม่สำเร็จ");
+}
+
+/**
+ * พิมพ์ตรงจากโปรแกรม StoreOS POS ไม่ออก — การ์ดแจ้งเตือนพร้อมปุ่มพิมพ์ใหม่ขึ้นแล้ว (R3e)
+ * ผู้เรียกต้องไม่ส่งต่อไปช่องทางอื่น (หน้าพิมพ์ของเบราว์เซอร์/Bluetooth): "unknown" อาจออกกระดาษไปแล้ว = ใบซ้ำ
+ * และ "failed" ในโปรแกรม = หน้าพิมพ์เบราว์เซอร์เด้งกลางหน้าขาย ทั้งที่กดพิมพ์ใหม่ที่การ์ดได้
+ */
+export class DirectPrintFailedError extends Error {
+  readonly outcome: "failed" | "unknown";
+  constructor(outcome: "failed" | "unknown", message: string) {
+    super(message);
+    this.name = "DirectPrintFailedError";
+    this.outcome = outcome;
+  }
+}
+
+export function isDirectPrintFailedError(error: unknown): error is DirectPrintFailedError {
+  return error instanceof Error && error.name === "DirectPrintFailedError";
+}
+
+export const DIRECT_PRINT_SEE_ALERT_MESSAGE = "พิมพ์ไม่ออก — ดูการ์ดมุมล่างซ้ายแล้วกดพิมพ์ใหม่";
+
+/** ข้อความสั้นใต้ปุ่มพิมพ์: พิมพ์ตรงไม่ออก = ชี้ไปที่การ์ด (มีปุ่มพิมพ์ใหม่แล้ว) ไม่ทวนรายละเอียดซ้ำสองที่ */
+export function describePrintError(error: unknown, fallback: string): string {
+  if (isDirectPrintFailedError(error)) return DIRECT_PRINT_SEE_ALERT_MESSAGE;
+  return error instanceof Error ? error.message : fallback;
 }
 
 /** เฉพาะเทสต์ */

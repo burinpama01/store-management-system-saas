@@ -204,7 +204,9 @@ describe("R3b — ครัวสำรอง: พิมพ์", () => {
     const result = await enqueueStationTickets([job]);
     expect(launcher.printed).toHaveLength(1);
     expect(result.failed).toHaveLength(1);
-    expect(calls.at(-1)?.body).toMatchObject({ outcome: "failed", failover: false });
+    expect(calls.filter((c) => c.url === "/api/print/direct-result").at(-1)?.body).toMatchObject({ outcome: "failed", failover: false });
+    // R3e: ไม่ออก = ขึ้นการ์ดพิมพ์ใหม่ในเครื่อง (บันทึก log ด้วย)
+    expect(calls.some((c) => c.url === "/api/print/local-alert" && c.body.event === "shown")).toBe(true);
   });
 });
 

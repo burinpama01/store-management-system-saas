@@ -1,6 +1,7 @@
 import { printReceiptAuto, type PrintChannel } from "./print-router";
 import { printService } from "./print-service";
 import { enqueueReceiptPrintJob, isDirectPrintModeError } from "./network-print-client";
+import { isDirectPrintFailedError } from "./launcher-direct-print";
 import { getNativeBluetoothPrinterName, isNativePlatform } from "./native-print-client";
 import type { EscPosReceiptInput } from "./escpos";
 import type { Printer, ReceiptData } from "./types";
@@ -165,6 +166,8 @@ export async function printReceiptWithFallback({
       });
       return { channel: "configured", printer: configuredPrinter };
     } catch (error) {
+      // พิมพ์ตรงจากโปรแกรมแล้วไม่ออก — การ์ดพิมพ์ใหม่ขึ้นแล้ว ห้ามไปช่องทางสำรอง (unknown = เสี่ยงใบซ้ำ) (R3e)
+      if (isDirectPrintFailedError(error)) throw error;
       // โหมดพิมพ์ตรงไม่ใช่เครื่องพิมพ์เสีย — ไปช่องทางของเครื่องนี้เงียบ ๆ ไม่ขึ้นเตือนว่าเครื่องพิมพ์ใช้ไม่ได้
       if (!isDirectPrintModeError(error)) {
         configuredPrinterError = error;
