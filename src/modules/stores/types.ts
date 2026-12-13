@@ -142,6 +142,10 @@ export interface Printer {
   hubUsbBindingPolicy?: "auto_single" | "confirm_multi" | "manual";
   /** identity ที่เสถียรของเครื่องที่เคยพิมพ์สำเร็จ (ใช้ reconnect เมื่อชื่อคิว/พอร์ตเปลี่ยน) */
   hubUsbIdentityQueueName?: string;
+  /** บรรทัดว่างเพิ่มก่อนตัดกระดาษ 0–10 (ไม่ตั้ง = ไม่เพิ่ม) — R3d */
+  feedLines?: number | null;
+  /** จำนวนสำเนาตั๋วครัวที่เครื่องนี้พิมพ์ 1–5 (ไม่ตั้ง = 1) — R3d */
+  ticketCopies?: number | null;
   paperWidth: "58mm" | "80mm";
   createdAt: string;
   updatedAt: string;

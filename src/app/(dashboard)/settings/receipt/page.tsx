@@ -7,6 +7,7 @@ import { ReceiptTests } from "./ReceiptTests";
 import { PrinterConnect } from "./PrinterConnect";
 import { saveHubBluetoothPrinterAction, saveNetworkPrinterAction } from "./actions";
 import { PrintModeCard } from "./PrintModeCard";
+import { PrinterLayoutCard } from "./PrinterLayoutCard";
 import { getStorePrintMode } from "@/modules/printing/direct-print-repository";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +42,7 @@ export default async function ReceiptSettingsPage() {
         saveNetworkPrinterAction={saveNetworkPrinterAction}
         saveHubBluetoothPrinterAction={saveHubBluetoothPrinterAction}
       />
+      <PrinterLayoutCard printers={printersRes.data ?? []} canEdit={resolved.can("settings.manage_printer")} />
       {canEdit && (
         <ReceiptTests
           promptpayConfigured={Boolean(settingsRes.data?.promptpayId)}

@@ -104,7 +104,9 @@ export async function enqueueReceiptPrintJob(
   options: { fetcher?: Fetcher; printer?: Printer | null; kind?: "receipt" | "table" } = {},
 ): Promise<{ hubOnline: boolean | null; direct?: boolean }> {
   const fetcher = options.fetcher ?? fetch;
-  const printJobBase64 = bytesToBase64(await buildReceiptPrinterBytes(receiptData, receiptData));
+  const printJobBase64 = bytesToBase64(
+    await buildReceiptPrinterBytes(receiptData, receiptData, { feedLines: options.printer?.feedLines }),
+  );
   // เปิดใน StoreOS POS Launcher + เครื่องพิมพ์ IP (หรือ USB ในโปรแกรม 1.3.0+) → พิมพ์ตรง ไม่ผ่านคิวคลาวด์
   const directTarget = directTargetForPrinter(options.printer);
   if (directTarget && (await isDirectTargetAvailable(directTarget))) {

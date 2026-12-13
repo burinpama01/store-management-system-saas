@@ -119,7 +119,7 @@ describe("R3a — server/ทางเดินโค้ด", () => {
   it("direct-claim รับเครื่องพิมพ์ USB ของสถานี และส่ง ref (IP หรือ USB)", () => {
     const src = readFileSync("src/app/api/print/direct-claim/route.ts", "utf8");
     expect(src).toContain("directTargetForPrinter(printer)");
-    expect(src).toContain("printer: toDirectPrinterRef(printer.id, target)");
+    expect(src).toContain("printer: toDirectPrinterRef(printer.id, target, printer)");
   });
 
   it("ตั๋วครัว USB ในโปรแกรมรุ่นเก่า = failed (ปล่อยการจอง) ไม่ยิงงาน", () => {
@@ -131,7 +131,7 @@ describe("R3a — server/ทางเดินโค้ด", () => {
 
   it("หน้าขายรวม: อ่านคอลัมน์ USB ของเครื่องพิมพ์ (ไม่งั้นเครื่อง USB ถูกข้ามเงียบ)", () => {
     const src = readFileSync("src/modules/unified-pos/print-intent.ts", "utf8");
-    expect(src).toContain('hub_bluetooth_port, hub_usb_enabled, hub_usb_name, hub_usb_binding_policy")');
+    expect(src).toContain('hub_bluetooth_port, hub_usb_enabled, hub_usb_name, hub_usb_binding_policy, feed_lines, ticket_copies")');
   });
 
   it("หน้าขายหลัก: เครื่องพิมพ์ USB ส่ง printer ไปให้เลือกทางตรง", () => {

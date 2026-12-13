@@ -6,6 +6,7 @@ import { isDirectPrintAvailable, isDirectUsbAvailable, printDirect, type DirectP
 import type { DirectPrinterRef } from "./direct-print-target";
 import { prependKitchenBackupBanner, shouldUseKitchenFailover } from "./kitchen-failover";
 import { pushLocalPrintAlert } from "./local-print-alerts";
+import { applyTicketLayoutBase64 } from "./printer-layout";
 import {
   buildStationTicketJobs,
   type StationRoutingItem,
@@ -63,7 +64,9 @@ interface DirectClaimBody {
 export const USB_NEEDS_UPDATE_MESSAGE = "เครื่องพิมพ์ USB ต้องใช้โปรแกรม StoreOS POS รุ่น 1.3.0 ขึ้นไป — อัปเดตโปรแกรมก่อน";
 
 /** พิมพ์ไปที่เครื่องพิมพ์ที่ server ส่งมา — USB แต่โปรแกรมรุ่นเก่า = failed (ยังไม่ได้ส่ง ปล่อยการจองให้ลองใหม่ได้) */
-async function printToRef(ref: DirectPrinterRef, bytesBase64: string, label: string): Promise<DirectPrintOutcome> {
+async function printToRef(ref: DirectPrinterRef, ticketBase64: string, label: string): Promise<DirectPrintOutcome> {
+  // R3d: บรรทัดว่าง/จำนวนสำเนาตามเครื่องพิมพ์ปลายทาง — ใส่ตรงนี้จุดเดียว (ตั๋วจริง/ครัวสำรอง/พิมพ์ใหม่จากการ์ด)
+  const bytesBase64 = applyTicketLayoutBase64(ticketBase64, ref);
   if (ref.usb) {
     if (!(await isDirectUsbAvailable())) return { outcome: "failed", error: USB_NEEDS_UPDATE_MESSAGE, attempts: 0, elapsedMs: 0 };
     return printDirect({ printerId: ref.id, usb: ref.usb, bytesBase64, kind: "kitchen", label });

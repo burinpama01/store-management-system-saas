@@ -5238,6 +5238,8 @@ export interface Database {
           hub_bluetooth_port: string | null;
           hub_usb_enabled: boolean;
           hub_usb_name: string | null;
+          feed_lines: number | null;
+          ticket_copies: number | null;
           /** v3 — identity ที่เสถียรของเครื่องพิมพ์ USB ที่เคยพิมพ์สำเร็จ */
           hub_usb_identity: Json | null;
           hub_usb_binding_policy: "auto_single" | "confirm_multi" | "manual";
@@ -5260,6 +5262,8 @@ export interface Database {
           hub_bluetooth_port?: string | null;
           hub_usb_enabled?: boolean;
           hub_usb_name?: string | null;
+          feed_lines?: number | null;
+          ticket_copies?: number | null;
           hub_usb_identity?: Json | null;
           hub_usb_binding_policy?: "auto_single" | "confirm_multi" | "manual";
           paper_width?: "58mm" | "80mm";
@@ -5281,6 +5285,8 @@ export interface Database {
           hub_bluetooth_port?: string | null;
           hub_usb_enabled?: boolean;
           hub_usb_name?: string | null;
+          feed_lines?: number | null;
+          ticket_copies?: number | null;
           hub_usb_identity?: Json | null;
           hub_usb_binding_policy?: "auto_single" | "confirm_multi" | "manual";
           paper_width?: "58mm" | "80mm";

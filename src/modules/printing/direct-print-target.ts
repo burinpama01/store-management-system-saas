@@ -43,10 +43,24 @@ export interface DirectPrinterRef {
   readonly host?: string;
   readonly port?: number;
   readonly usb?: DirectUsbTarget;
+  /** R3d — ตั้งค่าต่อเครื่องพิมพ์ (มีเฉพาะเมื่อร้านตั้งไว้) */
+  readonly feedLines?: number;
+  readonly ticketCopies?: number;
 }
 
-export function toDirectPrinterRef(id: string, target: DirectPrintTarget): DirectPrinterRef {
-  return target.kind === "usb" ? { id, usb: target.usb } : { id, host: target.host, port: target.port };
+export function toDirectPrinterRef(
+  id: string,
+  target: DirectPrintTarget,
+  layout?: { feedLines?: number | null; ticketCopies?: number | null } | null,
+): DirectPrinterRef {
+  const base: DirectPrinterRef = target.kind === "usb" ? { id, usb: target.usb } : { id, host: target.host, port: target.port };
+  const feedLines = layout?.feedLines ?? null;
+  const ticketCopies = layout?.ticketCopies ?? null;
+  return {
+    ...base,
+    ...(feedLines !== null && feedLines > 0 ? { feedLines } : {}),
+    ...(ticketCopies !== null && ticketCopies > 1 ? { ticketCopies } : {}),
+  };
 }
 
 /** แถว printers จากฐานข้อมูล (snake_case) → ปลายทางพิมพ์ตรง */
