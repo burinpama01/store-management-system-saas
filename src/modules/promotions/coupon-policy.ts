@@ -26,6 +26,8 @@ export function evaluateCouponForCart(input: CouponEvaluationInput): CouponEvalu
   }
 
   if (!input.coupon.isActive) return reject(normalizedCode, "coupon_inactive");
+  // คูปองลดค่าส่ง: หน้าร้าน/POS ไม่มีค่าส่ง — สั่งออนไลน์คิดผ่าน evaluateOnlineCoupon (ส่ง appliesTo "items" มาเพื่อตรวจเงื่อนไขร่วม)
+  if (input.coupon.appliesTo === "delivery") return reject(normalizedCode, "coupon_delivery_only");
   if (input.coupon.storeId !== input.cart.storeId) return reject(normalizedCode, "coupon_wrong_store");
 
   const now = asDate(input.now) ?? new Date();

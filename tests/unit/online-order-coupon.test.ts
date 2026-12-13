@@ -34,7 +34,7 @@ const run = (c: ReturnType<typeof coupon> | null, extra: Partial<Parameters<type
 
 describe("evaluateOnlineCoupon", () => {
   it("ลดเป็นบาท ใช้รหัสตัวเล็ก/ช่องว่างได้", () => {
-    expect(run(coupon(), { code: " save 20 " })).toEqual({ ok: true, couponId: "c1", code: "SAVE20", name: "ลด 20", discount: 20 });
+    expect(run(coupon(), { code: " save 20 " })).toEqual({ ok: true, couponId: "c1", code: "SAVE20", name: "ลด 20", discount: 20, deliveryDiscount: 0, appliesTo: "items" });
   });
 
   it("ลดเป็น % คิดจากค่าอาหารเท่านั้น ไม่รวมค่าส่ง", () => {

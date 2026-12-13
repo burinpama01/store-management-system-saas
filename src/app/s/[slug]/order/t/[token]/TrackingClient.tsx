@@ -189,6 +189,14 @@ export function TrackingClient({ slug, token, backHref = null }: { slug: string;
         {view.deliveryFee > 0 && (
           <div className="flex justify-between py-1"><span>ค่าส่ง</span><span>{baht(view.deliveryFee)}</span></div>
         )}
+        {view.deliveryDiscount > 0 && (
+          <div className="flex justify-between py-1 text-emerald-700">
+            <span>
+              {view.deliveryDiscount >= view.deliveryFee ? "ส่งฟรี" : "ลดค่าส่ง"} (คูปอง{view.couponCode ? ` ${view.couponCode}` : ""})
+            </span>
+            <span>−{baht(view.deliveryDiscount)}</span>
+          </div>
+        )}
         <div className="mt-1 flex justify-between border-t pt-2 font-bold"><span>รวม</span><span>{baht(view.total)}</span></div>
       </section>
       <p className="text-center text-xs text-stone-500">เก็บลิงก์หน้านี้ไว้เพื่อติดตามสถานะ</p>

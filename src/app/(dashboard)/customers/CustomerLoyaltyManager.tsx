@@ -759,7 +759,7 @@ export function CustomerLoyaltyManager({
       <ToggleSection
         sectionKey="coupons"
         title="คูปอง"
-        description="สร้างและควบคุมคูปองส่วนลดสำหรับ POS"
+        description="สร้างและควบคุมคูปองส่วนลดสำหรับ POS และสั่งออนไลน์ (รวมคูปองส่งฟรี)"
         summary={`มีคูปองเปิดใช้ ${activeCoupons.length} รายการ กดเปิดฟอร์มเพื่อเพิ่มหรือแก้ไข`}
         isOpen={openSections.coupons}
         onToggle={toggleSection}
@@ -770,7 +770,7 @@ export function CustomerLoyaltyManager({
           <div className="space-y-4">
             <form
               action={(formData) => runFormAction(saveCouponAction, formData)}
-              className="grid gap-3 rounded-lg border border-[var(--border)] p-4 md:grid-cols-8"
+              className="grid gap-3 rounded-lg border border-[var(--border)] p-4 md:grid-cols-9"
             >
               <input type="hidden" name="isActive" value="on" />
               <label className="space-y-1">
@@ -780,6 +780,35 @@ export function CustomerLoyaltyManager({
               <label className="space-y-1 md:col-span-2">
                 <span className="text-xs font-semibold uppercase text-[var(--muted)]">ชื่อ</span>
                 <input className="form-input" name="name" required placeholder="ส่วนลดสมาชิก" />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-semibold uppercase text-[var(--muted)]">ลด</span>
+                <select
+                  className="form-input"
+                  name="appliesTo"
+                  defaultValue="items"
+                  data-testid="coupon-applies-to"
+                  title="ค่าส่ง = ใช้ได้เฉพาะสั่งออนไลน์แบบส่งถึงบ้าน · ส่งฟรี = ลดค่าส่ง 100%"
+                >
+                  <option value="items">ค่าอาหาร</option>
+                  <option value="delivery">ค่าส่ง (ออนไลน์)</option>
+                </select>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-[var(--tenant-primary)] underline"
+                  data-testid="coupon-free-delivery-preset"
+                  onClick={(e) => {
+                    const form = e.currentTarget.form;
+                    if (!form) return;
+                    (form.elements.namedItem("appliesTo") as HTMLSelectElement).value = "delivery";
+                    (form.elements.namedItem("discountType") as HTMLSelectElement).value = "percentage";
+                    (form.elements.namedItem("discountValue") as HTMLInputElement).value = "100";
+                    const name = form.elements.namedItem("name") as HTMLInputElement;
+                    if (!name.value) name.value = "ส่งฟรี";
+                  }}
+                >
+                  ตั้งเป็นส่งฟรี
+                </button>
               </label>
               <label className="space-y-1">
                 <span className="text-xs font-semibold uppercase text-[var(--muted)]">ประเภท</span>
@@ -817,7 +846,7 @@ export function CustomerLoyaltyManager({
               {coupons.map((coupon) => (
                 <form
                   action={(formData) => runFormAction(saveCouponAction, formData)}
-                  className="grid gap-3 rounded-lg border border-[var(--border)] p-4 xl:grid-cols-[0.8fr_1.2fr_0.7fr_0.7fr_0.7fr_0.7fr_0.7fr_0.7fr_auto]"
+                  className="grid gap-3 rounded-lg border border-[var(--border)] p-4 xl:grid-cols-[0.8fr_1.2fr_0.9fr_0.7fr_0.7fr_0.7fr_0.7fr_0.7fr_0.7fr_auto]"
                   key={coupon.id}
                 >
                   <input type="hidden" name="id" value={coupon.id} />
@@ -828,6 +857,13 @@ export function CustomerLoyaltyManager({
                   <label className="space-y-1">
                     <span className="text-xs font-semibold uppercase text-[var(--muted)]">ชื่อ</span>
                     <input className="form-input" name="name" defaultValue={coupon.name} required />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-xs font-semibold uppercase text-[var(--muted)]">ลด</span>
+                    <select className="form-input" name="appliesTo" defaultValue={coupon.appliesTo ?? "items"}>
+                      <option value="items">ค่าอาหาร</option>
+                      <option value="delivery">ค่าส่ง (ออนไลน์)</option>
+                    </select>
                   </label>
                   <label className="space-y-1">
                     <span className="text-xs font-semibold uppercase text-[var(--muted)]">ประเภท</span>

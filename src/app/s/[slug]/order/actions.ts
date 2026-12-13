@@ -80,10 +80,12 @@ export interface QuoteResult {
   deliveryFee: number;
   distanceKm: number | null;
   total: number;
-  /** ส่วนลดคูปอง (0 = ไม่มี) */
+  /** ส่วนลดคูปองค่าอาหาร (0 = ไม่มี) */
   discount: number;
+  /** ส่วนลดค่าส่ง (คูปองส่งฟรี/ลดค่าส่ง) */
+  deliveryDiscount: number;
   /** คูปองที่ใช้ได้ (null = ไม่ได้ใช้/ใช้ไม่ได้) */
-  coupon: { code: string; name: string } | null;
+  coupon: { code: string; name: string; appliesTo: "items" | "delivery" } | null;
   /** ใส่รหัสมาแต่ใช้ไม่ได้ — ยอดอื่นยังคิดให้ตามปกติ */
   couponError: string | null;
 }
@@ -103,6 +105,7 @@ async function resolveOnlineCoupon(
   rawCode: string | undefined,
   subtotal: number,
   deliveryFee: number,
+  fulfillment: "pickup" | "delivery",
   options: { recordAttempt: boolean },
 ): Promise<{ result: OnlineCouponResult; customerId: string | null } | null> {
   if (!rawCode?.trim()) return null;
@@ -126,7 +129,7 @@ async function resolveOnlineCoupon(
   const member = await getMemberSessionByStoreId(store.storeId).catch(() => null);
   const customerId = member?.customerId ?? null;
   const coupon = await findOnlineCouponPolicy(store.storeId, code, customerId);
-  const result = evaluateOnlineCoupon({ coupon, code, storeId: store.storeId, subtotal, deliveryFee, customerId });
+  const result = evaluateOnlineCoupon({ coupon, code, storeId: store.storeId, subtotal, deliveryFee, fulfillment, customerId });
   // บันทึกเฉพาะตอนลูกค้ากด "ใช้" (quote) — ตอนสั่งจริงตรวจซ้ำแต่ไม่นับซ้ำ
   // ใช้ไม่ได้ทุกกรณี (รวมรหัสเก่า/ปิดแล้ว) นับเป็นผิด กันใช้รหัสเก่าเป็นทางเดาต่อ
   if (options.recordAttempt) {
@@ -136,7 +139,7 @@ async function resolveOnlineCoupon(
 }
 
 export async function quoteOnlineOrderAction(slug: string, raw: unknown): Promise<QuoteResult> {
-  const empty = { subtotal: 0, deliveryFee: 0, distanceKm: null, total: 0, discount: 0, coupon: null, couponError: null };
+  const empty = { subtotal: 0, deliveryFee: 0, distanceKm: null, total: 0, discount: 0, deliveryDiscount: 0, coupon: null, couponError: null };
   const parsed = checkoutSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, error: "ข้อมูลไม่ครบ", ...empty };
   const resolved = await resolveOrderingStore(slug);
@@ -145,18 +148,20 @@ export async function quoteOnlineOrderAction(slug: string, raw: unknown): Promis
   if (!priced.ok) return { ok: false, error: priced.error, ...empty };
   const fee = feeFor(resolved.store.settings, parsed.data, priced.subtotal);
   if (!fee.ok) return { ok: false, error: fee.error, ...empty, subtotal: priced.subtotal, total: priced.subtotal };
-  const coupon = await resolveOnlineCoupon(resolved.store, parsed.data.couponCode, priced.subtotal, fee.fee, { recordAttempt: true });
+  const coupon = await resolveOnlineCoupon(resolved.store, parsed.data.couponCode, priced.subtotal, fee.fee, parsed.data.fulfillment, { recordAttempt: true });
   const applied = coupon?.result.ok ? coupon.result : null;
   const discount = applied?.discount ?? 0;
+  const deliveryDiscount = applied?.deliveryDiscount ?? 0;
   return {
     ok: true,
     error: null,
     subtotal: priced.subtotal,
     deliveryFee: fee.fee,
     distanceKm: fee.distanceKm,
-    total: onlineOrderTotal(priced.subtotal, discount, fee.fee),
+    total: onlineOrderTotal(priced.subtotal, discount, fee.fee, deliveryDiscount),
     discount,
-    coupon: applied ? { code: applied.code, name: applied.name } : null,
+    deliveryDiscount,
+    coupon: applied ? { code: applied.code, name: applied.name, appliesTo: applied.appliesTo } : null,
     couponError: coupon && !coupon.result.ok ? coupon.result.error : null,
   };
 }
@@ -310,11 +315,14 @@ export async function startOnlineOrderAction(slug: string, raw: unknown): Promis
   const fee = feeFor(store.settings, input, priced.subtotal);
   if (!fee.ok) return fail(fee.error);
   // คูปอง: ใส่มาแต่ใช้ไม่ได้ = ไม่สร้างคำสั่งซื้อ (ไม่ให้ลูกค้าจ่ายเต็มราคาโดยไม่รู้ตัว)
-  const coupon = await resolveOnlineCoupon(store, input.couponCode, priced.subtotal, fee.fee, { recordAttempt: false });
+  const coupon = await resolveOnlineCoupon(store, input.couponCode, priced.subtotal, fee.fee, input.fulfillment, { recordAttempt: false });
   if (coupon && !coupon.result.ok) return fail(coupon.result.error);
   const applied = coupon?.result.ok ? coupon.result : null;
   const discount = applied?.discount ?? 0;
-  const total = onlineOrderTotal(priced.subtotal, discount, fee.fee);
+  const deliveryDiscount = applied?.deliveryDiscount ?? 0;
+  // คูปองค่าส่งต้องมีส่วนลดค่าส่งจริง (ไม่งั้น RPC จองสิทธิ์ปฏิเสธแบบหาสาเหตุยาก)
+  if (applied?.appliesTo === "delivery" && deliveryDiscount <= 0) return fail("คำนวณส่วนลดค่าส่งไม่สำเร็จ ลองใหม่อีกครั้ง");
+  const total = onlineOrderTotal(priced.subtotal, discount, fee.fee, deliveryDiscount);
   if (total < 1) return fail("ยอดชำระต้องอย่างน้อย 1 บาท");
 
   // R3: เก็บเงินปลายทาง — ส่งถึงบ้านเท่านั้น + เพดาน (ระดับสมาชิก/ต่อบิล) + ประวัติไม่รับของ + OTP
@@ -375,6 +383,8 @@ export async function startOnlineOrderAction(slug: string, raw: unknown): Promis
     delivery_fee: fee.fee,
     total,
     ...(applied ? { coupon_id: applied.couponId, coupon_code: applied.code, discount } : {}),
+    // คอลัมน์ใหม่ (20261226120000) — ส่งเฉพาะเมื่อใช้คูปองค่าส่ง
+    ...(deliveryDiscount > 0 ? { delivery_discount: deliveryDiscount } : {}),
     expires_at: new Date(now + QR_LIFETIME_MS).toISOString(),
   });
   if (!inserted.order) {
@@ -398,7 +408,8 @@ export async function startOnlineOrderAction(slug: string, raw: unknown): Promis
       onlineOrderId: id,
       couponId: applied.couponId,
       customerId: coupon?.customerId ?? null,
-      discount,
+      // RPC รับยอดส่วนลดเดียว: คูปองค่าส่ง = ส่วนลดค่าส่ง (ตรวจกับ delivery_discount ในแถว)
+      discount: applied.appliesTo === "delivery" ? deliveryDiscount : discount,
     });
     if (reserveError) {
       await deleteFreshOnlineOrder(store.storeId, id);
@@ -409,13 +420,17 @@ export async function startOnlineOrderAction(slug: string, raw: unknown): Promis
         message: `จองคูปอง ${applied.code} ไม่สำเร็จ: ${reserveError}`,
         organizationId: store.organizationId,
         storeId: store.storeId,
-        context: { onlineOrderId: id, couponId: applied.couponId, discount },
+        context: { onlineOrderId: id, couponId: applied.couponId, discount, deliveryDiscount },
       });
       return fail(reserveError);
     }
   }
-  const couponLog = applied ? { couponCode: applied.code, couponId: applied.couponId, discount } : {};
-  const couponNote = applied ? ` (คูปอง ${applied.code} −${discount.toFixed(2)})` : "";
+  const couponLog = applied ? { couponCode: applied.code, couponId: applied.couponId, discount, deliveryDiscount, couponAppliesTo: applied.appliesTo } : {};
+  const couponNote = applied
+    ? applied.appliesTo === "delivery"
+      ? ` (คูปองค่าส่ง ${applied.code} −${deliveryDiscount.toFixed(2)})`
+      : ` (คูปอง ${applied.code} −${discount.toFixed(2)})`
+    : "";
 
   if (isCod) {
     void logSystemEvent({
@@ -479,6 +494,8 @@ export interface TrackingView {
   deliveryFee: number;
   /** ส่วนลดคูปอง */
   discount: number;
+  /** ส่วนลดค่าส่ง (คูปองส่งฟรี/ลดค่าส่ง) */
+  deliveryDiscount: number;
   couponCode: string | null;
   total: number;
   expiresAt: string;
@@ -508,6 +525,7 @@ function toView(order: OnlineOrder, qr: BeamQrForPos | null, notice: string | nu
     subtotal: order.subtotal,
     deliveryFee: order.deliveryFee,
     discount: order.discount,
+    deliveryDiscount: order.deliveryDiscount,
     couponCode: order.couponCode,
     total: order.total,
     expiresAt: order.expiresAt,

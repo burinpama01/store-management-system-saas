@@ -10,6 +10,7 @@ import { deleteCustomer, saveCustomer } from "@/modules/customers/repository";
 import { normalizePriceTier } from "@/modules/pos/pricing";
 import { listProducts } from "@/modules/catalog/repository";
 import { deleteCoupon, saveCoupon } from "@/modules/promotions/repository";
+import { logSystemEvent } from "@/modules/system/event-log";
 import {
   adjustCustomerPoints,
   deleteLoyaltyReward,
@@ -126,6 +127,9 @@ export async function saveCouponAction(formData: FormData): Promise<ActionResult
     const minSubtotal = optionalNumber(formData, "minSubtotal");
     const maxRedemptions = optionalNumber(formData, "maxRedemptions");
     const maxRedemptionsPerCustomer = optionalNumber(formData, "maxRedemptionsPerCustomer");
+    const appliesToRaw = formData.has("appliesTo") ? text(formData, "appliesTo") : null;
+    if (appliesToRaw !== null && appliesToRaw !== "items" && appliesToRaw !== "delivery") return { error: "ประเภทคูปองไม่ถูกต้อง" };
+    const appliesTo = appliesToRaw === null ? undefined : (appliesToRaw as "items" | "delivery");
 
     if (id && !UUID_RE.test(id)) return { error: "ข้อมูลคูปองไม่ถูกต้อง" };
     if (!code) return { error: "กรุณาระบุรหัสคูปอง" };
@@ -159,10 +163,22 @@ export async function saveCouponAction(formData: FormData): Promise<ActionResult
       maxRedemptions,
       maxRedemptionsPerCustomer,
       stackableWithManualDiscount: formData.get("stackableWithManualDiscount") === "on",
-      allowOnline: formData.has("allowOnlinePresent") ? formData.get("allowOnline") === "on" : undefined,
+      allowOnline: appliesTo === "delivery" ? true : formData.has("allowOnlinePresent") ? formData.get("allowOnline") === "on" : undefined,
+      appliesTo,
       isActive: formData.get("isActive") === "on",
     });
     if (result.error) return { error: result.error.userMessage };
+    if (appliesTo === "delivery") {
+      void logSystemEvent({
+        level: "info",
+        source: "promotions",
+        action: "saveDeliveryCoupon",
+        message: `บันทึกคูปองค่าส่ง ${code} (${discountType === "percentage" ? `${discountValue}%` : `฿${discountValue}`})`,
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        context: { code, discountType, discountValue },
+      });
+    }
     revalidateCustomers();
     return { error: null };
   } catch (e) {

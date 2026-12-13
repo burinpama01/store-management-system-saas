@@ -2829,6 +2829,7 @@ export interface Database {
           customer_ids: string[];
           stackable_with_manual_discount: boolean;
           allow_online: boolean;
+          applies_to: "items" | "delivery";
           is_active: boolean;
           created_at: string;
           updated_at: string;
@@ -2850,6 +2851,7 @@ export interface Database {
           customer_ids?: string[];
           stackable_with_manual_discount?: boolean;
           allow_online?: boolean;
+          applies_to?: "items" | "delivery";
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -2871,6 +2873,7 @@ export interface Database {
           customer_ids?: string[];
           stackable_with_manual_discount?: boolean;
           allow_online?: boolean;
+          applies_to?: "items" | "delivery";
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;

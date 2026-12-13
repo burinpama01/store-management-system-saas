@@ -206,6 +206,14 @@ export function OnlineOrdersBoard(props: {
                 <span>−{baht(o.discount)}</span>
               </p>
             )}
+            {o.deliveryDiscount > 0 && (
+              <p className="flex justify-between text-emerald-700">
+                <span>
+                  {o.deliveryDiscount >= o.deliveryFee ? "ส่งฟรี" : "ลดค่าส่ง"} · คูปอง {o.couponCode ?? ""}
+                </span>
+                <span>−{baht(o.deliveryDiscount)}</span>
+              </p>
+            )}
             <p className="flex justify-between font-semibold">
               <span>รวม{o.deliveryFee > 0 ? ` (ค่าส่ง ${baht(o.deliveryFee)})` : ""}</span>
               <span>{baht(o.total)}</span>
