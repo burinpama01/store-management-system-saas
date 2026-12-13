@@ -30,3 +30,14 @@ alter table public.notification_templates
       'pass_purchase', 'ad_order', 'cod_collected'
     )
   );
+
+-- ปิดรอบเงินสดขณะมีเงินสดเก็บปลายทางค้างที่คนส่ง: warn = เตือนแต่ปิดได้ (ค่าเริ่มต้น) · block = ต้องรับเงินคืนครบก่อน
+alter table public.store_online_order_settings
+  add column if not exists cod_cash_close_mode text not null default 'warn';
+
+alter table public.store_online_order_settings
+  drop constraint if exists store_online_order_settings_cod_cash_close_mode_check;
+
+alter table public.store_online_order_settings
+  add constraint store_online_order_settings_cod_cash_close_mode_check
+  check (cod_cash_close_mode in ('warn', 'block'));

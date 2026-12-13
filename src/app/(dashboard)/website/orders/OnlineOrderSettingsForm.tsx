@@ -191,6 +191,19 @@ export function OnlineOrderSettingsForm({
               </div>
             </div>
           )}
+          <label className="block">
+            ปิดรอบเงินสดขณะยังมีเงินสดค้างที่คนส่ง
+            <select
+              className={field}
+              value={s.codCashCloseMode}
+              disabled={!s.codEnabled}
+              onChange={(e) => set("codCashCloseMode", e.target.value === "block" ? "block" : "warn")}
+              data-testid="cod-cash-close-mode"
+            >
+              <option value="warn">เตือน แต่ยังปิดรอบได้ (คนส่งยังไม่กลับร้าน)</option>
+              <option value="block">บล็อก — ต้องกดรับเงินคืนครบก่อนปิดรอบ</option>
+            </select>
+          </label>
           <p className="text-xs text-[var(--muted)]">
             ร้านกดรับก่อนจึงเริ่มทำ · ส่งสำเร็จเลือกเงินสด/โอน (เงินสดปิดบิลเข้าลิ้นชักตอนคนส่งคืนเงิน) · ส่งไม่สำเร็จ 2 ครั้งใน 90 วัน เบอร์นั้นใช้เก็บปลายทางไม่ได้
           </p>

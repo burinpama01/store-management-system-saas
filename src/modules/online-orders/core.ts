@@ -112,6 +112,8 @@ export const onlineOrderSettingsSchema = z
     codTierCaps: z.record(z.string().regex(/^[0-9]{1,2}$/), z.number().min(0).max(100000)),
     /** ยืนยันเบอร์ด้วย OTP ก่อนสั่ง */
     codRequireOtp: z.boolean(),
+    /** ปิดรอบเงินสดขณะยังมีเงินสดเก็บปลายทางค้างที่คนส่ง: warn = เตือนแต่ปิดได้ · block = ต้องรับเงินคืนครบก่อน */
+    codCashCloseMode: z.enum(["warn", "block"]),
     /** รับคูปองของร้าน (หน้า ลูกค้า › คูปอง) ในหน้าสั่งออนไลน์ */
     couponsEnabled: z.boolean(),
     minOrder: z.number().min(0).max(1000000),
@@ -142,6 +144,7 @@ export const DEFAULT_ONLINE_ORDER_SETTINGS: OnlineOrderSettings = {
   codMaxPerBill: 500,
   codTierCaps: {},
   codRequireOtp: true,
+  codCashCloseMode: "warn",
   couponsEnabled: false,
   minOrder: 0,
   prepMinutes: 20,

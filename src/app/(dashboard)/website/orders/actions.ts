@@ -446,12 +446,17 @@ export async function settleCodCashAction(id: string): Promise<ActionResult> {
       }
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- คอลัมน์ใหม่
-    await (service as never as { from: (t: string) => any })
+    const { error: settleErr } = await (service as never as { from: (t: string) => any })
       .from("online_orders")
       .update({ cod_settled_at: new Date().toISOString(), cod_settled_by: g.user.id, updated_at: new Date().toISOString() })
       .eq("id", id)
       .eq("store_id", g.ctx.storeId)
       .is("cod_settled_at", null);
+    if (settleErr) {
+      // บิลปิดแล้ว (เงินเข้ารอบ) แต่ยังไม่ได้ติดว่ารับคืน — กดซ้ำได้ (บิล paid แล้วไม่ปิดซ้ำ) จึงไม่ log ว่าสำเร็จ
+      log("error", "settleCodCash", `ปิดบิลแล้วแต่บันทึกรับเงินคืน ${order.orderCode} ไม่สำเร็จ: ${settleErr.message}`, g, { onlineOrderId: id });
+      return { ok: false, error: "ปิดบิลแล้ว แต่บันทึกรับเงินคืนไม่สำเร็จ — กดรับเงินคืนอีกครั้ง" };
+    }
     log("info", "settleCodCash", `รับเงินสดเก็บปลายทางคืน ${order.orderCode} ฿${order.codCashHeld ?? order.total} จาก ${order.riderName ?? "คนส่ง"}`, g, {
       onlineOrderId: id,
       riderUserId: order.riderUserId,
