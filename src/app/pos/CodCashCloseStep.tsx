@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { settleCodCashAction } from "../(dashboard)/website/orders/actions";
+import { codRiderKey, riderSettleMessage } from "@/modules/online-orders/core";
+import { settleCodCashAction, settleRiderCodCashAction } from "../(dashboard)/website/orders/actions";
 import { codCashCloseStateAction } from "./cash-actions";
 
-type Item = { id: string; orderCode: string; riderName: string | null; amount: number };
+type Item = { id: string; orderCode: string; riderUserId: string | null; riderName: string | null; amount: number };
 
 const baht = (v: number) => new Intl.NumberFormat("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
 
@@ -52,6 +53,30 @@ export function CodCashCloseStep({ onSettled, onBlockedChange }: { onSettled: ()
     });
   }
 
+  function settleAll(anchor: Item, label: string) {
+    setMessage(null);
+    startTransition(async () => {
+      const res = await settleRiderCodCashAction(anchor.id).catch(() => null);
+      if (!res) {
+        setMessage({ tone: "error", text: "รับเงินไม่สำเร็จ" });
+      } else {
+        setMessage(riderSettleMessage(res, label, (n) => `${baht(n)} บาท`));
+        if (res.settledCount > 0) onSettled();
+      }
+      const fresh = await codCashCloseStateAction().catch(() => null);
+      if (fresh && !fresh.error) apply(fresh);
+    });
+  }
+
+  // จัดกลุ่มตามคนส่ง (คนส่งยื่นเงินมาก้อนเดียว) — ลำดับตามออเดอร์แรกของแต่ละคน
+  const groups: { key: string; label: string; items: Item[] }[] = [];
+  for (const item of items) {
+    const key = codRiderKey(item);
+    const found = groups.find((g) => g.key === key);
+    if (found) found.items.push(item);
+    else groups.push({ key, label: item.riderName?.trim() || "คนส่ง", items: [item] });
+  }
+
   const total = items.reduce((sum, c) => sum + c.amount, 0);
   const blocked = mode === "block";
   return (
@@ -64,17 +89,38 @@ export function CodCashCloseStep({ onSettled, onBlockedChange }: { onSettled: ()
       </p>
       <p className={`text-xs ${blocked ? "text-red-700" : "text-emerald-800"}`}>
         {blocked
-          ? "ร้านตั้งให้ต้องรับเงินคืนครบก่อนปิดรอบ — ได้เงินจากคนส่งแล้วกดรับเงินคืนทีละออเดอร์"
+          ? "ร้านตั้งให้ต้องรับเงินคืนครบก่อนปิดรอบ — ได้เงินจากคนส่งแล้วกดรับเงินคืน (รายออเดอร์ หรือ “รับทั้งหมด” ของคนส่งคนนั้น)"
           : "ยังไม่รวมใน “เงินที่ควรมี” — ได้เงินแล้วกดรับเงินคืนก่อนนับ หรือปิดรอบได้เลยถ้าคนส่งยังไม่กลับ (ไปรับคืนในรอบถัดไป)"}
       </p>
-      {items.map((item) => (
-        <div key={item.id} className="flex items-center justify-between gap-2 text-sm">
-          <span className="min-w-0 truncate">
-            {item.riderName?.trim() || "คนส่ง"} · {item.orderCode}
-          </span>
-          <button type="button" disabled={isPending} onClick={() => settle(item)} className="btn-primary min-h-10 shrink-0 px-3 text-xs">
-            รับเงินคืน {baht(item.amount)}
-          </button>
+      {groups.map((group) => (
+        <div key={group.key} className="space-y-1.5 rounded-md bg-white/60 p-2">
+          {group.items.length > 1 && (
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="min-w-0 truncate font-semibold">
+                {group.label} · {group.items.length} ออเดอร์
+              </span>
+              <button
+                type="button"
+                disabled={isPending}
+                onClick={() => settleAll(group.items[0], group.label)}
+                className="btn-primary min-h-10 shrink-0 px-3 text-xs"
+                data-testid="cod-close-settle-rider-all"
+              >
+                รับทั้งหมด {baht(group.items.reduce((sum, c) => sum + c.amount, 0))}
+              </button>
+            </div>
+          )}
+          {group.items.map((item) => (
+            <div key={item.id} className="flex items-center justify-between gap-2 text-sm">
+              <span className="min-w-0 truncate">
+                {group.items.length > 1 ? item.orderCode : `${group.label} · ${item.orderCode}`}
+              </span>
+              <button type="button" disabled={isPending} onClick={() => settle(item)}
+                className={`${group.items.length > 1 ? "btn-secondary" : "btn-primary"} min-h-10 shrink-0 px-3 text-xs`}>
+                รับเงินคืน {baht(item.amount)}
+              </button>
+            </div>
+          ))}
         </div>
       ))}
       {message && <p className={`text-xs ${message.tone === "ok" ? "text-green-700" : "text-red-600"}`}>{message.text}</p>}

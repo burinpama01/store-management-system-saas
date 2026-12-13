@@ -664,26 +664,29 @@ export async function listAwaitingOnlineOrders(storeId: string): Promise<{ id: s
 export interface CodCashHeldItem {
   id: string;
   orderCode: string;
+  riderUserId: string | null;
   riderName: string | null;
   amount: number;
 }
 
 /** เก็บปลายทางเป็นเงินสดที่ยังค้างที่คนส่ง (ส่งสำเร็จแล้วแต่ยังไม่กดรับเงินคืน) — POS ถามพร้อมรอบ 15 วิ */
-export async function listCodCashHeld(storeId: string): Promise<CodCashHeldItem[]> {
+export async function listCodCashHeld(storeId: string, limit = 20): Promise<CodCashHeldItem[]> {
   const db: LooseClient = await createSupabaseServiceClient();
-  const { data } = await db
+  const { data, error } = await db
     .from("online_orders")
-    .select("id, order_code, rider_name, cod_cash_held, total")
+    .select("id, order_code, rider_user_id, rider_name, cod_cash_held, total")
     .eq("store_id", storeId)
     .eq("status", "completed")
     .eq("payment_method", "cod")
     .eq("cod_collected_method", "cash")
     .is("cod_settled_at", null)
     .order("completed_at", { ascending: true })
-    .limit(20);
-  return ((data ?? []) as { id: string; order_code: string; rider_name: string | null; cod_cash_held: unknown; total: unknown }[]).map((r) => ({
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { id: string; order_code: string; rider_user_id: string | null; rider_name: string | null; cod_cash_held: unknown; total: unknown }[]).map((r) => ({
     id: r.id,
     orderCode: r.order_code,
+    riderUserId: r.rider_user_id ?? null,
     riderName: r.rider_name ?? null,
     amount: Number(r.cod_cash_held ?? r.total) || 0,
   }));

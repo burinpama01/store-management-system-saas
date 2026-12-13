@@ -48,6 +48,6 @@ describe("ปิดรอบเงินสดขณะมีเงินสด�
   it("ตัวเลือกใช้ได้เฉพาะเมื่อเปิดเก็บปลายทาง · บันทึกรับคืนล้ม = ไม่บอกว่าสำเร็จ", () => {
     expect(read("src/app/(dashboard)/website/orders/OnlineOrderSettingsForm.tsx")).toMatch(/value=\{s\.codCashCloseMode\}\s*disabled=\{!s\.codEnabled\}/);
     const actions = read("src/app/(dashboard)/website/orders/actions.ts");
-    expect(actions).toMatch(/if \(settleErr\) \{[\s\S]*?return \{ ok: false, error: "ปิดบิลแล้ว แต่บันทึกรับเงินคืนไม่สำเร็จ/);
+    expect(actions).toMatch(/if \(settleErr\) \{[\s\S]*?return \{ ok: false, amount, orderCode: order\.orderCode, error: "ปิดบิลแล้ว แต่บันทึกรับเงินคืนไม่สำเร็จ/);
   });
 });

@@ -6398,6 +6398,7 @@ export function PosTerminal({
             if (searchParams.get("online")) window.history.replaceState(null, "", window.location.pathname);
           }}
           onChanged={refreshOnlineOrders}
+          cashHeld={onlineCashHeld}
         />
       )}
 

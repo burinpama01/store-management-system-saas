@@ -5,7 +5,7 @@
 // ไม่มีปุ่มเก็บเงินที่นี่ (กันเก็บเงินซ้ำ) · ยกเลิก/คืนเงินทำที่หน้า สั่งออนไลน์ เท่านั้น
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { nextStatuses, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
+import { codRiderKey, nextStatuses, riderSettleMessage, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
 import type { Printer } from "@/modules/stores/types";
 import { printKitchenForOrder, type StationPrinter } from "../(dashboard)/delivery/print-kitchen";
 import { RiderPicker } from "../(dashboard)/website/orders/RiderPicker";
@@ -15,6 +15,7 @@ import {
   acceptOnlineOrderAction,
   checkCodQrAction,
   settleCodCashAction,
+  settleRiderCodCashAction,
   startCodQrAction,
   listOnlineOrdersAction,
   updateOnlineOrderStatusAction,
@@ -188,11 +189,14 @@ export function OnlineOrderTicketDialog({
   print,
   onClose,
   onChanged,
+  cashHeld = [],
 }: {
   order: OnlineOrderVM;
   print: OnlineTicketPrintOptions;
   onClose: () => void;
   onChanged: () => Promise<void> | void;
+  /** เงินสดค้างที่คนส่งทั้งร้าน (จากรอบถาม 15 วิ) — ใช้หาว่าคนส่งคนนี้ค้างกี่ออเดอร์ */
+  cashHeld?: CodCashHeld[];
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -251,6 +255,14 @@ export function OnlineOrderTicketDialog({
     run(async () => {
       const res = await settleCodCashAction(order.id);
       return res.ok ? `รับเงินสด ${baht(order.codCashPending ?? order.total)} คืนจากคนส่งแล้ว — ปิดบิลเข้าลิ้นชัก` : res.error;
+    });
+
+  // คนส่งคนเดียวกันค้างหลายออเดอร์ → รับคืนทีเดียว
+  const riderGroup = riderCashGroup(cashHeld, order.id);
+  const settleRiderAll = () =>
+    run(async () => {
+      const res = await settleRiderCodCashAction(order.id);
+      return riderSettleMessage(res, riderGroup?.riderLabel ?? "คนส่ง", baht).text;
     });
 
   const reprint = () =>
@@ -351,6 +363,17 @@ export function OnlineOrderTicketDialog({
               รับเงินคืน {baht(order.codCashPending)}
             </button>
           ) : null}
+          {order.codCashPending && riderGroup && riderGroup.count > 1 ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={settleRiderAll}
+              className="btn-primary min-h-11 w-full px-4 text-sm"
+              data-testid="cod-settle-rider-all"
+            >
+              รับเงินคืนทั้งหมดของ {riderGroup.riderLabel} ({riderGroup.count} ออเดอร์ รวม {baht(riderGroup.total)})
+            </button>
+          ) : null}
           {awaitingAccept && (
             <button type="button" disabled={busy} onClick={accept} className="btn-primary min-h-11 flex-1 px-4 text-sm">
               {busy ? "กำลังรับ…" : "รับออเดอร์ + พิมพ์ตั๋วครัว"}
@@ -439,6 +462,19 @@ export function OnlineOrderAlertBanner({ orders, onOpen }: { orders: { id: strin
  * แถบเงินสดเก็บปลายทางที่ค้างที่คนส่ง — อยู่จนกว่าแคชเชียร์กด "รับเงินคืน" (ไม่มีเสียง/ไม่กะพริบ)
  * belowAlert = มีแถบออเดอร์ใหม่สีส้มอยู่ด้านบน → เลื่อนลงไม่ให้ทับ
  */
+/** เงินค้างของคนส่งคนเดียวกับออเดอร์นี้ (กลุ่มตาม codRiderKey) — ไม่อยู่ในรายการ = null */
+export function riderCashGroup(cashHeld: CodCashHeld[], orderId: string): { riderLabel: string; count: number; total: number } | null {
+  const anchor = cashHeld.find((c) => c.id === orderId);
+  if (!anchor) return null;
+  const key = codRiderKey(anchor);
+  const group = cashHeld.filter((c) => codRiderKey(c) === key);
+  return {
+    riderLabel: anchor.riderName?.trim() || "คนส่ง",
+    count: group.length,
+    total: group.reduce((sum, c) => sum + c.amount, 0),
+  };
+}
+
 export function CodCashHeldBanner({
   items,
   belowAlert,
