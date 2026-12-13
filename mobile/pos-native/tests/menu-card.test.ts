@@ -12,6 +12,7 @@ function component() {
   vm.runInNewContext(code, { exports, require: (name: string) => {
     if (name === 'react') return react;
     if (name === './theme') return { theme: {} };
+    if (name === './Motion') return { PressScale: 'PressScale' };
     if (name === 'react-native') return { Image:'Image',View: 'View', Text: 'Text', Pressable: 'Pressable', StyleSheet: { create: (styles: unknown) => styles } };
     throw new Error(name);
   } });

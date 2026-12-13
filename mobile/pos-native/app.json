@@ -2,12 +2,14 @@
   "expo": {
     "name": "StoreOS POS",
     "slug": "storeos-pos-native",
-  "version": "1.0.0",
+    "version": "1.0.0",
     "orientation": "default",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#ffffff",
     "ios": {
       "bundleIdentifier": "com.burin.storeos.pos",
-      "buildNumber": "22",
+      "buildNumber": "23",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -15,7 +17,13 @@
       }
     },
     "plugins": [
-      ["react-native-ble-plx", { "bluetoothAlwaysPermission": "StoreOS ใช้ Bluetooth เพื่อค้นหาและส่งใบเสร็จไปยังเครื่องพิมพ์ที่คุณเลือก", "neverForLocation": true }],
+      [
+        "react-native-ble-plx",
+        {
+          "bluetoothAlwaysPermission": "StoreOS ใช้ Bluetooth เพื่อค้นหาและส่งใบเสร็จไปยังเครื่องพิมพ์ที่คุณเลือก",
+          "neverForLocation": true
+        }
+      ],
       "expo-secure-store",
       [
         "expo-splash-screen",
@@ -29,6 +37,12 @@
     ],
     "web": {
       "bundler": "metro"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      }
     }
   }
 }
