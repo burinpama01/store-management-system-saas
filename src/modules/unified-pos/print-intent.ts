@@ -27,6 +27,7 @@
 
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { directTargetForPrinterRow, toDirectPrinterRef, type DirectPrinterRef } from "@/modules/printing/direct-print-target";
+import { withExtraFeed } from "@/modules/printing/printer-layout";
 import type { Database } from "@/server/integrations/supabase/database.types";
 import { CMD, buildEscPosReceipt, type EscPosReceiptInput } from "@/modules/printing/escpos";
 import {
@@ -205,6 +206,8 @@ export function buildSettlementReceiptPayload(input: {
   itemRows: ReadonlyArray<SettledItemRow>;
   paymentRows: ReadonlyArray<SettledPaymentRow>;
   printedAt: string;
+  /** R3d — บรรทัดว่างเพิ่มก่อนตัดของเครื่องพิมพ์ที่จะพิมพ์ (ใส่ต่อสำเนา) */
+  feedLines?: number | null;
 }): { payload?: string; error?: string } {
   const itemsByOrder = new Map<string, SettledItemRow[]>();
   for (const item of input.itemRows) {
@@ -263,7 +266,7 @@ export function buildSettlementReceiptPayload(input: {
   };
 
   const bytes = repeatBytes(
-    buildEscPosReceipt(receipt),
+    withExtraFeed(buildEscPosReceipt(receipt), input.feedLines),
     normalizePrintCopies(input.settings.print_copies ?? 1),
   );
   return validatePrintPayloadBase64(toBase64(bytes));
@@ -316,7 +319,8 @@ function selectDirectReceiptPrinter(printers: readonly PrinterRow[]): DirectPrin
   for (const printer of printers) {
     if (!toHubRoutableTarget(printer)) continue; // ตรวจ IP/ชื่อ USB แบบเดียวกับเส้นทางเดิม
     const target = directTargetForPrinterRow(printer);
-    if (target) return toDirectPrinterRef(printer.id, target);
+    // ใบเสร็จ: ส่งแค่บรรทัดว่าง (ใส่ในไบต์ฝั่ง server แล้ว) — ไม่ส่งสำเนาตั๋วครัว กันใครเอาไปคูณสำเนาใบเสร็จ
+    if (target) return toDirectPrinterRef(printer.id, target, { feedLines: printer.feed_lines });
   }
   return null;
 }
@@ -353,6 +357,7 @@ async function buildDirectLocalPrint(input: {
         itemRows: items,
         paymentRows: payments,
         printedAt: new Date().toISOString(),
+        feedLines: printer.feedLines,
       });
       if (built.error || !built.payload) receiptNotice = "สร้างข้อมูลใบเสร็จไม่สำเร็จ — ยังไม่ได้พิมพ์";
       else receipt = { payloadB64: built.payload, printer };
@@ -506,7 +511,7 @@ export async function resolveSettlementPrintIntent(
       .eq("status", "completed"),
     supabase
       .from("printers")
-      .select("id, name, type, is_default, ip_address, port, hub_bluetooth_port, hub_usb_enabled, hub_usb_name, hub_usb_binding_policy")
+      .select("id, name, type, is_default, ip_address, port, hub_bluetooth_port, hub_usb_enabled, hub_usb_name, hub_usb_binding_policy, feed_lines, ticket_copies")
       .eq("store_id", storeId)
       .eq("organization_id", organizationId)
       .order("is_default", { ascending: false })
@@ -538,6 +543,7 @@ export async function resolveSettlementPrintIntent(
       if (!printer || !target) {
         receiptNotice = "ไม่มีเครื่องพิมพ์ที่ Print Hub ถึงได้ — ยังไม่สร้างงานพิมพ์ใบเสร็จ";
       } else {
+        // โหมด Print Hub (กำลังเลิกใช้ ทุกร้าน direct แล้ว) ไม่ใส่บรรทัดว่าง/สำเนาตั๋วครัวของ R3d โดยเจตนา
         const built = buildSettlementReceiptPayload({
           settings,
           orderRows: orders,

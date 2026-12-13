@@ -56,6 +56,8 @@ function mapPrinter(row: PrinterRow): Printer {
     hubBluetoothPort: row.hub_bluetooth_port ?? undefined,
     hubUsbEnabled: row.hub_usb_enabled ?? false,
     hubUsbName: row.hub_usb_name ?? undefined,
+    feedLines: row.feed_lines ?? null,
+    ticketCopies: row.ticket_copies ?? null,
     paperWidth: row.paper_width,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -261,4 +263,22 @@ export async function recordDeviceProfileSuccess(platform: string, printerModel:
   });
   if (error) return { ok: false, error: error.message };
   return { ok: true, error: null };
+}
+/** R3d — บรรทัดว่างก่อนตัด + จำนวนสำเนาตั๋วครัวของเครื่องพิมพ์ 1 เครื่อง (null = ค่าเริ่มต้น) */
+export async function updatePrinterLayout(
+  storeId: string,
+  organizationId: string,
+  input: { printerId: string; feedLines: number | null; ticketCopies: number | null },
+) {
+  const supabase = await createSupabaseServiceClient();
+  const { data, error } = await supabase
+    .from("printers")
+    .update({ feed_lines: input.feedLines, ticket_copies: input.ticketCopies, updated_at: new Date().toISOString() })
+    .eq("id", input.printerId)
+    .eq("store_id", storeId)
+    .eq("organization_id", organizationId)
+    .select("*")
+    .maybeSingle();
+  if (error) return { data: null, error: mapError(error) };
+  return { data: data ? mapPrinter(data) : null, error: null };
 }
