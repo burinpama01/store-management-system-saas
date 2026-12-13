@@ -2,8 +2,8 @@ import {expect,it,vi} from 'vitest';
 import fs from 'node:fs';import ts from 'typescript';import vm from 'node:vm';
 import {receiptClaimVisible} from '../src/domain/loyalty';
 const order={id:'a',number:'B001',status:'paid',createdAt:'2026-10-08',subtotalSatang:4500,discountSatang:0,totalSatang:4500,lines:[],payments:[]};
-function render(status:string,claimOrder='a',printer:any=undefined){
- const exports:any={};const states=[{...order,status},{orderId:claimOrder,claim:{points:5,expiresAt:'2099-01-01',imageUri:'data:image/png;base64,AA=='}},'',false,0,printer,false,'',false];let index=0;
+function render(status:string,claimOrder='a',printer:any=undefined,bt:any=undefined){
+ const exports:any={};const states=[{...order,status},{orderId:claimOrder,claim:{points:5,expiresAt:'2099-01-01',imageUri:'data:image/png;base64,AA=='}},'',false,0,printer,false,'',false,bt];let index=0;
  const source=fs.readFileSync(new URL('../src/Receipt.tsx',import.meta.url),'utf8');
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>{
   if(name==='react')return {createElement:(type:any,props:any,...children:any[])=>({type,props,children}),useState:()=>[states[index++],vi.fn()],useRef:(v:any)=>({current:v}),useEffect:vi.fn()};
@@ -11,6 +11,7 @@ function render(status:string,claimOrder='a',printer:any=undefined){
   if(name==='@react-native-async-storage/async-storage')return {default:{}};
   if(name==='./domain/lan-printer')return {loadLanPrinter:async()=>null,lanPrinterLabel:()=>'192.168.1.20:9100 · 58 mm',lanPrintMessage:()=>''};
   if(name==='./printers/ReceiptPaper')return {ReceiptPaper:'ReceiptPaper'};
+  if(name==='./domain/bt-printer')return {loadBtPrinter:async()=>null,btPrinterLabel:(p:any)=>`${p.name} · 58 mm`,btPrintMessage:()=>''};
   if(name==='./domain/loyalty')return {receiptClaimVisible};if(name==='./theme')return {theme:{}};throw Error(name);
  }});
  return exports.Receipt({orderId:'a',request:vi.fn(),demo:false,storeName:'ร้านสาธิต'});
@@ -38,4 +39,18 @@ it('enables WiFi printing for a paid receipt without a loyalty QR',()=>{
 });
 it('does not offer WiFi printing for an unpaid bill',()=>{
  expect(flatten(render('pending','other',{host:'192.168.1.20',port:9100,dots:384,cut:false})).some(n=>n.props?.accessibilityLabel==='พิมพ์ใบเสร็จผ่าน WiFi')).toBe(false);
+});
+
+it('offers Bluetooth printing when only a Bluetooth printer is saved, at its paper width',()=>{
+ const nodes=flatten(render('paid','b',undefined,{id:'AA:BB',name:'PT-210',dots:576}));
+ expect(nodes.some(n=>n.props?.accessibilityLabel==='พิมพ์ใบเสร็จผ่าน WiFi')).toBe(false);
+ const bt=nodes.find(n=>n.props?.accessibilityLabel==='พิมพ์ใบเสร็จผ่าน Bluetooth');
+ expect(bt?.props.disabled).toBe(false);
+ expect(nodes.find(n=>n.type==='ReceiptPaper')?.props.dots).toBe(576);
+});
+it('shows both print buttons when WiFi and Bluetooth printers are saved, but not for unpaid bills',()=>{
+ const both=flatten(render('paid','b',{host:'192.168.1.20',port:9100,dots:384,cut:false},{id:'AA:BB',name:'PT-210',dots:576}));
+ expect(both.filter(n=>/พิมพ์ใบเสร็จผ่าน/.test(n.props?.accessibilityLabel??''))).toHaveLength(2);
+ expect(both.find(n=>n.type==='ReceiptPaper')?.props.dots).toBe(384);
+ expect(flatten(render('pending','b',undefined,{id:'AA:BB',name:'PT-210',dots:384})).some(n=>n.props?.accessibilityLabel==='พิมพ์ใบเสร็จผ่าน Bluetooth')).toBe(false);
 });

@@ -40,3 +40,12 @@ it('keeps selling by name after product image fails without adding auth headers'
   expect(sale.children[1].children[0]).toBe('ชา');
   sale.props.onPress();expect(onAdd).toHaveBeenCalledOnce();
 });
+it('shows how many of the item are already in the bill without changing the tap targets',()=>{
+  const MenuCard=component();
+  const props={name:'ชา',price:'฿40',width:170,favorite:false,available:true,disabled:false,onAdd:vi.fn(),onFavorite:vi.fn()};
+  expect(MenuCard(props).children[2]).toBeNull();
+  const badge=MenuCard({...props,count:3}).children[2];
+  expect(badge.props.pointerEvents).toBe('none');
+  expect(badge.children[0].children[0]).toBe(3);
+  expect(MenuCard({...props,count:150}).children[2].children[0].children[0]).toBe('99+');
+});

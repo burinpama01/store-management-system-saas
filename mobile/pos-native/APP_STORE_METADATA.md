@@ -54,7 +54,7 @@ Suggested test flow:
 
 Payments: the app records in-store payments for physical goods and services sold by the merchant (cash, or a PromptPay QR from the merchant's own payment provider when the store enables it). It is not used to buy digital content. QR payment is disabled for the demo store.
 Printing is optional: receipts are always visible on screen; a LAN (Wi-Fi) ESC/POS receipt printer can be configured under More → Printers if available. The Local Network permission is requested only when the user prints to a LAN printer.
-Bluetooth: the binary includes a Bluetooth library reserved for receipt printers in a future version. In 1.0.0 the Bluetooth printer feature is disabled at build time, so the app never initializes Bluetooth or shows the Bluetooth permission prompt.
+Bluetooth: used only to connect to a Bluetooth LE receipt printer the user picks under More → Printers → "ค้นหาเครื่องพิมพ์ Bluetooth". The app initializes Bluetooth and shows the permission prompt only after the user taps that button. No other Bluetooth device data is collected or sent off the device.
 Account deletion: Settings → "ขอลบบัญชีและข้อมูล" opens https://www.store-os.online/account-deletion.
 The app UI is in Thai.
 

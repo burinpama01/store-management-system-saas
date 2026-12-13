@@ -4,7 +4,7 @@
 export const FEATURES = {
   ai: false,
   delivery: false,
-  bluetoothPrinter: false,
+  bluetoothPrinter: true,
   lanPrinter: true,
   demoMode: false,
   serverOverride: false,

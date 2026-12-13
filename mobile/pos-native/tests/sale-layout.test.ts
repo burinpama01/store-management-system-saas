@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { quickSaleLine, saleLayout } from '../src/domain/sale-layout';
+import { cartCounts, nextTileSize, parseTileSize, quickSaleLine, saleLayout, TILE_SIZES, type TileSize } from '../src/domain/sale-layout';
 import { demo } from '../src/demo';
 
 it('adds only available simple products with no choices in one tap', () => {
@@ -15,14 +15,42 @@ it('adds only available simple products with no choices in one tap', () => {
 it('fits menu cards and cart in phone, tablet and enlarged text layouts', () => {
   for (const width of [320, 375, 390, 430, 768, 834, 1024, 1366]) {
     for (const scale of [1, 1.6, 2]) {
-      const layout = saleLayout(width, scale);
-      expect(layout.cardWidth).toBeGreaterThanOrEqual(128);
-      expect(layout.cardWidth * layout.columns + (layout.columns - 1) * 12).toBeLessThanOrEqual(layout.catalogWidth);
+      for (const size of TILE_SIZES) {
+        const layout = saleLayout(width, scale, undefined, 1000, size);
+        // Never narrower than the readable floor for this text size (or the whole row).
+        expect(layout.cardWidth).toBeGreaterThanOrEqual(Math.min(100 * Math.min(scale, 2), layout.catalogWidth));
+        expect(layout.cardWidth * layout.columns + (layout.columns - 1) * 12).toBeLessThanOrEqual(layout.catalogWidth);
+      }
     }
   }
-  expect(saleLayout(390).wide).toBe(false);
-  expect(saleLayout(834).wide).toBe(true);
-  expect(saleLayout(834, 2).wide).toBe(false);
-  expect(saleLayout(640, 1, undefined, 360)).toMatchObject({ wide: true, compact: true, cartWidth: 260, sidebarWidth: 72 });
   expect(saleLayout(1024, 1, 280).cardWidth).toBeLessThanOrEqual(280);
+});
+
+it('uses the web POS breakpoints: nav rail from 820, order panel only from 1024', () => {
+  expect(saleLayout(390)).toMatchObject({ rail: false, wide: false });
+  expect(saleLayout(820)).toMatchObject({ rail: true, wide: false });
+  expect(saleLayout(834)).toMatchObject({ rail: true, wide: false });
+  expect(saleLayout(1024)).toMatchObject({ rail: true, wide: true, cartWidth: 320 });
+  expect(saleLayout(1366)).toMatchObject({ rail: true, wide: true, cartWidth: 350 });
+  expect(saleLayout(1366, 2)).toMatchObject({ rail: false, wide: false });
+  // Phone landscape keeps the side panel: the bottom bar would leave no room for the menu.
+  expect(saleLayout(640, 1, undefined, 360)).toMatchObject({ rail: true, wide: true, compact: true, cartWidth: 260, sidebarWidth: 72 });
+});
+
+it('shows 3 menu columns on phones (2 when cards are large) and more on tablets for smaller cards', () => {
+  expect(saleLayout(390).columns).toBe(3);
+  expect(saleLayout(390, 1, undefined, 1000, 'large').columns).toBe(2);
+  expect(saleLayout(320).columns).toBe(2);
+  expect(saleLayout(390, 2).columns).toBe(1);
+  const tablet = (size: TileSize) => saleLayout(1366, 1, undefined, 1000, size).columns;
+  expect(tablet('small')).toBeGreaterThan(tablet('medium'));
+  expect(tablet('medium')).toBeGreaterThan(tablet('large'));
+});
+
+it('remembers a valid card size per device and counts bill quantities per product', () => {
+  expect(parseTileSize('large')).toBe('large');
+  expect(parseTileSize('huge')).toBe('medium');
+  expect(parseTileSize(null)).toBe('medium');
+  expect(TILE_SIZES.map(nextTileSize)).toEqual(['medium', 'large', 'small']);
+  expect(cartCounts([{ productId: 'a', quantity: 2 }, { productId: 'b', quantity: 1 }, { productId: 'a', quantity: 3 }])).toEqual({ a: 5, b: 1 });
 });

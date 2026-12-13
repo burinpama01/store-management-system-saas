@@ -7,6 +7,7 @@ import {theme} from './theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {loadLanPrinter,lanPrinterLabel,lanPrintMessage,type SavedLanPrinter} from './domain/lan-printer';
 import {ReceiptPaper} from './printers/ReceiptPaper';
+import {loadBtPrinter,btPrinterLabel,btPrintMessage,type SavedBtPrinter} from './domain/bt-printer';
 type Request=<T>(operation:string,body?:unknown)=>Promise<T>;
 const money=(n:number)=>`฿${(n/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 export function Receipt({orderId,request,demo,storeName}:{orderId:string;request:Request;demo:boolean;storeName:string}){
@@ -14,14 +15,21 @@ export function Receipt({orderId,request,demo,storeName}:{orderId:string;request
  const generation=useRef(0);const lock=useRef(false);
  // Printing state is declared after the receipt state on purpose (UI tests rely on hook order).
  const [printer,setPrinter]=useState<SavedLanPrinter|null>(null);const [printing,setPrinting]=useState(false);const [printMessage,setPrintMessage]=useState('');const [qrReady,setQrReady]=useState(false);
+ const [btPrinter,setBtPrinter]=useState<SavedBtPrinter|null>(null);
  const paper=useRef<View>(null);const printLock=useRef(false);const alive=useRef(true);
  // If the QR image never reports load/error, do not leave printing disabled forever.
  const qrUri=receipt?.claim?.imageUri;
  useEffect(()=>{if(!qrUri)return;const t=setTimeout(()=>{if(alive.current)setQrReady(true)},3000);return()=>clearTimeout(t);},[qrUri]);
- useEffect(()=>{alive.current=true;void loadLanPrinter(AsyncStorage).then(p=>{if(alive.current)setPrinter(p)});return()=>{alive.current=false};},[]);
+ useEffect(()=>{alive.current=true;void loadLanPrinter(AsyncStorage).then(p=>{if(alive.current)setPrinter(p)});void loadBtPrinter(AsyncStorage).then(p=>{if(alive.current)setBtPrinter(p)});return()=>{alive.current=false};},[]);
  async function printLan(){
   if(!printer||!order||order.status!=='paid'||printLock.current)return;printLock.current=true;setPrinting(true);setPrintMessage('');
   try{const {printViewToLan}=await import('./printers/lan-print');const result=await printViewToLan(paper,printer);if(alive.current)setPrintMessage(lanPrintMessage(result.state,result.error));}
+  catch(e){if(alive.current)setPrintMessage(e instanceof Error?e.message:'พิมพ์ใบเสร็จไม่สำเร็จ');}
+  finally{printLock.current=false;if(alive.current)setPrinting(false);}
+ }
+ async function printBt(){
+  if(!btPrinter||!order||order.status!=='paid'||printLock.current)return;printLock.current=true;setPrinting(true);setPrintMessage('');
+  try{const {printViewToBluetooth}=await import('./printers/bt-print');const result=await printViewToBluetooth(paper,btPrinter);if(alive.current)setPrintMessage(btPrintMessage(result.state,result.error));}
   catch(e){if(alive.current)setPrintMessage(e instanceof Error?e.message:'พิมพ์ใบเสร็จไม่สำเร็จ');}
   finally{printLock.current=false;if(alive.current)setPrinting(false);}
  }
@@ -41,11 +49,14 @@ export function Receipt({orderId,request,demo,storeName}:{orderId:string;request
    {receiptClaimVisible(order,receipt,now)&&receipt?.claim&&<View style={{gap:10,alignItems:'center'}}><Text style={{fontSize:20,fontWeight:'700'}}>สแกนรับ {receipt.claim.points} แต้ม</Text><Image accessibilityLabel="QR รับแต้มบนใบเสร็จ" source={{uri:receipt.claim.imageUri}} resizeMode="contain" style={{width:'100%',maxWidth:320,height:320}}/><Text>ใช้ได้ถึง {new Date(receipt.claim.expiresAt).toLocaleString('th-TH')}</Text></View>}
    {receipt&&(!receipt.claim||!receiptClaimVisible(order,receipt,now))&&<Text style={{color:theme.muted}}>ไม่มี QR รับแต้มที่ใช้ได้สำหรับใบเสร็จนี้ · บิลผูกลูกค้าจะรับแต้มผ่านระบบเดิม</Text>}
   </>}
-  {order&&printer&&order.status==='paid'&&(()=>{const claim=receiptClaimVisible(order,receipt,now)&&receipt?.claim?receipt.claim:null;const waitQr=!!claim&&!qrReady;
+  {order&&(printer||btPrinter)&&order.status==='paid'&&(()=>{const claim=receiptClaimVisible(order,receipt,now)&&receipt?.claim?receipt.claim:null;const waitQr=!!claim&&!qrReady;const off=printing||loading||waitQr;
+   // One paper for both printers; with two saved printers of different widths the WiFi width wins.
+   const dots=printer?.dots??btPrinter?.dots??384;
    return <View style={{gap:10,borderTopWidth:1,borderColor:theme.border,paddingTop:12}}>
-    <Text style={{color:theme.text,fontWeight:'700'}}>พิมพ์ผ่าน WiFi · {lanPrinterLabel(printer)}</Text>
-    <ScrollView horizontal><ReceiptPaper ref={paper} order={order} storeName={storeName} dots={printer.dots} claim={claim} onQrLoad={()=>setQrReady(true)}/></ScrollView>
-    <Pressable accessibilityRole="button" accessibilityLabel="พิมพ์ใบเสร็จผ่าน WiFi" disabled={printing||loading||waitQr} onPress={()=>void printLan()} style={{minHeight:52,padding:16,borderRadius:12,backgroundColor:printing||loading||waitQr?theme.soft:theme.primary}}><Text style={{color:printing||loading||waitQr?theme.muted:'#fff',fontWeight:'700'}}>{printing?'กำลังส่งงานพิมพ์…':waitQr?'กำลังเตรียม QR…':'พิมพ์ใบเสร็จ (WiFi)'}</Text></Pressable>
+    <Text style={{color:theme.text,fontWeight:'700'}}>{[printer&&`พิมพ์ผ่าน WiFi · ${lanPrinterLabel(printer)}`,btPrinter&&`พิมพ์ผ่าน Bluetooth · ${btPrinterLabel(btPrinter)}`].filter(Boolean).join('\n')}</Text>
+    <ScrollView horizontal><ReceiptPaper ref={paper} order={order} storeName={storeName} dots={dots} claim={claim} onQrLoad={()=>setQrReady(true)}/></ScrollView>
+    {printer?<Pressable accessibilityRole="button" accessibilityLabel="พิมพ์ใบเสร็จผ่าน WiFi" disabled={off} onPress={()=>void printLan()} style={{minHeight:52,padding:16,borderRadius:12,backgroundColor:off?theme.soft:theme.primary}}><Text style={{color:off?theme.muted:'#fff',fontWeight:'700'}}>{printing?'กำลังส่งงานพิมพ์…':waitQr?'กำลังเตรียม QR…':'พิมพ์ใบเสร็จ (WiFi)'}</Text></Pressable>:null}
+    {btPrinter?<Pressable accessibilityRole="button" accessibilityLabel="พิมพ์ใบเสร็จผ่าน Bluetooth" disabled={off} onPress={()=>void printBt()} style={{minHeight:52,padding:16,borderRadius:12,backgroundColor:off?theme.soft:theme.primary}}><Text style={{color:off?theme.muted:'#fff',fontWeight:'700'}}>{printing?'กำลังส่งงานพิมพ์…':waitQr?'กำลังเตรียม QR…':'พิมพ์ใบเสร็จ (Bluetooth)'}</Text></Pressable>:null}
     {printMessage?<Text accessibilityRole="alert" style={{color:theme.text,lineHeight:22}}>{printMessage}</Text>:null}
    </View>;})()}
   {error?<Text accessibilityRole="alert" style={{color:theme.danger}}>โหลดใบเสร็จหรือ QR รับแต้มไม่ครบ: {error} · ไม่เปลี่ยนผลชำระของบิล</Text>:null}

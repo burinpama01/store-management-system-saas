@@ -46,3 +46,29 @@ it('removes state wait subscription when disposed and never starts scanning', as
   await ready; printer.dispose(); await scan;
   expect(remove).toHaveBeenCalledOnce(); expect(start).not.toHaveBeenCalled();
 });
+
+it('reuses a live connection and reconnects a sleeping printer before printing', async () => {
+  const channel = { serviceUUID: '0000ff00-0000-1000-8000-00805f9b34fb', uuid: '0000ff02-0000-1000-8000-00805f9b34fb', isWritableWithResponse: true, isWritableWithoutResponse: false };
+  let live = true;
+  const device = { id: 'P1', name: 'PT', mtu: 185, cancelConnection: vi.fn(async () => {}), discoverAllServicesAndCharacteristics: vi.fn(async () => {}),
+    services: async () => [{ characteristics: async () => [channel] }], isConnected: vi.fn(async () => live) };
+  const connectToDevice = vi.fn(async () => device);
+  const manager = { connectToDevice, stopDeviceScan: async () => {}, destroy: async () => {} };
+  const exports: any = {};
+  const source = fs.readFileSync(new URL('../src/printers/ble.ts', import.meta.url), 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, {
+    exports, setTimeout, clearTimeout, Uint8Array, require: (name: string) => {
+      if (name === 'react-native-ble-plx') return { BleManager: function () { return manager; } };
+      if (name === 'react-native') return { Platform: { OS: 'ios' } };
+      if (name === 'base64-js') return {};
+      if (name === '../domain/ble') return { chooseBleChannel: (c: any[]) => c[0], bleChunkSize: () => 180, sendBleChunks: async () => {} };
+      throw new Error(name);
+    },
+  });
+  const printer = exports.getSharedBlePrinter();
+  expect(exports.getSharedBlePrinter()).toBe(printer);
+  await printer.ensure('P1'); expect(connectToDevice).toHaveBeenCalledTimes(1);
+  await printer.ensure('P1'); expect(connectToDevice).toHaveBeenCalledTimes(1);
+  live = false;
+  await printer.ensure('P1'); expect(connectToDevice).toHaveBeenCalledTimes(2);
+});

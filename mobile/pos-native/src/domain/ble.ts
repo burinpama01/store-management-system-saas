@@ -11,7 +11,18 @@ export function chooseBleChannel<T extends BleChannel>(channels: readonly T[]): 
     (c.serviceUUID.toLowerCase() === '6e400001-b5a3-f393-e0a9-e50e24dcca9e' && c.uuid.toLowerCase() === '6e400002-b5a3-f393-e0a9-e50e24dcca9e')
   ));
 }
-export async function sendBleChunks(bytes: Uint8Array, write: (chunk: Uint8Array) => Promise<void>) {
+/**
+ * Bytes per BLE write. 20 is the BLE minimum and always safe; a larger negotiated MTU lets a
+ * full receipt (tens of KB) finish in seconds instead of a minute. Writes without response have
+ * no flow control, so they stay smaller to avoid overflowing cheap printers' buffers.
+ */
+export function bleChunkSize(mtu: number | null | undefined, withResponse: boolean) {
+  const usable = Math.floor(Number(mtu) - 3);
+  if (!Number.isFinite(usable)) return 20;
+  return Math.max(20, Math.min(withResponse ? 180 : 100, usable));
+}
+export async function sendBleChunks(bytes: Uint8Array, write: (chunk: Uint8Array) => Promise<void>, chunkSize = 20) {
   if (!bytes.length || bytes.length > 1024 * 1024) throw new Error('ขนาดงานพิมพ์ Bluetooth ไม่ถูกต้อง');
-  for (let offset = 0; offset < bytes.length; offset += 20) await write(bytes.slice(offset, offset + 20));
+  const size = Math.max(20, Math.min(180, Math.floor(chunkSize) || 20));
+  for (let offset = 0; offset < bytes.length; offset += size) await write(bytes.slice(offset, offset + size));
 }

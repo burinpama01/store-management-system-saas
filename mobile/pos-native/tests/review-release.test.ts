@@ -6,7 +6,7 @@ const app = fs.readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
 const config = JSON.parse(fs.readFileSync(new URL('../app.json', import.meta.url), 'utf8')).expo;
 
 it('ships the App Review 1.0.0 feature set as build-time constants', () => {
-  expect(FEATURES).toEqual({ ai: false, delivery: false, bluetoothPrinter: false, lanPrinter: true, demoMode: false, serverOverride: false });
+  expect(FEATURES).toEqual({ ai: false, delivery: false, bluetoothPrinter: true, lanPrinter: true, demoMode: false, serverOverride: false });
   expect(config.version).toBe('1.0.0');
   expect(config.ios.infoPlist.ITSAppUsesNonExemptEncryption).toBe(false);
 });
