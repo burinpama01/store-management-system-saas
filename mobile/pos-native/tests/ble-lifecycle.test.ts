@@ -72,3 +72,30 @@ it('reuses a live connection and reconnects a sleeping printer before printing',
   live = false;
   await printer.ensure('P1'); expect(connectToDevice).toHaveBeenCalledTimes(2);
 });
+
+it('refuses a second connection attempt while one is in progress (settings and receipt share the printer)', async () => {
+  let resolve: (device: any) => void = () => {};
+  const manager = { connectToDevice: vi.fn(() => new Promise(r => { resolve = r; })), stopDeviceScan: async () => {}, destroy: async () => {} };
+  const exports: any = {};
+  const source = fs.readFileSync(new URL('../src/printers/ble.ts', import.meta.url), 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, {
+    exports, setTimeout, clearTimeout, Uint8Array, require: (name: string) => {
+      if (name === 'react-native-ble-plx') return { BleManager: function () { return manager; } };
+      if (name === 'react-native') return { Platform: { OS: 'ios' } };
+      if (name === 'base64-js') return {};
+      if (name === '../domain/ble') return { chooseBleChannel: (c: any[]) => c[0], bleChunkSize: () => 20, sendBleChunks: async () => {} };
+      throw new Error(name);
+    },
+  });
+  const printer = new exports.BlePrinter();
+  const first = printer.connect('P1');
+  await expect(printer.connect('P1')).rejects.toThrow('กำลังเชื่อมต่อ');
+  await expect(printer.print(new Uint8Array(4))).rejects.toThrow();
+  expect(manager.connectToDevice).toHaveBeenCalledTimes(1);
+  resolve({ id: 'P1', mtu: 23, cancelConnection: async () => {}, discoverAllServicesAndCharacteristics: async () => {}, services: async () => [{ characteristics: async () => [{ serviceUUID: 'ff00', uuid: 'ff02', isWritableWithResponse: true, isWritableWithoutResponse: false }] }] });
+  await expect(first).resolves.toMatchObject({ ready: true });
+  // The lock is released afterwards: a later attempt reaches the device again.
+  void printer.connect('P1').catch(() => undefined);
+  await new Promise(r => setTimeout(r, 0));
+  expect(manager.connectToDevice).toHaveBeenCalledTimes(2);
+});

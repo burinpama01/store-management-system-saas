@@ -54,3 +54,9 @@ it('shows both print buttons when WiFi and Bluetooth printers are saved, but not
  expect(both.find(n=>n.type==='ReceiptPaper')?.props.dots).toBe(384);
  expect(flatten(render('pending','b',undefined,{id:'AA:BB',name:'PT-210',dots:384})).some(n=>n.props?.accessibilityLabel==='พิมพ์ใบเสร็จผ่าน Bluetooth')).toBe(false);
 });
+it('lays out a separate paper at the Bluetooth width when the two printers differ, so nothing is scaled',()=>{
+ const papers=flatten(render('paid','b',{host:'192.168.1.20',port:9100,dots:576,cut:false},{id:'AA:BB',name:'PT-210',dots:384})).filter(n=>n.type==='ReceiptPaper');
+ expect(papers.map(p=>p.props.dots)).toEqual([576,384]);
+ const same=flatten(render('paid','b',{host:'192.168.1.20',port:9100,dots:384,cut:false},{id:'AA:BB',name:'PT-210',dots:384})).filter(n=>n.type==='ReceiptPaper');
+ expect(same).toHaveLength(1);
+});

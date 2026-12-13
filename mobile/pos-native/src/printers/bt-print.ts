@@ -9,10 +9,11 @@ import { captureRaster } from './capture';
  * first if the printer went to sleep. Never resends automatically: a partial job may have printed.
  */
 export async function printViewToBluetooth(view: RefObject<View | null>, printer: SavedBtPrinter) {
-  // Most 58/80 mm Bluetooth printers have no cutter; feed paper instead.
-  const bytes = await captureRaster(view, printer.dots, false);
   const { getSharedBlePrinter } = await import('./ble');
   const driver = getSharedBlePrinter();
+  // Connect first: fail fast when the printer is off, before rendering the image.
   await driver.ensure(printer.id);
+  // Most 58/80 mm Bluetooth printers have no cutter; feed paper instead.
+  const bytes = await captureRaster(view, printer.dots, false);
   return runPrintJob(() => driver.print(bytes));
 }

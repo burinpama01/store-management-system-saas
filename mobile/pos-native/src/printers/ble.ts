@@ -10,6 +10,7 @@ export class BlePrinter {
   private chunk = 20;
   private closed = false;
   private writing = false;
+  private connecting = false;
   private scanTimer?: ReturnType<typeof setTimeout>;
   private finishScan?: (error?: string) => void;
   private cancelStateWait?: () => void;
@@ -57,6 +58,12 @@ export class BlePrinter {
   async connect(id: string) {
     if (this.closed) throw new Error('ปิดหน้าเครื่องพิมพ์แล้ว');
     if (this.writing) throw new Error('กำลังส่งงานพิมพ์');
+    // Settings and receipts share this printer: one connection attempt at a time.
+    if (this.connecting) throw new Error('กำลังเชื่อมต่อเครื่องพิมพ์ กรุณารอสักครู่');
+    this.connecting = true;
+    try { return await this.openConnection(id); } finally { this.connecting = false; }
+  }
+  private async openConnection(id: string) {
     this.stopScan(); this.channel = undefined;
     if (this.device) await this.device.cancelConnection().catch(() => undefined);
     if (this.closed) throw new Error('ปิดหน้าเครื่องพิมพ์แล้ว');
@@ -86,7 +93,7 @@ export class BlePrinter {
   }
   async print(bytes: Uint8Array): Promise<{ confirmed: boolean }> {
     if (this.closed || !this.device || !this.channel) throw new Error('ยังไม่มีช่องส่งข้อมูลเครื่องพิมพ์ที่รองรับ');
-    if (this.writing) throw new Error('กำลังส่งงานพิมพ์');
+    if (this.writing || this.connecting) throw new Error('กำลังส่งงานพิมพ์หรือเชื่อมต่อเครื่องพิมพ์');
     this.writing = true;
     const device = this.device; const channel = this.channel; const transaction = `print-${Date.now()}`;
     const deadline = Date.now() + 180000;
