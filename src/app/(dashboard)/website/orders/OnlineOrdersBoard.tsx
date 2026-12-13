@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Printer } from "@/modules/stores/types";
 import { useConfirm } from "@/shared/components/ui/useConfirm";
-import { STATUS_LABEL, nextStatuses, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
+import { STATUS_LABEL, codRiderKey, nextStatuses, riderSettleMessage, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
 import { printKitchenForOrder, type StationPrinter } from "../../delivery/print-kitchen";
 import { RiderPicker } from "./RiderPicker";
 import { CodBeamQrPanel, CodCollectPicker, CodFailButton } from "./CodControls";
@@ -13,6 +13,7 @@ import {
   checkCodQrAction,
   listOnlineOrdersAction,
   settleCodCashAction,
+  settleRiderCodCashAction,
   startCodQrAction,
   updateOnlineOrderStatusAction,
   type OnlineOrderVM,
@@ -244,6 +245,34 @@ export function OnlineOrdersBoard(props: {
                   รับเงินคืน {baht(o.codCashPending)}
                 </button>
               ) : null}
+              {(() => {
+                // คนส่งคนเดียวกันค้างเงินสดหลายออเดอร์ → รับคืนทีเดียว (server หารายการเอง)
+                if (!o.codCashPending) return null;
+                const key = codRiderKey(o);
+                const same = orders.filter((x) => x.codCashPending && codRiderKey(x) === key);
+                // ปุ่มเดียวต่อคนส่ง — อยู่ที่การ์ดแรกของกลุ่ม
+                if (same.length < 2 || same[0].id !== o.id) return null;
+                const label = o.riderName?.trim() || "คนส่ง";
+                return (
+                  <button
+                    type="button"
+                    disabled={busyId !== null}
+                    className="btn-secondary"
+                    data-testid="cod-board-settle-rider-all"
+                    onClick={() => {
+                      setBusyId(o.id);
+                      startTransition(async () => {
+                        const res = await settleRiderCodCashAction(o.id);
+                        setMessage(riderSettleMessage(res, label, baht).text);
+                        setBusyId(null);
+                        await reload();
+                      });
+                    }}
+                  >
+                    รับทั้งหมดของ {label} ({same.length} ออเดอร์ {baht(same.reduce((sum, x) => sum + (x.codCashPending ?? 0), 0))})
+                  </button>
+                );
+              })()}
               {nextStatuses(o.status, o.fulfillment, o.paymentMethod)
                 .filter((to) => to !== "accepted" && to !== "delivery_failed")
                 .filter((to) => props.canCancel || to !== "refund_pending")

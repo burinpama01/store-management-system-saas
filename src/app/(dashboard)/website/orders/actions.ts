@@ -21,6 +21,7 @@ import { getStoreWebsite } from "@/modules/store-website/repository";
 import { logSystemEvent } from "@/modules/system/event-log";
 import {
   STATUS_LABEL,
+  codRiderKey,
   onlineOrderSettingsSchema,
   type CodCollectMethod,
   type OnlineOrderSettings,
@@ -140,6 +141,7 @@ export interface OnlineOrderVM {
   paidAt: string | null;
   createdAt: string;
   /** R2: คนส่ง (ออนไลน์ส่งถึงบ้าน) */
+  riderUserId: string | null;
   riderName: string | null;
   riderPayAmount: number | null;
   /** R3: เก็บเงินปลายทาง */
@@ -180,6 +182,7 @@ function toVM(o: OnlineOrder, closedBills: Set<string>): OnlineOrderVM {
     billClosed: o.orderId !== null && closedBills.has(o.orderId),
     paidAt: o.paidAt,
     createdAt: o.createdAt,
+    riderUserId: o.riderUserId,
     riderName: o.riderName,
     riderPayAmount: o.riderPayAmount,
     paymentMethod: o.paymentMethod,
@@ -416,56 +419,136 @@ export async function updateOnlineOrderStatusAction(
   }
 }
 
+type QueueGuardOk = Extract<Awaited<ReturnType<typeof queueGuard>>, { error: null }>;
+
 /**
- * R3: คนส่งกลับร้านพร้อมเงินสดเก็บปลายทาง → ปิดบิลเงินสดเข้ารอบเงินสดที่เปิดอยู่
+ * รับเงินสดเก็บปลายทางคืน 1 ออเดอร์ (ใช้ร่วม: รายออเดอร์ / ทั้งหมดของคนส่ง)
  * กันกดซ้ำ: ปิดบิลก่อน (RPC ปิดซ้ำไม่ได้) แล้วจอง cod_settled_at แบบมีเงื่อนไข
  */
+async function settleOneCodCash(g: QueueGuardOk, id: string): Promise<{ ok: boolean; amount: number; orderCode: string; error: string | null }> {
+  const order = await getOnlineOrderForStore(g.ctx.storeId, id);
+  if (!order || order.paymentMethod !== "cod" || order.codCollectedMethod !== "cash") return { ok: false, amount: 0, orderCode: "", error: "ไม่พบเงินค้างของออเดอร์นี้" };
+  const amount = order.codCashHeld ?? order.total;
+  if (order.codSettledAt) return { ok: true, amount: 0, orderCode: order.orderCode, error: null };
+  if (!order.orderId) return { ok: false, amount, orderCode: order.orderCode, error: "ไม่พบบิลของออเดอร์นี้" };
+  const service = await createSupabaseServiceClient();
+  const { data: bill } = await service.from("orders").select("status").eq("id", order.orderId).maybeSingle();
+  if (bill?.status !== "paid") {
+    const closed = await addPaymentAndClose(order.orderId, g.ctx.storeId, g.user.id, {
+      method: "cash",
+      amount,
+      receivedAmount: amount,
+      changeAmount: 0,
+      reference: `COD:${order.orderCode}`,
+    });
+    if (closed.error) {
+      log("error", "settleCodCash", `ปิดบิลเงินสดเก็บปลายทางไม่สำเร็จ ${order.orderCode}: ${closed.error.userMessage}`, g, { onlineOrderId: id });
+      return { ok: false, amount, orderCode: order.orderCode, error: `ปิดบิลไม่สำเร็จ: ${closed.error.userMessage}` };
+    }
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- คอลัมน์ใหม่
+  const { error: settleErr } = await (service as never as { from: (t: string) => any })
+    .from("online_orders")
+    .update({ cod_settled_at: new Date().toISOString(), cod_settled_by: g.user.id, updated_at: new Date().toISOString() })
+    .eq("id", id)
+    .eq("store_id", g.ctx.storeId)
+    .is("cod_settled_at", null);
+  if (settleErr) {
+    // บิลปิดแล้ว (เงินเข้ารอบ) แต่ยังไม่ได้ติดว่ารับคืน — กดซ้ำได้ (บิล paid แล้วไม่ปิดซ้ำ) จึงไม่ log ว่าสำเร็จ
+    log("error", "settleCodCash", `ปิดบิลแล้วแต่บันทึกรับเงินคืน ${order.orderCode} ไม่สำเร็จ: ${settleErr.message}`, g, { onlineOrderId: id });
+    return { ok: false, amount, orderCode: order.orderCode, error: "ปิดบิลแล้ว แต่บันทึกรับเงินคืนไม่สำเร็จ — กดรับเงินคืนอีกครั้ง" };
+  }
+  log("info", "settleCodCash", `รับเงินสดเก็บปลายทางคืน ${order.orderCode} ฿${amount} จาก ${order.riderName ?? "คนส่ง"}`, g, {
+    onlineOrderId: id,
+    riderUserId: order.riderUserId,
+    amount,
+  });
+  return { ok: true, amount, orderCode: order.orderCode, error: null };
+}
+
+/** R3: คนส่งกลับร้านพร้อมเงินสดเก็บปลายทาง → ปิดบิลเงินสดเข้ารอบเงินสดที่เปิดอยู่ */
 export async function settleCodCashAction(id: string): Promise<ActionResult> {
   try {
     if (!UUID_RE.test(id)) return { ok: false, error: "ไม่พบออเดอร์" };
     const g = await queueGuard();
     if (g.error !== null) return { ok: false, error: g.error };
     if (!g.resolved.can("pos.use")) return { ok: false, error: "ต้องมีสิทธิ์ใช้ POS เพื่อรับเงิน" };
-    const order = await getOnlineOrderForStore(g.ctx.storeId, id);
-    if (!order || order.paymentMethod !== "cod" || order.codCollectedMethod !== "cash") return { ok: false, error: "ไม่พบเงินค้างของออเดอร์นี้" };
-    if (order.codSettledAt) return { ok: true, error: null };
-    if (!order.orderId) return { ok: false, error: "ไม่พบบิลของออเดอร์นี้" };
-    const service = await createSupabaseServiceClient();
-    const { data: bill } = await service.from("orders").select("status").eq("id", order.orderId).maybeSingle();
-    if (bill?.status !== "paid") {
-      const closed = await addPaymentAndClose(order.orderId, g.ctx.storeId, g.user.id, {
-        method: "cash",
-        amount: order.codCashHeld ?? order.total,
-        receivedAmount: order.codCashHeld ?? order.total,
-        changeAmount: 0,
-        reference: `COD:${order.orderCode}`,
-      });
-      if (closed.error) {
-        log("error", "settleCodCash", `ปิดบิลเงินสดเก็บปลายทางไม่สำเร็จ ${order.orderCode}: ${closed.error.userMessage}`, g, { onlineOrderId: id });
-        return { ok: false, error: `ปิดบิลไม่สำเร็จ: ${closed.error.userMessage}` };
-      }
-    }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- คอลัมน์ใหม่
-    const { error: settleErr } = await (service as never as { from: (t: string) => any })
-      .from("online_orders")
-      .update({ cod_settled_at: new Date().toISOString(), cod_settled_by: g.user.id, updated_at: new Date().toISOString() })
-      .eq("id", id)
-      .eq("store_id", g.ctx.storeId)
-      .is("cod_settled_at", null);
-    if (settleErr) {
-      // บิลปิดแล้ว (เงินเข้ารอบ) แต่ยังไม่ได้ติดว่ารับคืน — กดซ้ำได้ (บิล paid แล้วไม่ปิดซ้ำ) จึงไม่ log ว่าสำเร็จ
-      log("error", "settleCodCash", `ปิดบิลแล้วแต่บันทึกรับเงินคืน ${order.orderCode} ไม่สำเร็จ: ${settleErr.message}`, g, { onlineOrderId: id });
-      return { ok: false, error: "ปิดบิลแล้ว แต่บันทึกรับเงินคืนไม่สำเร็จ — กดรับเงินคืนอีกครั้ง" };
-    }
-    log("info", "settleCodCash", `รับเงินสดเก็บปลายทางคืน ${order.orderCode} ฿${order.codCashHeld ?? order.total} จาก ${order.riderName ?? "คนส่ง"}`, g, {
-      onlineOrderId: id,
-      riderUserId: order.riderUserId,
-      amount: order.codCashHeld ?? order.total,
-    });
-    revalidatePath("/website/orders");
-    return { ok: true, error: null };
+    const res = await settleOneCodCash(g, id);
+    if (res.ok) revalidatePath("/website/orders");
+    return { ok: res.ok, error: res.error };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "รับเงินไม่สำเร็จ" };
+  }
+}
+
+/** รับทั้งหมดครั้งละไม่เกินกี่ใบ (ทีละใบ ~4 query — กันเกินเวลา function) */
+const RIDER_SETTLE_MAX = 30;
+
+export interface SettleRiderCodCashResult {
+  ok: boolean;
+  settledCount: number;
+  settledAmount: number;
+  /** ออเดอร์ที่ยังค้าง (รับไม่สำเร็จ) — กดซ้ำได้ */
+  failed: { orderCode: string; error: string }[];
+  error: string | null;
+}
+
+/**
+ * รับเงินคืนทั้งหมดของคนส่งคนเดียวกับออเดอร์ anchorId (คนส่งยื่นเงินมาก้อนเดียว)
+ * server หารายการเอง (ไม่เชื่อรายการจาก client) · ทีละออเดอร์ตามลำดับ — แต่ละใบปิดบิลของตัวเอง
+ * ใบไหนล้มก็ลองใบถัดไปต่อ (อีกเครื่องอาจรับใบนั้นไปพร้อมกัน) · ครั้งละไม่เกิน RIDER_SETTLE_MAX ใบ (กัน timeout)
+ */
+export async function settleRiderCodCashAction(anchorId: string): Promise<SettleRiderCodCashResult> {
+  const empty = (error: string): SettleRiderCodCashResult => ({ ok: false, settledCount: 0, settledAmount: 0, failed: [], error });
+  try {
+    if (!UUID_RE.test(anchorId)) return empty("ไม่พบออเดอร์");
+    const g = await queueGuard();
+    if (g.error !== null) return empty(g.error);
+    if (!g.resolved.can("pos.use")) return empty("ต้องมีสิทธิ์ใช้ POS เพื่อรับเงิน");
+    const held = await listCodCashHeld(g.ctx.storeId, 100);
+    const anchor = held.find((h) => h.id === anchorId);
+    if (!anchor) return empty("ไม่พบเงินค้างของออเดอร์นี้ — อาจรับคืนไปแล้ว");
+    const key = codRiderKey(anchor);
+    const all = held.filter((h) => codRiderKey(h) === key);
+    const group = all.slice(0, RIDER_SETTLE_MAX);
+    const remaining = all.length - group.length;
+    const riderLabel = anchor.riderName?.trim() || "คนส่ง";
+    let settledCount = 0;
+    let settledAmount = 0;
+    const failed: { orderCode: string; error: string }[] = [];
+    for (const item of group) {
+      const res = await settleOneCodCash(g, item.id).catch((e: unknown) => ({
+        ok: false,
+        amount: item.amount,
+        orderCode: item.orderCode,
+        error: e instanceof Error ? e.message : "รับเงินไม่สำเร็จ",
+      }));
+      if (res.ok) {
+        if (res.amount > 0) settledCount += 1;
+        settledAmount += res.amount;
+        continue;
+      }
+      failed.push({ orderCode: item.orderCode, error: res.error ?? "รับเงินไม่สำเร็จ" });
+    }
+    log(
+      failed.length > 0 ? "warn" : "info",
+      "settleRiderCodCash",
+      `รับเงินคืนทั้งหมดของ ${riderLabel}: สำเร็จ ${settledCount} ออเดอร์ ฿${settledAmount}${failed.length > 0 ? ` · ค้าง ${failed.length} (${failed.map((f) => f.orderCode).join(", ")})` : ""}`,
+      g,
+      { riderUserId: anchor.riderUserId, riderName: anchor.riderName, orderIds: group.map((h) => h.id), settledAmount, failed },
+    );
+    if (settledCount > 0) revalidatePath("/website/orders");
+    const error =
+      failed.length > 0
+        ? settledCount === 0
+          ? failed[0].error
+          : `รับไม่ครบ — ค้าง ${failed.map((f) => f.orderCode).join(", ")} (${failed[0].error})`
+        : remaining > 0
+          ? `ยังเหลืออีก ${remaining} ออเดอร์ — กดรับทั้งหมดอีกครั้ง`
+          : null;
+    return { ok: failed.length === 0 && remaining === 0, settledCount, settledAmount, failed, error };
+  } catch (e) {
+    return empty(e instanceof Error ? e.message : "รับเงินไม่สำเร็จ");
   }
 }
 

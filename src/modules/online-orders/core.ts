@@ -312,3 +312,26 @@ export interface PricedLine {
   kitchenStationId: string | null;
   kitchenStationName: string | null;
 }
+
+/**
+ * กลุ่มคนส่งของเงินค้าง: ใช้ user id ถ้ามี (ชื่อซ้ำกันได้) ไม่มีค่อยใช้ชื่อ
+ * ไม่รู้ทั้งคู่ = กลุ่มของออเดอร์เดียว (ห้ามรวมเงินของคนส่งที่ไม่รู้ว่าใครเข้าด้วยกัน)
+ */
+export function codRiderKey(item: { id: string; riderUserId: string | null; riderName: string | null }): string {
+  if (item.riderUserId) return `u:${item.riderUserId}`;
+  const name = item.riderName?.trim();
+  return name ? `n:${name}` : `o:${item.id}`;
+}
+
+/** ข้อความหลังกด "รับเงินคืนทั้งหมดของคนส่ง" — ไม่มีใบไหนต้องรับแล้ว (อีกเครื่องรับไปก่อน) ไม่ใช่ความล้มเหลว */
+export function riderSettleMessage(
+  res: { ok: boolean; settledCount: number; settledAmount: number; error: string | null },
+  riderLabel: string,
+  formatBaht: (n: number) => string,
+): { tone: "ok" | "error"; text: string } {
+  if (res.settledCount === 0) {
+    return res.error ? { tone: "error", text: res.error } : { tone: "ok", text: `เงินของ ${riderLabel} รับคืนครบแล้ว` };
+  }
+  const done = `รับเงินสดคืนจาก ${riderLabel} ${res.settledCount} ออเดอร์ รวม ${formatBaht(res.settledAmount)} — ปิดบิลเข้าลิ้นชักแล้ว`;
+  return res.error ? { tone: "error", text: `${done} · ${res.error}` } : { tone: "ok", text: done };
+}

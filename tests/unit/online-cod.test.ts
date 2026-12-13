@@ -114,8 +114,9 @@ describe("R3 เก็บเงินปลายทาง — ฝั่งร�
   });
 
   it("รับเงินสดคืน: ปิดบิลเงินสด (pos.use) แล้วจอง cod_settled_at แบบมีเงื่อนไข", () => {
-    const settle = actions.slice(actions.indexOf("export async function settleCodCashAction"));
-    expect(settle).toContain('g.resolved.can("pos.use")');
+    // ขั้นรับคืนแยกเป็น settleOneCodCash (ใช้ร่วมกับ "รับทั้งหมดของคนส่ง") — action ตรวจสิทธิ์แล้วเรียก
+    const settle = actions.slice(actions.indexOf("async function settleOneCodCash"));
+    expect(actions.slice(actions.indexOf("export async function settleCodCashAction"))).toContain('g.resolved.can("pos.use")');
     expect(settle).toContain('method: "cash",');
     expect(settle).toContain('.is("cod_settled_at", null)');
   });
