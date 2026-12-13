@@ -42,5 +42,7 @@ it('native splash ไม่ค้าง: ป้องกันปิดเอง
   expect(index).toContain('preventAutoHideAsync');
   expect(index).toContain('MOTION.splashFallbackMs');
   expect(read('../src/Splash.tsx')).toContain('SplashScreen.hideAsync()');
+  // ระหว่างจางหาย VoiceOver ต้องเข้าถึงหน้าข้างใต้ได้
+  expect(read('../src/Splash.tsx')).toContain('accessibilityViewIsModal={!leaving}');
   expect(read('../App.tsx')).toContain('useEffect(() => { if (!starting) onReady(); }, [starting]);');
 });

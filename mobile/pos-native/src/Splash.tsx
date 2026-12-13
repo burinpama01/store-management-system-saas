@@ -18,7 +18,7 @@ export function AppSplash({ ready, onFinish }: { ready: boolean; onFinish: () =>
   const breathe = useRef(new Animated.Value(0)).current;
   const extra = useRef(new Animated.Value(0)).current;
   const exit = useRef(new Animated.Value(0)).current;
-  const dots = [useRef(new Animated.Value(0)).current, useRef(new Animated.Value(0)).current, useRef(new Animated.Value(0)).current];
+  const dots = useRef([new Animated.Value(0), new Animated.Value(0), new Animated.Value(0)]).current;
   const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export function AppSplash({ ready, onFinish }: { ready: boolean; onFinish: () =>
     breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.035] }),
     exit.interpolate({ inputRange: [0, 1], outputRange: [1, reduced ? 1 : 1.08] }),
   );
-  return <Animated.View pointerEvents={leaving ? 'none' : 'auto'} accessibilityViewIsModal style={[styles.fill, { opacity: exit.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}
+  return <Animated.View pointerEvents={leaving ? 'none' : 'auto'} accessibilityViewIsModal={!leaving} style={[styles.fill, { opacity: exit.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}
     // แสดงหน้านี้แล้วจึงปิด native splash — กันจอขาวว่างตอนสลับ
     onLayout={() => { void SplashScreen.hideAsync().catch(() => undefined); }}>
     {/* โลโก้จางหายก่อนพื้นหลัง — รูปมีพื้นขาวของตัวเอง ถ้าจางพร้อมกันจะเห็นเป็นกรอบสี่เหลี่ยมทับหน้าถัดไป */}
