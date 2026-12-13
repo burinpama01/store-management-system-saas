@@ -11,7 +11,11 @@ export type CouponRejectionReason =
   | "coupon_customer_usage_limit"
   | "coupon_customer_required"
   | "coupon_manual_discount_conflict"
-  | "coupon_invalid_discount";
+  | "coupon_invalid_discount"
+  | "coupon_delivery_only";
+
+/** คูปองลดอะไร: items = ค่าอาหาร · delivery = ค่าส่ง (สั่งออนไลน์แบบส่งถึงบ้านเท่านั้น) */
+export type CouponAppliesTo = "items" | "delivery";
 
 export interface CouponPolicy {
   id: string;
@@ -32,6 +36,8 @@ export interface CouponPolicy {
   stackableWithManualDiscount?: boolean;
   /** ใช้ในหน้าสั่งออนไลน์ได้ (ร้านต้องเปิดรับคูปองออนไลน์ด้วย) */
   allowOnline?: boolean;
+  /** ไม่ระบุ = items (คูปองเดิม) */
+  appliesTo?: CouponAppliesTo;
 }
 
 export interface CouponEvaluationInput {

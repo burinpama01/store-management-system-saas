@@ -458,7 +458,17 @@ export function OrderApp(props: {
             {fulfillment === "delivery" && (
               <div className="flex justify-between">
                 <span>ค่าส่ง{quote?.distanceKm != null ? ` (${quote.distanceKm.toFixed(1)} กม.)` : ""}</span>
-                <span>{quote?.ok ? baht(quote.deliveryFee) : "—"}</span>
+                <span className={quote?.ok && quote.deliveryDiscount > 0 ? "text-stone-400 line-through" : undefined}>
+                  {quote?.ok ? baht(quote.deliveryFee) : "—"}
+                </span>
+              </div>
+            )}
+            {quote?.ok && quote.deliveryDiscount > 0 && (
+              <div className="flex justify-between text-emerald-700" data-testid="order-delivery-discount">
+                <span>
+                  {quote.deliveryDiscount >= quote.deliveryFee ? "ส่งฟรี" : "ลดค่าส่ง"} (คูปอง{quote.coupon ? ` ${quote.coupon.code}` : ""})
+                </span>
+                <span>−{baht(quote.deliveryDiscount)}</span>
               </div>
             )}
             <div className="mt-1 flex justify-between text-base font-bold">

@@ -23,6 +23,8 @@ export interface CouponSaveInput {
   customerIds?: string[];
   stackableWithManualDiscount?: boolean;
   allowOnline?: boolean;
+  /** ลดค่าอาหาร (items) หรือค่าส่ง (delivery — บังคับใช้สั่งออนไลน์ได้) */
+  appliesTo?: "items" | "delivery";
   isActive?: boolean;
 }
 
@@ -46,6 +48,8 @@ function mapCoupon(row: CouponRow, redeemedCount: number, customerRedeemedCount:
     stackableWithManualDiscount: row.stackable_with_manual_discount,
     // ก่อน migration 20261219120000 ไม่มีคอลัมน์ = ถือว่าใช้ได้ (ค่าเริ่มต้น)
     allowOnline: row.allow_online ?? true,
+    // ก่อน migration 20261226120000 ไม่มีคอลัมน์ = ลดค่าอาหาร
+    appliesTo: (row as { applies_to?: string | null }).applies_to === "delivery" ? "delivery" : "items",
   };
 }
 
@@ -179,6 +183,10 @@ export async function saveCoupon(input: CouponSaveInput) {
     is_active: input.isActive ?? existingCoupon?.is_active ?? true,
     // ส่งเฉพาะตอนแก้จากฟอร์มที่มีช่องนี้ — คูปองใหม่ใช้ค่าเริ่มต้นของ DB (ใช้ออนไลน์ได้)
     ...(input.allowOnline !== undefined ? { allow_online: input.allowOnline } : {}),
+    // คอลัมน์ใหม่ (20261226120000) — ส่งเฉพาะเมื่อฟอร์มระบุ · คูปองค่าส่งต้องใช้ออนไลน์ได้ (DB check)
+    ...(input.appliesTo !== undefined
+      ? { applies_to: input.appliesTo, ...(input.appliesTo === "delivery" ? { allow_online: true } : {}) }
+      : {}),
     updated_at: new Date().toISOString(),
   };
 

@@ -64,6 +64,7 @@ function couponErrorMessage(reason: string): string {
     coupon_customer_required: "ต้องเลือกลูกค้าก่อนใช้คูปองนี้",
     coupon_manual_discount_conflict: "คูปองนี้ใช้ร่วมกับส่วนลดท้ายบิลไม่ได้",
     coupon_invalid_discount: "มูลค่าคูปองไม่ถูกต้อง",
+    coupon_delivery_only: "คูปองนี้ใช้กับสั่งออนไลน์แบบส่งถึงบ้านเท่านั้น",
   };
   return messages[reason] ?? "คูปองนี้ใช้ไม่ได้";
 }

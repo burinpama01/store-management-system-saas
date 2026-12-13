@@ -3,7 +3,8 @@ import type { CouponPolicy, CouponRejectionReason } from "@/modules/promotions/t
 
 /**
  * คูปองในหน้าสั่งออนไลน์ (ส่วนที่ไม่แตะฐานข้อมูล) — ใช้กติกาคูปองเดิมของ POS (evaluateCouponForCart)
- * · ลดเฉพาะค่าอาหาร ไม่ลดค่าส่ง · ยอดชำระหลังลดต้องเหลืออย่างน้อย 1 บาท (QR พร้อมเพย์จ่าย 0 ไม่ได้)
+ * · คูปองค่าอาหาร (items) ลดค่าอาหาร · คูปองค่าส่ง (delivery) ลดค่าส่งเท่านั้น (ส่งถึงบ้านที่มีค่าส่ง)
+ * · ยอดชำระหลังลดต้องเหลืออย่างน้อย 1 บาท (QR พร้อมเพย์จ่าย 0 ไม่ได้)
  */
 
 export const MIN_ONLINE_TOTAL = 1;
@@ -30,10 +31,21 @@ export const COUPON_REASON_MESSAGE: Record<CouponRejectionReason, string> = {
   coupon_customer_required: "คูปองนี้ใช้ได้เฉพาะสมาชิก — สั่งผ่านหน้าสมาชิกของร้าน",
   coupon_manual_discount_conflict: "คูปองนี้ใช้ร่วมกับส่วนลดอื่นไม่ได้",
   coupon_invalid_discount: "คูปองนี้ใช้กับรายการนี้ไม่ได้",
+  coupon_delivery_only: "คูปองนี้ใช้กับสั่งออนไลน์แบบส่งถึงบ้านเท่านั้น",
 };
 
 export type OnlineCouponResult =
-  | { ok: true; couponId: string; code: string; name: string; discount: number }
+  | {
+      ok: true;
+      couponId: string;
+      code: string;
+      name: string;
+      /** ส่วนลดค่าอาหาร */
+      discount: number;
+      /** ส่วนลดค่าส่ง (คูปองค่าส่ง) */
+      deliveryDiscount: number;
+      appliesTo: "items" | "delivery";
+    }
   | { ok: false; code: string; error: string };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -53,6 +65,8 @@ export function evaluateOnlineCoupon(input: {
   storeId: string;
   subtotal: number;
   deliveryFee: number;
+  /** ไม่ระบุ = รับที่ร้าน (คูปองค่าส่งใช้ไม่ได้) */
+  fulfillment?: "pickup" | "delivery";
   customerId: string | null;
   now?: Date;
 }): OnlineCouponResult {
@@ -60,8 +74,15 @@ export function evaluateOnlineCoupon(input: {
   if (!code || !input.coupon) return { ok: false, code, error: "ไม่พบคูปองนี้" };
   if (!input.coupon.allowOnline) return { ok: false, code, error: "คูปองนี้ใช้ได้ที่หน้าร้านเท่านั้น" };
 
+  const forDelivery = input.coupon.appliesTo === "delivery";
+  if (forDelivery) {
+    if (input.fulfillment !== "delivery") return { ok: false, code, error: "คูปองนี้ใช้กับส่งถึงบ้านเท่านั้น" };
+    if (input.deliveryFee <= 0) return { ok: false, code, error: "ออเดอร์นี้ส่งฟรีอยู่แล้ว" };
+  }
+
+  // ตรวจเงื่อนไขร่วม (วันที่/ขั้นต่ำค่าอาหาร/สิทธิ์/สมาชิก) ด้วยกติกาเดิม — คูปองค่าส่งส่งเป็น items เพื่อผ่านด่าน "เฉพาะออนไลน์"
   const result = evaluateCouponForCart({
-    coupon: input.coupon,
+    coupon: forDelivery ? { ...input.coupon, appliesTo: "items" } : input.coupon,
     cart: { storeId: input.storeId, subtotal: input.subtotal, discount: 0 },
     code,
     customerId: input.customerId,
@@ -75,16 +96,25 @@ export function evaluateOnlineCoupon(input: {
     return { ok: false, code, error: message };
   }
 
-  // ยอดชำระ = ค่าอาหาร − ส่วนลด + ค่าส่ง ต้อง ≥ 1 บาท → ตัดส่วนลดส่วนเกิน
+  // ยอดชำระ = ค่าอาหาร − ส่วนลด + ค่าส่ง − ส่วนลดค่าส่ง ต้อง ≥ 1 บาท → ตัดส่วนลดส่วนเกิน
   const maxDiscount = round2(Math.max(0, input.subtotal + input.deliveryFee - MIN_ONLINE_TOTAL));
+  if (forDelivery) {
+    const raw =
+      input.coupon.discountType === "percentage"
+        ? (input.deliveryFee * Math.min(100, Math.max(0, input.coupon.discountValue))) / 100
+        : input.coupon.discountValue;
+    const deliveryDiscount = round2(Math.min(raw, input.deliveryFee, maxDiscount));
+    if (!Number.isFinite(deliveryDiscount) || deliveryDiscount <= 0) return { ok: false, code, error: COUPON_REASON_MESSAGE.coupon_invalid_discount };
+    return { ok: true, couponId: input.coupon.id, code, name: input.coupon.name, discount: 0, deliveryDiscount, appliesTo: "delivery" };
+  }
   const discount = round2(Math.min(result.discount, maxDiscount));
   if (discount <= 0) return { ok: false, code, error: COUPON_REASON_MESSAGE.coupon_invalid_discount };
-  return { ok: true, couponId: input.coupon.id, code, name: input.coupon.name, discount };
+  return { ok: true, couponId: input.coupon.id, code, name: input.coupon.name, discount, deliveryDiscount: 0, appliesTo: "items" };
 }
 
-/** ยอดชำระหลังหักคูปอง */
-export function onlineOrderTotal(subtotal: number, discount: number, deliveryFee: number): number {
-  return round2(subtotal - discount + deliveryFee);
+/** ยอดชำระหลังหักคูปอง (ส่วนลดค่าอาหาร + ส่วนลดค่าส่ง) */
+export function onlineOrderTotal(subtotal: number, discount: number, deliveryFee: number, deliveryDiscount = 0): number {
+  return round2(subtotal - discount + deliveryFee - Math.min(deliveryFee, Math.max(0, deliveryDiscount)));
 }
 
 // ---------- ด่านเดาโค้ด (หน้าเว็บสาธารณะ) ----------

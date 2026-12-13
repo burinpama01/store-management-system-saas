@@ -56,10 +56,13 @@ export interface OnlineOrder {
   codCashHeld: number | null;
   codSettledAt: string | null;
   failureReason: string | null;
-  /** คูปองที่ใช้ (total = subtotal − discount + deliveryFee) */
+  /** คูปองที่ใช้ (total = subtotal − discount + deliveryFee − deliveryDiscount) */
   couponId: string | null;
   couponCode: string | null;
+  /** ส่วนลดค่าอาหาร */
   discount: number;
+  /** ส่วนลดค่าส่ง (คูปองส่งฟรี/ลดค่าส่ง) — deliveryFee ยังเป็นค่าส่งเต็ม */
+  deliveryDiscount: number;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- แถวดิบจาก service client
@@ -107,6 +110,7 @@ function toOrder(row: any): OnlineOrder {
     couponId: row.coupon_id ?? null,
     couponCode: row.coupon_code ?? null,
     discount: Number(row.discount ?? 0) || 0,
+    deliveryDiscount: Number(row.delivery_discount ?? 0) || 0,
   };
 }
 
@@ -743,6 +747,7 @@ export async function findOnlineCouponPolicy(
     // คอลัมน์ใหม่ (20261219120000) — ยังไม่มี = ไม่ให้ใช้ออนไลน์
     // โค้ดสิทธิ์ระดับสมาชิก/รางวัลภารกิจ ต้องยืนยันสมาชิกกับพนักงาน → ใช้ที่หน้าร้านเท่านั้น
     allowOnline: row.allow_online === true && !row.member_tier_benefit_id && !row.store_mission_id,
+    appliesTo: row.applies_to === "delivery" ? "delivery" : "items",
   };
 }
 

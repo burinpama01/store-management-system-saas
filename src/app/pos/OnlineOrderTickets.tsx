@@ -320,6 +320,20 @@ export function OnlineOrderTicketDialog({
               <span className="tabular-nums">{baht(order.deliveryFee)}</span>
             </li>
           )}
+          {order.discount > 0 && (
+            <li className="flex justify-between py-1.5 text-emerald-700">
+              <span>คูปอง {order.couponCode ?? ""}</span>
+              <span className="tabular-nums">−{baht(order.discount)}</span>
+            </li>
+          )}
+          {order.deliveryDiscount > 0 && (
+            <li className="flex justify-between py-1.5 text-emerald-700">
+              <span>
+                {order.deliveryDiscount >= order.deliveryFee ? "ส่งฟรี" : "ลดค่าส่ง"} · คูปอง {order.couponCode ?? ""}
+              </span>
+              <span className="tabular-nums">−{baht(order.deliveryDiscount)}</span>
+            </li>
+          )}
         </ul>
 
         <div className="mt-3 space-y-1 rounded-lg bg-gray-50 p-3 text-sm">

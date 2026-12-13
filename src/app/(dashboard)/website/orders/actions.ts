@@ -45,6 +45,7 @@ import {
 } from "@/modules/online-orders/repository";
 
 type ActionResult = { ok: boolean; error: string | null };
+const round2 = (n: number) => Math.round(n * 100) / 100;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** คิวออนไลน์: พนักงานที่จัดการออเดอร์ QR/เดลิเวอรีได้ + องค์กรยัง Enterprise ที่มี Payment Gateway */
@@ -133,6 +134,8 @@ export interface OnlineOrderVM {
   subtotal: number;
   deliveryFee: number;
   discount: number;
+  /** ส่วนลดค่าส่ง (คูปองส่งฟรี/ลดค่าส่ง) */
+  deliveryDiscount: number;
   couponCode: string | null;
   total: number;
   orderId: string | null;
@@ -176,6 +179,7 @@ function toVM(o: OnlineOrder, closedBills: Set<string>): OnlineOrderVM {
     subtotal: o.subtotal,
     deliveryFee: o.deliveryFee,
     discount: o.discount,
+    deliveryDiscount: o.deliveryDiscount,
     couponCode: o.couponCode,
     total: o.total,
     orderId: o.orderId,
@@ -261,6 +265,7 @@ export async function acceptOnlineOrderAction(id: string): Promise<{ ok: boolean
         `ออนไลน์ ${order.orderCode} · ${label}`,
         `${order.customerName} ${order.customerPhone}`,
         order.deliveryFee > 0 ? `ค่าส่ง ${order.deliveryFee.toFixed(2)}` : null,
+        order.deliveryDiscount > 0 ? `ลดค่าส่ง ${order.deliveryDiscount.toFixed(2)} (คูปอง ${order.couponCode ?? ""})` : null,
         order.note,
       ]
         .filter(Boolean)
@@ -287,13 +292,19 @@ export async function acceptOnlineOrderAction(id: string): Promise<{ ok: boolean
           subtotal: order.subtotal,
           total: order.total,
           // คูปองที่ลูกค้าใช้ตอนสั่ง — รายงานส่วนลด/คูปองตรงกับบิล POS
-          ...(order.couponId && order.discount > 0
-            ? {
-                discount: order.discount,
-                discount_note: `คูปอง ${order.couponCode ?? ""}`.trim().slice(0, 200),
-                coupon_id: order.couponId,
-                coupon_discount_amount: order.discount,
-              }
+          // 1 คูปอง/ออเดอร์: ลดค่าอาหาร (discount) หรือ ลดค่าส่ง (deliveryDiscount) อย่างใดอย่างหนึ่ง
+          // ลดค่าส่ง = ส่วนลดท้ายบิล · total = รายการ + ค่าส่ง − ส่วนลดค่าส่ง
+          ...(order.couponId && (order.discount > 0 || order.deliveryDiscount > 0)
+            ? (() => {
+                const isDelivery = order.deliveryDiscount > 0;
+                const amount = round2(order.discount + order.deliveryDiscount);
+                return {
+                  discount: amount,
+                  discount_note: `${isDelivery ? "คูปองค่าส่ง" : "คูปอง"} ${order.couponCode ?? ""}`.trim().slice(0, 200),
+                  coupon_id: order.couponId,
+                  coupon_discount_amount: amount,
+                };
+              })()
             : {}),
           note,
           qr_order_source: false,
