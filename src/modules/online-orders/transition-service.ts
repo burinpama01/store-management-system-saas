@@ -6,6 +6,7 @@ import { createSupabaseServiceClient } from "@/server/integrations/supabase/serv
 import { logSystemEvent } from "@/modules/system/event-log";
 import { isOpsManagerRole } from "@/modules/operations/access";
 import { STATUS_LABEL, canTransition, computeRiderPay, type CodCollectMethod, type OnlineOrderStatus } from "./core";
+import { notifyCodCollected } from "./notify";
 import {
   getOnlineOrderForStore,
   getOnlineOrderSettings,
@@ -142,6 +143,8 @@ export async function performOnlineOrderTransition(
         ? `เก็บปลายทาง ${order.orderCode} ฿${order.total} (${codMethod === "cash" ? "เงินสดค้างที่คนส่ง" : codMethod === "beam" ? "Beam QR ปิดบิลแล้ว" : "โอน ปิดบิลแล้ว"})`
         : `เก็บปลายทาง ${order.orderCode} ส่งไม่สำเร็จ: ${String(patch.failure_reason)}`,
       g, { onlineOrderId: id, codMethod: codMethod ?? null, riderUserId: order.riderUserId });
+    // แจ้งร้านว่าไรเดอร์รับเงินแล้ว (หลังเปลี่ยนสถานะสำเร็จจริง — CAS กันแจ้งซ้ำ)
+    if (to === "completed" && codMethod) notifyCodCollected(order, codMethod, g.user.id);
   }
   if (to === "out_for_delivery" && patch.rider_user_id) {
     log("info", "assignOnlineOrderRider", `ออเดอร์ออนไลน์ ${order.orderCode}: คนส่ง ${String(patch.rider_name)}`, g, {

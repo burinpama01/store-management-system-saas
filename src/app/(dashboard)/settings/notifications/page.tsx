@@ -60,6 +60,7 @@ const TYPE_LABELS: Record<NotificationType, string> = {
   salary_advance_request: "พนักงานขอเบิกเงิน",
   pass_purchase: "ลูกค้าซื้อแพ็กล่วงหน้าออนไลน์",
   ad_order: "มีคนลงโฆษณาบนจอร้าน (จ่ายแล้ว)",
+  cod_collected: "ไรเดอร์รับเงินเก็บปลายทางแล้ว",
   test: "ข้อความทดสอบ",
 };
 

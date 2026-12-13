@@ -25,7 +25,8 @@ export type NotificationType =
   | "new_online_order"
   | "salary_advance_request"
   | "pass_purchase"
-  | "ad_order";
+  | "ad_order"
+  | "cod_collected";
 
 export interface NotificationPayload {
   type: NotificationType;
@@ -63,6 +64,7 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   "salary_advance_request",
   "pass_purchase",
   "ad_order",
+  "cod_collected",
 ];
 
 export const NOTIFICATION_CHANNELS: NotificationChannel[] = ["line", "telegram", "push"];

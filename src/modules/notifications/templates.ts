@@ -63,6 +63,10 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: Record<
     title: "มีคนลงโฆษณาบนจอร้าน",
     message: "{advertiser} ลง {packageName} ยอด {amount} — {statusText}",
   },
+  cod_collected: {
+    title: "ไรเดอร์รับเงินแล้ว {amount}",
+    message: "{rider} เก็บปลายทาง {orderNumber} · {method}",
+  },
   test: { title: "ข้อความทดสอบ", message: "[TEST] notification พร้อมใช้งาน" },
 };
 
@@ -93,6 +97,7 @@ export const NOTIFICATION_TEMPLATE_VARS: Record<NotificationType, string[]> = {
   salary_advance_request: ["store", "employeeName", "amount", "payMethod", "reason", "earned", "remaining"],
   pass_purchase: ["store", "planName", "amount", "credits"],
   ad_order: ["store", "advertiser", "packageName", "amount", "statusText"],
+  cod_collected: ["store", "rider", "orderNumber", "amount", "method"],
   test: ["store"],
 };
 

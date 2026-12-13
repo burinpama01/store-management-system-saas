@@ -658,6 +658,34 @@ export async function listAwaitingOnlineOrders(storeId: string): Promise<{ id: s
   return ((data ?? []) as { id: string; order_code: string }[]).map((r) => ({ id: r.id, orderCode: r.order_code }));
 }
 
+export interface CodCashHeldItem {
+  id: string;
+  orderCode: string;
+  riderName: string | null;
+  amount: number;
+}
+
+/** เก็บปลายทางเป็นเงินสดที่ยังค้างที่คนส่ง (ส่งสำเร็จแล้วแต่ยังไม่กดรับเงินคืน) — POS ถามพร้อมรอบ 15 วิ */
+export async function listCodCashHeld(storeId: string): Promise<CodCashHeldItem[]> {
+  const db: LooseClient = await createSupabaseServiceClient();
+  const { data } = await db
+    .from("online_orders")
+    .select("id, order_code, rider_name, cod_cash_held, total")
+    .eq("store_id", storeId)
+    .eq("status", "completed")
+    .eq("payment_method", "cod")
+    .eq("cod_collected_method", "cash")
+    .is("cod_settled_at", null)
+    .order("completed_at", { ascending: true })
+    .limit(20);
+  return ((data ?? []) as { id: string; order_code: string; rider_name: string | null; cod_cash_held: unknown; total: unknown }[]).map((r) => ({
+    id: r.id,
+    orderCode: r.order_code,
+    riderName: r.rider_name ?? null,
+    amount: Number(r.cod_cash_held ?? r.total) || 0,
+  }));
+}
+
 // ---------- คูปอง (หน้าสั่งออนไลน์) ----------
 
 /** ค้นคูปองของร้านด้วยรหัส (service client — หน้าสาธารณะไม่มี session) พร้อมจำนวนที่ใช้ไปแล้ว */

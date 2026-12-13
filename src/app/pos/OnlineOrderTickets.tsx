@@ -58,11 +58,16 @@ function moneyLabel(o: OnlineOrderVM): string {
   return `เก็บปลายทาง ${baht(o.total)}`;
 }
 
+/** เงินสดเก็บปลายทางที่ค้างที่คนส่ง (จากรอบถาม 15 วิ) */
+export type CodCashHeld = Awaited<ReturnType<typeof pendingOnlineOrdersAction>>["cashHeld"][number];
+
 export function useOnlineOrderTickets(enabled: boolean) {
   const [orders, setOrders] = useState<OnlineOrderVM[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** ออเดอร์ที่รอร้านกดรับ (จากการถามทุก 15 วิ) — ใช้เตือนเสียง/แถบบนหน้าขาย */
   const [awaiting, setAwaiting] = useState<{ id: string; orderCode: string }[]>([]);
+  /** เงินสดที่คนส่งถือไว้ ยังไม่คืนร้าน — แถบเตือนสีเขียวบนหน้าขาย */
+  const [cashHeld, setCashHeld] = useState<CodCashHeld[]>([]);
   /** เวลาที่ถามล่าสุด — ใช้คิดว่า "แตะดูแล้ว" หมดอายุหรือยัง (ไม่เรียก Date.now ระหว่าง render) */
   const [awaitingAt, setAwaitingAt] = useState(0);
   const activeRef = useRef(0);
@@ -106,8 +111,10 @@ export function useOnlineOrderTickets(enabled: boolean) {
       const res = await pendingOnlineOrdersAction().catch(() => null);
       if (cancelled || !res || res.error) return;
       setAwaiting(res.orders);
+      setCashHeld(res.cashHeld ?? []);
       setAwaitingAt(Date.now());
-      const key = res.orders.map((o) => o.id).join(",");
+      // เงินสดค้างเปลี่ยน (คนส่งเพิ่งกดสำเร็จ / รับเงินคืนแล้ว) ก็โหลดตั๋วใหม่ — ปุ่มรับเงินคืนอยู่ในตั๋ว
+      const key = [...res.orders.map((o) => o.id), "|", ...(res.cashHeld ?? []).map((c) => c.id)].join(",");
       if (key !== knownAwaitingRef.current) {
         knownAwaitingRef.current = key;
         void refresh();
@@ -127,7 +134,7 @@ export function useOnlineOrderTickets(enabled: boolean) {
     };
   }, [enabled, refresh]);
 
-  return { orders, error, refresh, awaiting, awaitingAt };
+  return { orders, error, refresh, awaiting, awaitingAt, cashHeld };
 }
 
 /** หมวด "ออนไลน์" ในแถบตั๋ว */
@@ -424,6 +431,37 @@ export function OnlineOrderAlertBanner({ orders, onOpen }: { orders: { id: strin
     >
       🌐 ออเดอร์ออนไลน์ใหม่ {first.orderCode}
       {orders.length > 1 ? ` (+${orders.length - 1})` : ""} — แตะเพื่อเปิด
+    </button>
+  );
+}
+
+/**
+ * แถบเงินสดเก็บปลายทางที่ค้างที่คนส่ง — อยู่จนกว่าแคชเชียร์กด "รับเงินคืน" (ไม่มีเสียง/ไม่กะพริบ)
+ * belowAlert = มีแถบออเดอร์ใหม่สีส้มอยู่ด้านบน → เลื่อนลงไม่ให้ทับ
+ */
+export function CodCashHeldBanner({
+  items,
+  belowAlert,
+  onOpen,
+}: {
+  items: CodCashHeld[];
+  belowAlert: boolean;
+  onOpen: (id: string) => void;
+}) {
+  if (items.length === 0) return null;
+  const first = items[0];
+  const total = items.reduce((sum, c) => sum + c.amount, 0);
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(first.id)}
+      className={`fixed left-1/2 z-[44] flex min-h-11 max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full bg-emerald-600 px-5 text-sm font-bold text-white shadow-xl ring-4 ring-emerald-200 ${belowAlert ? "top-[4.25rem]" : "top-3"}`}
+      data-testid="cod-cash-held-alert"
+    >
+      <span className="truncate">
+        💵 เงินสดค้างที่คนส่ง {first.riderName?.trim() || "คนส่ง"} {baht(first.amount)}
+        {items.length > 1 ? ` (+${items.length - 1} รวม ${baht(total)})` : ""} — แตะเพื่อรับเงินคืน
+      </span>
     </button>
   );
 }

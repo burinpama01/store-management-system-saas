@@ -84,7 +84,7 @@ import type { MemberPass, PassSaleProduct } from "@/modules/prepaid-passes/types
 import { cartHasPassItems, formatPassExpiry, isPassCartItem, passLineExtraPrice } from "@/modules/prepaid-passes/rules";
 import type { QrOrderView } from "@/modules/qr-ordering/types";
 import { TABLE_BILL_LABEL, tableBillLabel } from "@/modules/pos/table-ticket";
-import { OnlineOrderAlertBanner, OnlineOrderTicketDialog, OnlineOrderTicketList, useOnlineOrderTickets } from "./OnlineOrderTickets";
+import { CodCashHeldBanner, OnlineOrderAlertBanner, OnlineOrderTicketDialog, OnlineOrderTicketList, useOnlineOrderTickets } from "./OnlineOrderTickets";
 import { useRepeatingAlert } from "@/shared/notifications/alert-sound";
 import type { Printer, ReceiptSettings } from "@/modules/stores/types";
 import { printReceiptWithFallback, type ReceiptPrintResult } from "@/modules/printing/receipt-printer";
@@ -227,6 +227,8 @@ interface Props {
 
 /** แตะดูออเดอร์ออนไลน์แล้วไม่กดรับ — เตือนใหม่หลังจากนี้ */
 const ONLINE_ACK_SNOOZE_MS = 60_000;
+/** แตะดูเงินสดค้างที่คนส่งแล้ว — ซ่อนแถบไว้ก่อนเท่านี้ (ยังไม่รับเงินคืน แถบกลับมาเอง) */
+const COD_CASH_ACK_SNOOZE_MS = 10 * 60_000;
 
 const POS_TICKET_STORAGE_PREFIX = "storeos.pos.tickets";
 
@@ -4079,7 +4081,25 @@ export function PosTerminal({
     refresh: refreshOnlineOrders,
     awaiting: onlineAwaiting,
     awaitingAt: onlineAwaitingAt,
+    cashHeld: onlineCashHeld,
   } = useOnlineOrderTickets(onlineOrdersEnabled);
+  // เงินสดเก็บปลายทางค้างที่คนส่ง → แถบสีเขียว (ไม่มีเสียง) · แตะดูแล้วซ่อน 10 นาที (คนส่งอาจคืนเงินตอนเลิกกะ ไม่บังจอทั้งวัน)
+  const [ackCashAt, setAckCashAt] = useState<Record<string, number>>({});
+  const visibleCashHeld = onlineCashHeld.filter((c) => {
+    const at = ackCashAt[c.id];
+    return at === undefined || onlineAwaitingAt - at > COD_CASH_ACK_SNOOZE_MS;
+  });
+  const openCashHeldOrder = (id: string) => {
+    setAckCashAt((prev) => {
+      // updater บริสุทธิ์ (ไม่อ่าน state นอก prev) · ตัดรายการที่พ้นช่วงซ่อนแล้วทิ้ง ไม่สะสมทั้งวัน
+      const now = Date.now();
+      const next: Record<string, number> = {};
+      for (const [key, at] of Object.entries(prev)) if (now - at <= COD_CASH_ACK_SNOOZE_MS) next[key] = at;
+      next[id] = now;
+      return next;
+    });
+    setOnlineFocusId(id);
+  };
   // ออเดอร์ออนไลน์รอรับที่ยังไม่มีใครแตะดู → แถบเตือน + เสียงซ้ำ (แคชเชียร์ไม่มีสิทธิ์เห็นแจ้งเตือนกลาง)
   // แตะดูแล้วปิดโดยไม่กดรับ → เงียบ 60 วิ แล้วเตือนใหม่ (กันร้านเงียบเพราะแค่เปิดดู)
   const [ackOnlineAt, setAckOnlineAt] = useState<Record<string, number>>({});
@@ -6359,6 +6379,9 @@ export function PosTerminal({
       </PosUtilitySheet>
 
       {onlineOrdersEnabled && <OnlineOrderAlertBanner orders={unackOnline} onOpen={openOnlineOrder} />}
+      {onlineOrdersEnabled && (
+        <CodCashHeldBanner items={visibleCashHeld} belowAlert={unackOnline.length > 0} onOpen={openCashHeldOrder} />
+      )}
       {focusedOnlineOrder && (
         <OnlineOrderTicketDialog
           key={focusedOnlineOrder.id}
