@@ -178,6 +178,7 @@ describe("push notification channel", () => {
       "salary_advance_request",
       "pass_purchase",
       "ad_order",
+      "cod_collected",
     ]);
     for (const type of managementOnly) {
       expect(isPushRecipientRole(type, "cashier")).toBe(false);

@@ -1,6 +1,45 @@
 import { notifyOwnerSafely } from "@/modules/notifications/dispatcher";
 import { logSystemEvent } from "@/modules/system/event-log";
+import type { CodCollectMethod } from "./core";
 import { claimOnlineOrderNotification, getOnlineOrderById, type OnlineOrder } from "./repository";
+
+const COD_METHOD_TEXT: Record<CodCollectMethod, string> = {
+  cash: "เงินสด (ค้างที่คนส่ง — กดรับเงินคืนเมื่อได้เงิน)",
+  bank_transfer: "โอน (ปิดบิลแล้ว)",
+  beam: "Beam QR (ปิดบิลแล้ว)",
+};
+
+/**
+ * แจ้งเจ้าของ/ผู้จัดการว่าไรเดอร์รับเงินเก็บปลายทางแล้ว — เรียกหลังเปลี่ยนสถานะเป็น "สำเร็จ" ได้จริงเท่านั้น
+ * (เปลี่ยนสถานะเป็น CAS from→to จึงเกิดครั้งเดียวต่อออเดอร์ ไม่ต้องมีคอลัมน์กันซ้ำ)
+ * push ถึงเฉพาะผู้บริหาร (cod_collected ไม่อยู่ใน STAFF_PUSH) · แคชเชียร์เห็นเงินสดค้างจากแถบบน POS แทน
+ */
+export function notifyCodCollected(
+  order: Pick<OnlineOrder, "id" | "organizationId" | "storeId" | "orderCode" | "total" | "riderName">,
+  method: CodCollectMethod,
+  actorUserId: string,
+): void {
+  const rider = order.riderName?.trim() || "คนส่ง";
+  const amount = `฿${order.total.toFixed(2)}`;
+  notifyOwnerSafely({
+    type: "cod_collected",
+    organizationId: order.organizationId,
+    storeId: order.storeId,
+    title: `ไรเดอร์รับเงินแล้ว ${amount}`,
+    message: `${rider} เก็บปลายทาง ${order.orderCode} · ${COD_METHOD_TEXT[method]}`,
+    metadata: { onlineOrderId: order.id, orderNumber: order.orderCode, amount, rider, method: COD_METHOD_TEXT[method], codMethod: method },
+  });
+  void logSystemEvent({
+    level: "info",
+    source: "online-orders",
+    action: "codCollectedNotify",
+    message: `แจ้งร้าน: ${rider} รับเงินเก็บปลายทาง ${order.orderCode} ${amount} (${method})`,
+    organizationId: order.organizationId,
+    storeId: order.storeId,
+    actorUserId,
+    context: { onlineOrderId: order.id, total: order.total, codMethod: method },
+  });
+}
 
 /**
  * แจ้งร้านว่ามีออเดอร์ออนไลน์ที่จ่ายแล้ว — ครั้งเดียวต่อออเดอร์ (claim notified_at)

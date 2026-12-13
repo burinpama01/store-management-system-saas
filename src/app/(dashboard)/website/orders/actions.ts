@@ -31,6 +31,8 @@ import {
   getAttendanceOrigin,
   getOnlineOrderSettings,
   listAwaitingOnlineOrders,
+  listCodCashHeld,
+  type CodCashHeldItem,
   listRiderCandidates,
   type RiderCandidate,
   getOnlineOrderForStore,
@@ -444,12 +446,17 @@ export async function settleCodCashAction(id: string): Promise<ActionResult> {
       }
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- คอลัมน์ใหม่
-    await (service as never as { from: (t: string) => any })
+    const { error: settleErr } = await (service as never as { from: (t: string) => any })
       .from("online_orders")
       .update({ cod_settled_at: new Date().toISOString(), cod_settled_by: g.user.id, updated_at: new Date().toISOString() })
       .eq("id", id)
       .eq("store_id", g.ctx.storeId)
       .is("cod_settled_at", null);
+    if (settleErr) {
+      // บิลปิดแล้ว (เงินเข้ารอบ) แต่ยังไม่ได้ติดว่ารับคืน — กดซ้ำได้ (บิล paid แล้วไม่ปิดซ้ำ) จึงไม่ log ว่าสำเร็จ
+      log("error", "settleCodCash", `ปิดบิลแล้วแต่บันทึกรับเงินคืน ${order.orderCode} ไม่สำเร็จ: ${settleErr.message}`, g, { onlineOrderId: id });
+      return { ok: false, error: "ปิดบิลแล้ว แต่บันทึกรับเงินคืนไม่สำเร็จ — กดรับเงินคืนอีกครั้ง" };
+    }
     log("info", "settleCodCash", `รับเงินสดเก็บปลายทางคืน ${order.orderCode} ฿${order.codCashHeld ?? order.total} จาก ${order.riderName ?? "คนส่ง"}`, g, {
       onlineOrderId: id,
       riderUserId: order.riderUserId,
@@ -488,13 +495,33 @@ export async function checkCodQrAction(id: string, gatewayPaymentId: string): Pr
 /**
  * POS: ออเดอร์ออนไลน์ที่รอรับ (ถามทุก 15 วิ) — แคชเชียร์ไม่มีสิทธิ์อ่านตารางแจ้งเตือน (manager+)
  * จึงใช้ทางนี้แทน realtime · guard เบา (สิทธิ์จัดการออเดอร์) ไม่อ่าน billing ทุกรอบ
+ * + cashHeld: เงินสดเก็บปลายทางที่ยังค้างที่คนส่ง (แถบเตือนให้แคชเชียร์กด "รับเงินคืน")
  */
-export async function pendingOnlineOrdersAction(): Promise<{ orders: { id: string; orderCode: string }[]; error: string | null }> {
+export async function pendingOnlineOrdersAction(): Promise<{
+  orders: { id: string; orderCode: string }[];
+  cashHeld: CodCashHeldItem[];
+  error: string | null;
+}> {
   try {
     const { ctx, resolved } = await getResolvedCurrentPermissions();
-    if (!resolved.can("orders.manage_qr")) return { orders: [], error: "ไม่มีสิทธิ์จัดการออเดอร์ออนไลน์" };
-    return { orders: await listAwaitingOnlineOrders(ctx.storeId), error: null };
+    if (!resolved.can("orders.manage_qr")) return { orders: [], cashHeld: [], error: "ไม่มีสิทธิ์จัดการออเดอร์ออนไลน์" };
+    // เงินสดค้างล้ม ต้องไม่พาแถบ "ออเดอร์ใหม่" (เตือนหลักของแคชเชียร์) ล้มตาม — คืนรายการว่างแทน
+    const [orders, cashHeld] = await Promise.all([
+      listAwaitingOnlineOrders(ctx.storeId),
+      listCodCashHeld(ctx.storeId).catch((e: unknown): CodCashHeldItem[] => {
+        void logSystemEvent({
+          level: "warn",
+          source: "online-orders",
+          action: "listCodCashHeld",
+          message: `โหลดเงินสดค้างที่คนส่งไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`,
+          organizationId: ctx.organizationId,
+          storeId: ctx.storeId,
+        });
+        return [];
+      }),
+    ]);
+    return { orders, cashHeld, error: null };
   } catch (e) {
-    return { orders: [], error: e instanceof Error ? e.message : "โหลดไม่สำเร็จ" };
+    return { orders: [], cashHeld: [], error: e instanceof Error ? e.message : "โหลดไม่สำเร็จ" };
   }
 }

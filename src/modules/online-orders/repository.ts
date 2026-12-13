@@ -191,6 +191,8 @@ async function getStoredOnlineOrderSettings(storeId: string): Promise<OnlineOrde
     codMaxPerBill: data.cod_max_per_bill === undefined || data.cod_max_per_bill === null ? 500 : Number(data.cod_max_per_bill),
     codTierCaps: parseTierCaps(data.cod_tier_caps),
     codRequireOtp: data.cod_require_otp === undefined || data.cod_require_otp === null ? true : Boolean(data.cod_require_otp),
+    // คอลัมน์ 20261225120000 — ยังไม่มี/ค่าแปลก = เตือน (ไม่บล็อกการปิดรอบโดยไม่ได้ตั้ง)
+    codCashCloseMode: data.cod_cash_close_mode === "block" ? "block" : "warn",
     // คอลัมน์คูปอง (20261219120000) — ยังไม่มี = ปิด
     couponsEnabled: Boolean(data.coupons_enabled ?? false),
     minOrder: Number(data.min_order),
@@ -229,6 +231,7 @@ export async function saveOnlineOrderSettings(input: {
       cod_max_per_bill: s.codMaxPerBill,
       cod_tier_caps: s.codTierCaps,
       cod_require_otp: s.codRequireOtp,
+      cod_cash_close_mode: s.codCashCloseMode,
       coupons_enabled: s.couponsEnabled,
       min_order: s.minOrder,
       prep_minutes: s.prepMinutes,
@@ -656,6 +659,42 @@ export async function listAwaitingOnlineOrders(storeId: string): Promise<{ id: s
     .order("created_at", { ascending: true })
     .limit(20);
   return ((data ?? []) as { id: string; order_code: string }[]).map((r) => ({ id: r.id, orderCode: r.order_code }));
+}
+
+export interface CodCashHeldItem {
+  id: string;
+  orderCode: string;
+  riderName: string | null;
+  amount: number;
+}
+
+/** เก็บปลายทางเป็นเงินสดที่ยังค้างที่คนส่ง (ส่งสำเร็จแล้วแต่ยังไม่กดรับเงินคืน) — POS ถามพร้อมรอบ 15 วิ */
+export async function listCodCashHeld(storeId: string): Promise<CodCashHeldItem[]> {
+  const db: LooseClient = await createSupabaseServiceClient();
+  const { data } = await db
+    .from("online_orders")
+    .select("id, order_code, rider_name, cod_cash_held, total")
+    .eq("store_id", storeId)
+    .eq("status", "completed")
+    .eq("payment_method", "cod")
+    .eq("cod_collected_method", "cash")
+    .is("cod_settled_at", null)
+    .order("completed_at", { ascending: true })
+    .limit(20);
+  return ((data ?? []) as { id: string; order_code: string; rider_name: string | null; cod_cash_held: unknown; total: unknown }[]).map((r) => ({
+    id: r.id,
+    orderCode: r.order_code,
+    riderName: r.rider_name ?? null,
+    amount: Number(r.cod_cash_held ?? r.total) || 0,
+  }));
+}
+
+/** ปิดรอบเงินสด: เงินสดค้างที่คนส่ง + โหมดของร้าน (เตือน/บล็อก) — ไม่มีเงินค้างไม่อ่านตั้งค่า */
+export async function getCodCashCloseState(storeId: string): Promise<{ mode: "warn" | "block"; items: CodCashHeldItem[] }> {
+  const items = await listCodCashHeld(storeId);
+  if (items.length === 0) return { mode: "warn", items };
+  const settings = await getStoredOnlineOrderSettings(storeId);
+  return { mode: settings.codCashCloseMode, items };
 }
 
 // ---------- คูปอง (หน้าสั่งออนไลน์) ----------
