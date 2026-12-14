@@ -1,4 +1,5 @@
 import { withDataClient } from "@/shared/services/data-client";
+import { formatClosingTime } from "@/modules/reports/closing-summary";
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
 import { DEFAULT_THEME } from "@/modules/theme/presets";
 import { mapError } from "@/shared/utils/error";
@@ -36,6 +37,8 @@ function mapStore(row: StoreRow): Store {
     voiceCommandEnabled: row.voice_command_enabled ?? false,
     voiceAiFallbackEnabled: row.voice_ai_fallback_enabled ?? false,
     notificationVoiceEnabled: row.notification_voice_enabled ?? false,
+    dailySummaryEmailEnabled: row.daily_summary_email_enabled ?? true,
+    closingTime: formatClosingTime(row.closing_time) || undefined,
     qrOrderingMode: row.qr_ordering_mode,
     tableOpenPolicy: row.table_open_policy,
     serviceButtons: parseServiceButtons(row.qr_service_buttons),
@@ -45,6 +48,7 @@ function mapStore(row: StoreRow): Store {
     musicLicenseNote: row.music_license_note ?? undefined,
     dineInDurationMinutes: row.dine_in_duration_minutes,
     dineInNoExpiry: row.dine_in_no_expiry,
+    tableOpenAutoTicket: row.table_open_auto_ticket ?? true,
     themePresetId: row.theme_preset_id ?? DEFAULT_THEME.presetId,
     themePrimaryColor: row.theme_primary_color ?? DEFAULT_THEME.primaryColor,
     themePrimaryStrongColor: row.theme_primary_strong_color ?? DEFAULT_THEME.primaryStrongColor,
@@ -135,6 +139,8 @@ function mapPrinter(row: PrinterRow): Printer {
       row.hub_usb_identity && typeof row.hub_usb_identity === "object" && !Array.isArray(row.hub_usb_identity)
         ? ((row.hub_usb_identity as Record<string, unknown>).queueName as string | undefined) ?? undefined
         : undefined,
+    feedLines: row.feed_lines ?? null,
+    ticketCopies: row.ticket_copies ?? null,
     paperWidth: row.paper_width,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -178,6 +184,8 @@ export interface UpdateStoreInput {
   logoUrl?: string | null;
   currencyCode?: string;
   timezone?: string;
+  /** "HH:MM" หรือ null = ไม่ใช้เวลาปิดร้าน; undefined = ไม่แตะค่าเดิม */
+  closingTime?: string | null;
   locale?: string;
   buffetEnabled?: boolean;
   qrOrderingEnabled?: boolean;
@@ -186,6 +194,7 @@ export interface UpdateStoreInput {
   musicRequestEnabled?: boolean;
   dineInDurationMinutes?: number;
   dineInNoExpiry?: boolean;
+  tableOpenAutoTicket?: boolean;
   themePresetId?: string;
   themePrimaryColor?: string;
   themePrimaryStrongColor?: string;
@@ -221,6 +230,7 @@ export async function updateStore(storeId: string, organizationId: string, input
       logo_url: input.logoUrl,
       currency_code: input.currencyCode,
       timezone: input.timezone,
+      closing_time: input.closingTime,
       locale: input.locale,
       buffet_enabled: input.buffetEnabled,
       qr_ordering_enabled: input.qrOrderingEnabled,
@@ -229,6 +239,7 @@ export async function updateStore(storeId: string, organizationId: string, input
       music_request_enabled: input.musicRequestEnabled,
       dine_in_duration_minutes: input.dineInDurationMinutes,
       dine_in_no_expiry: input.dineInNoExpiry,
+      table_open_auto_ticket: input.tableOpenAutoTicket,
       theme_preset_id: input.themePresetId,
       theme_primary_color: input.themePrimaryColor,
       theme_primary_strong_color: input.themePrimaryStrongColor,
@@ -256,6 +267,25 @@ export async function setStoreNotificationVoiceEnabled(
   const { error } = await supabase
     .from("stores")
     .update({ notification_voice_enabled: enabled, updated_at: new Date().toISOString() })
+    .eq("id", storeId)
+    .eq("organization_id", organizationId);
+  if (error) return { ok: false, error: mapError(error).userMessage };
+  return { ok: true, error: null };
+}
+
+/**
+ * เปิด/ปิดการรวมร้านนี้ในอีเมลสรุปยอดรายวันที่ส่งถึงเจ้าขององค์กร
+ * แยกจาก updateStore ด้วยเหตุผลเดียวกับสวิตช์เสียงพูด — กดจากหน้าตั้งค่าแจ้งเตือนตัวเดียว
+ */
+export async function setStoreDailySummaryEmailEnabled(
+  storeId: string,
+  organizationId: string,
+  enabled: boolean,
+) {
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from("stores")
+    .update({ daily_summary_email_enabled: enabled, updated_at: new Date().toISOString() })
     .eq("id", storeId)
     .eq("organization_id", organizationId);
   if (error) return { ok: false, error: mapError(error).userMessage };

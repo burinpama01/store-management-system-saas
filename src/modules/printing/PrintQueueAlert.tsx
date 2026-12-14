@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { resolveUnknownPrintJobFromPosAction } from "@/app/pos/actions";
+import { QUEUE_HEALTH_POLL_MS } from "./queue-health-poll";
 
 /**
  * แถบเตือน "งานพิมพ์ที่ต้องตรวจสอบ" บนหน้าขาย
@@ -21,7 +22,6 @@ interface UnknownJob {
   createdAt: string;
 }
 
-const POLL_INTERVAL_MS = 25_000;
 
 function jobLabel(kind: UnknownJob["jobKind"]): string {
   if (kind === "station_ticket") return "ตั๋วครัว";
@@ -38,13 +38,29 @@ export function PrintQueueAlert() {
 
   useEffect(() => {
     let alive = true;
+    // ร้านที่ไม่ได้ใช้ Print Hub (server ตอบ hubInUse=false) → หยุดโพลถาวรจนกว่าจะโหลดหน้าใหม่
+    // เดิมโพลทุก 25 วิทุกหน้าขายทุกร้าน ทั้งที่งานเข้าคิว Hub เป็น 0 (แผน Print Hub Reduction v1 — R1)
+    let stopped = false;
+    let id: ReturnType<typeof setInterval> | null = null;
+
+    const stop = () => {
+      stopped = true;
+      if (id !== null) clearInterval(id);
+      id = null;
+    };
 
     // subscribe แบบ polling: setState เกิดใน callback ของ fetch ไม่ใช่ในตัว effect
     const poll = () => {
+      if (stopped || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
       fetch("/api/print/queue-health", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
-        .then((data: { unknownJobList?: UnknownJob[] } | null) => {
+        .then((data: { hubInUse?: boolean; unknownJobList?: UnknownJob[] } | null) => {
           if (!alive || !data) return;
+          if (data.hubInUse === false) {
+            stop();
+            setJobs([]);
+            return;
+          }
           setJobs(Array.isArray(data.unknownJobList) ? data.unknownJobList : []);
         })
         .catch(() => {
@@ -52,11 +68,17 @@ export function PrintQueueAlert() {
         });
     };
 
+    const onVisible = () => {
+      if (document.visibilityState === "visible") poll();
+    };
+
     poll();
-    const id = setInterval(poll, POLL_INTERVAL_MS);
+    id = setInterval(poll, QUEUE_HEALTH_POLL_MS);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       alive = false;
-      clearInterval(id);
+      stop();
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 

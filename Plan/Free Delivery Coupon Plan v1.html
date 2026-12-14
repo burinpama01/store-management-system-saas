@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แผนคูปองส่งฟรี / ลดค่าส่ง v1</title>
+<style>
+  :root { --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb; --brand:#0f766e; --brand-soft:#ccfbf1; --warn:#b45309; --warn-soft:#fef3c7; --bad:#b91c1c; --bad-soft:#fee2e2; --ok:#15803d; --ok-soft:#dcfce7; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Sarabun","Noto Sans Thai",system-ui,sans-serif; color:var(--ink); background:#f8fafc; line-height:1.65; }
+  header { background:linear-gradient(135deg,#0f766e,#0e7490); color:#fff; padding:32px 24px; }
+  header h1 { margin:0 0 6px; font-size:28px; }
+  header p { margin:0; opacity:.9; }
+  .badge { display:inline-block; padding:2px 10px; border-radius:999px; font-size:13px; font-weight:700; background:#fff3; margin-right:6px; }
+  main { max-width:1040px; margin:0 auto; padding:24px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:14px; padding:20px 22px; margin-bottom:18px; }
+  h2 { margin:0 0 12px; font-size:20px; color:var(--brand); }
+  h3 { margin:16px 0 6px; font-size:16px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { border-bottom:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#f1f5f9; }
+  code { background:#f1f5f9; padding:1px 6px; border-radius:6px; font-size:13px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:14px; }
+  .card { border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .note { background:var(--warn-soft); border-left:4px solid var(--warn); padding:10px 14px; border-radius:8px; font-size:14px; }
+  .good { background:var(--ok-soft); border-left:4px solid var(--ok); padding:10px 14px; border-radius:8px; font-size:14px; }
+  .q { background:#eef2ff; border-left:4px solid #4f46e5; padding:10px 14px; border-radius:8px; font-size:14px; margin:8px 0; }
+  .phone { width:300px; border:10px solid #111827; border-radius:28px; background:#fff; padding:14px; margin:auto; font-size:13px; }
+  .row { display:flex; justify-content:space-between; padding:3px 0; }
+  .strike { text-decoration:line-through; color:var(--muted); }
+  .green { color:var(--ok); font-weight:700; }
+  .pill { display:inline-block; background:var(--brand-soft); color:var(--brand); padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700; }
+  .btn { display:block; text-align:center; background:var(--brand); color:#fff; border-radius:10px; padding:9px; font-weight:700; margin-top:10px; }
+  .form { border:1px dashed #94a3b8; border-radius:12px; padding:14px; font-size:14px; }
+  .seg { display:flex; gap:6px; margin:6px 0 10px; }
+  .seg span { flex:1; text-align:center; border:1px solid var(--line); border-radius:8px; padding:6px; }
+  .seg .on { background:var(--brand); color:#fff; border-color:var(--brand); }
+  .input { border:1px solid var(--line); border-radius:8px; padding:6px 10px; margin:4px 0 10px; color:var(--muted); }
+  ol li, ul li { margin:3px 0; }
+  .phase { border-left:4px solid var(--brand); padding-left:12px; margin:12px 0; }
+</style>
+</head>
+<body>
+<header>
+  <span class="badge">แผน v1</span><span class="badge">สถานะ: รออนุมัติ</span>
+  <h1>คูปองส่งฟรี / ลดค่าส่ง (สั่งออนไลน์)</h1>
+  <p>14 ธ.ค. 2026 · StoreOS · ต่อจากคูปองในสั่งออนไลน์ (PR#196) และเดลิเวอรี่ร้าน v3</p>
+</header>
+<main>
+
+<section>
+  <h2>1. ตอนนี้เป็นอย่างไร</h2>
+  <table>
+    <tr><th>เรื่อง</th><th>ปัจจุบัน</th></tr>
+    <tr><td>คูปอง (หน้า ลูกค้า › คูปอง)</td><td>ลดเป็น <b>บาท</b> หรือ <b>%</b> ได้ แต่ลด <b>เฉพาะค่าอาหาร</b> (<code>coupon.ts</code>) ใช้ได้ทั้ง POS และสั่งออนไลน์</td></tr>
+    <tr><td>ส่งฟรีของร้าน</td><td>ตั้งได้ 2 แบบ: ส่งฟรีเมื่อยอดค่าอาหารถึง X บาท / ส่งฟรี X กม. แรก (ใช้กับทุกคน ไม่ใช่คูปอง)</td></tr>
+    <tr><td>ยอดชำระ</td><td><code>total = ค่าอาหาร − ส่วนลด + ค่าส่ง</code> ต้องเหลืออย่างน้อย 1 บาท</td></tr>
+    <tr><td>บิล POS</td><td>ค่าส่งไม่ใช่รายการสินค้า รวมอยู่ใน <code>orders.total</code> และเขียนไว้ใน note · ส่วนลดคูปองลงที่ <code>orders.discount</code> + <code>coupon_id</code></td></tr>
+    <tr><td>รายได้คนส่ง</td><td><code>% × ค่าอาหาร</code> (+ ค่าส่งเต็มจำนวน ถ้าเปิด “บวกค่าส่งให้คนส่ง”)</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>2. สิ่งที่จะทำ</h2>
+  <p>คูปองแต่ละใบเลือกได้ว่า <b>ลดค่าอาหาร</b> (แบบเดิม) หรือ <b>ลดค่าส่ง</b> ถ้าเลือกลดค่าส่ง จะเลือกได้ 3 แบบ:</p>
+  <div class="grid">
+    <div class="card"><span class="pill">ส่งฟรี</span><p>ค่าส่ง = 0 (ลดค่าส่ง 100%)</p></div>
+    <div class="card"><span class="pill">ลดค่าส่ง ฿X</span><p>ลดค่าส่งไม่เกิน X บาท ไม่ทำให้ค่าส่งติดลบ</p></div>
+    <div class="card"><span class="pill">ลดค่าส่ง X%</span><p>เช่น ลดครึ่งหนึ่ง (50%)</p></div>
+  </div>
+  <h3>กติกา</h3>
+  <ul>
+    <li>คูปองลดค่าส่ง <b>ใช้ได้เฉพาะสั่งออนไลน์แบบส่งถึงบ้าน</b> ไม่ใช้กับ POS, ร้านขายของชำ หรือแอป POS (ระบบตอบว่า “คูปองนี้ใช้กับสั่งออนไลน์แบบส่งถึงบ้านเท่านั้น”)</li>
+    <li>ใช้คูปองได้ 1 ใบต่อออเดอร์เหมือนเดิม จึงใช้คูปองลดค่าอาหารพร้อมคูปองส่งฟรีในออเดอร์เดียวกันไม่ได้</li>
+    <li>ถ้าค่าส่งเป็น 0 อยู่แล้ว (เช่น ยอดถึงเกณฑ์ส่งฟรีของร้าน หรืออยู่ในระยะส่งฟรี) ระบบจะไม่ใช้คูปองและไม่นับสิทธิ์ แจ้ง “ออเดอร์นี้ส่งฟรีอยู่แล้ว”</li>
+    <li>ใช้กติกาเดิมทั้งหมด: ยอดขั้นต่ำ (คิดจากค่าอาหาร), วันเริ่ม/หมดอายุ, จำนวนสิทธิ์รวม/ต่อคน, เฉพาะสมาชิก, ด่านเดารหัส</li>
+    <li>ยอดชำระยังต้องเหลืออย่างน้อย 1 บาท ถ้าค่าอาหารเป็น 0 ไม่เป็นปัญหา เพราะระบบบังคับยอดขั้นต่ำอยู่แล้ว</li>
+    <li>ยอดเพดานเก็บเงินปลายทางคิดจากยอดหลังหักส่วนลดแล้ว</li>
+  </ul>
+</section>
+
+<section>
+  <h2>3. หน้าตา (mockup)</h2>
+  <div class="grid">
+    <div>
+      <h3>ร้านสร้างคูปอง (ลูกค้า › คูปอง)</h3>
+      <div class="form">
+        <div>ชื่อคูปอง</div><div class="input">ส่งฟรีต้อนรับปีใหม่</div>
+        <div>รหัส</div><div class="input">FREESHIP</div>
+        <div>ลดอะไร</div>
+        <div class="seg"><span>ค่าอาหาร</span><span class="on">ค่าส่ง</span></div>
+        <div>แบบ</div>
+        <div class="seg"><span class="on">ส่งฟรี</span><span>ลด ฿</span><span>ลด %</span></div>
+        <div>ยอดค่าอาหารขั้นต่ำ</div><div class="input">150</div>
+        <div style="font-size:12px;color:var(--muted)">ใช้ได้เฉพาะสั่งออนไลน์แบบส่งถึงบ้าน (ช่อง “ใช้ในสั่งออนไลน์” ถูกเปิดและล็อกไว้)</div>
+      </div>
+    </div>
+    <div>
+      <h3>ลูกค้าใส่คูปองในหน้าสั่ง</h3>
+      <div class="phone">
+        <div class="row"><span>ค่าอาหาร</span><span>฿180</span></div>
+        <div class="row"><span>ค่าส่ง (3.2 กม.)</span><span class="strike">฿35</span></div>
+        <div class="row"><span>คูปอง FREESHIP · ส่งฟรี</span><span class="green">−฿35</span></div>
+        <hr>
+        <div class="row"><b>ยอดชำระ</b><b>฿180</b></div>
+        <div class="btn">ชำระด้วย QR</div>
+      </div>
+    </div>
+    <div>
+      <h3>ตั๋วออนไลน์ใน POS และหน้าหลังร้าน</h3>
+      <div class="card" style="font-size:14px">
+        <b>🌐 W-3F9A2C</b> · ส่งถึงบ้าน<br>
+        ข้าวกะเพรา ×2 ........ ฿180<br>
+        ค่าส่ง (3.2 กม.) ........ ฿35<br>
+        <span class="green">คูปองส่งฟรี FREESHIP ... −฿35</span><br>
+        <b>รวม ฿180</b>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>4. ฐานข้อมูล (migration ใหม่ 1 ไฟล์ เพิ่มอย่างเดียว ไม่แก้ข้อมูลเดิม)</h2>
+  <table>
+    <tr><th>ตาราง</th><th>เพิ่ม</th><th>หมายเหตุ</th></tr>
+    <tr><td><code>coupons</code></td><td><code>applies_to text not null default 'items' check in ('items','delivery')</code></td><td>คูปองเดิมทุกใบเป็น <code>items</code> จึงทำงานเหมือนเดิม · ส่งฟรี = <code>delivery</code> + <code>percentage</code> 100</td></tr>
+    <tr><td><code>online_orders</code></td><td><code>delivery_discount numeric(12,2) not null default 0 check (&gt;= 0 and &lt;= delivery_fee)</code></td><td>เก็บ <code>delivery_fee</code> เป็นค่าส่งเต็มไว้เหมือนเดิม · <code>total = subtotal − discount + delivery_fee − delivery_discount</code></td></tr>
+    <tr><td>RPC <code>reserve_online_order_coupon</code></td><td>รับคูปอง <code>delivery</code> ได้เฉพาะออเดอร์ส่งถึงบ้านที่ค่าส่งมากกว่า 0 และส่วนลดต้องไม่เกินค่าส่ง</td><td>ตรวจซ้ำที่ฐานข้อมูล ไม่เชื่อตัวเลขจากเบราว์เซอร์</td></tr>
+    <tr><td>trigger การใช้คูปองที่ POS (เดิม)</td><td>ไม่ให้ใช้คูปอง <code>delivery</code> กับบิล POS ที่ไม่ได้มาจากออเดอร์ออนไลน์</td><td>กันแอป POS หรือเวอร์ชันเก่าที่ยังไม่รู้จักชนิดนี้</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>5. โค้ดที่ต้องแก้</h2>
+  <table>
+    <tr><th>ไฟล์</th><th>เปลี่ยน</th></tr>
+    <tr><td><code>modules/promotions/types.ts</code>, <code>coupon-policy.ts</code></td><td>เพิ่ม <code>appliesTo</code> · <code>evaluateCouponForCart</code> (POS / ร้านขายของชำ / แอป) ปฏิเสธคูปอง delivery</td></tr>
+    <tr><td><code>modules/online-orders/coupon.ts</code></td><td><code>evaluateOnlineCoupon</code> แยกคิด: items → ส่วนลดค่าอาหาร (เดิม) · delivery → ส่วนลดค่าส่ง (ไม่เกินค่าส่ง และค่าส่งต้องมากกว่า 0) · <code>onlineOrderTotal</code> หักส่วนลดค่าส่ง</td></tr>
+    <tr><td><code>app/s/[slug]/order/actions.ts</code></td><td>quote/สร้างออเดอร์ส่ง <code>deliveryDiscount</code> และคืนค่าให้หน้าเว็บ · รับที่ร้านใช้คูปองส่งฟรีไม่ได้</td></tr>
+    <tr><td>หน้าสั่งออนไลน์ (ลูกค้า + หน้าสมาชิก)</td><td>บรรทัด “คูปอง … ส่งฟรี −฿X” · ขีดฆ่าค่าส่ง</td></tr>
+    <tr><td><code>website/orders/actions.ts</code> (รับออเดอร์ → บิล POS)</td><td><code>orders.discount</code> = ส่วนลดค่าส่ง, <code>discount_note</code> “คูปองส่งฟรี CODE”, <code>coupon_id</code> · note ของบิลแสดงค่าส่งเต็มและส่วนลด</td></tr>
+    <tr><td>ตั๋ว POS / หน้าหลังร้าน / ใบเสร็จ / หน้าติดตามออเดอร์</td><td>แสดงส่วนลดค่าส่ง</td></tr>
+    <tr><td><code>customers/CustomerLoyaltyManager.tsx</code> + actions</td><td>ฟอร์ม “ลดอะไร: ค่าอาหาร / ค่าส่ง” + ปุ่มลัด “ส่งฟรี” · ตรวจฝั่ง server (delivery บังคับ allow_online = true)</td></tr>
+    <tr><td>รายได้คนส่ง <code>computeRiderPay</code></td><td>ตามข้อตัดสินใจ Q1 ด้านล่าง</td></tr>
+    <tr><td>log</td><td><code>online-orders / onlineCouponDelivery</code> ตอนใช้คูปองส่งฟรี · ปฏิเสธที่ POS ลง log ระดับ warn</td></tr>
+  </table>
+</section>
+
+<section>
+  <h2>6. เรื่องที่ต้องให้ร้าน/เจ้าของตัดสินใจ</h2>
+  <div class="q"><b>Q1 — คนส่งได้ค่าส่งเท่าไร เมื่อลูกค้าใช้คูปองส่งฟรี?</b> (มีผลเฉพาะร้านที่เปิด “บวกค่าส่งให้คนส่ง”)<br>
+  <b>แนะนำ:</b> คนส่งยังได้ <b>ค่าส่งเต็ม</b> ร้านเป็นคนออกค่าโปรโมชันเอง คนส่งจึงไม่เสียรายได้จากโปรของร้าน<br>
+  ทางเลือก: คนส่งได้ค่าส่งหลังหักส่วนลด หรือให้ร้านเลือกเองในหน้าตั้งค่า</div>
+  <div class="q"><b>Q2 — เปิดให้ทุกร้านเลยไหม?</b><br>
+  <b>แนะนำ:</b> ใช้สวิตช์ “รับคูปองในสั่งออนไลน์” เดิม ไม่ต้องมีสวิตช์ใหม่ เพราะร้านต้องสร้างคูปองชนิดค่าส่งเองก่อนจึงจะมีผล</div>
+  <div class="q"><b>Q3 — ต้องการคูปองลดค่าอาหาร + ส่งฟรีในใบเดียวกันไหม?</b> (เช่น ลด 10% และส่งฟรี)<br>
+  <b>แนะนำ:</b> ยังไม่ทำใน v1 เพราะต้องเปลี่ยนโครงสร้างคูปองมากกว่านี้ ถ้าต้องการค่อยทำเป็น v2</div>
+</section>
+
+<section>
+  <h2>7. ลำดับงาน</h2>
+  <div class="phase"><b>F1 — ฐานข้อมูล + ตรรกะ</b><br>migration (coupons.applies_to, online_orders.delivery_discount, RPC, trigger POS) · coupon-policy / coupon.ts / order actions / บิล POS · unit test: ส่งฟรี, ลด ฿ เกินค่าส่ง, ลด %, ค่าส่ง 0, รับที่ร้าน, POS ปฏิเสธ, ยอดรวม, รายได้คนส่ง</div>
+  <div class="phase"><b>F2 — หน้าจอ</b><br>ฟอร์มสร้างคูปอง · หน้าสั่งออนไลน์ + หน้าสมาชิก · ตั๋ว POS / หน้าหลังร้าน / ใบเสร็จ / หน้าติดตาม</div>
+  <div class="phase"><b>ส่งขึ้นจริง</b><br>code_reviewer → PR → <b>รออนุมัติ</b> → apply migration บน prod (dry-run ก่อน) → merge → ตรวจ deploy · v0.124.0</div>
+  <div class="note">ไม่มีฐานข้อมูล staging (remote = prod) · migration มีแต่ <code>add column … default</code> + แก้ function/trigger ไม่ลบหรือแก้ข้อมูลเดิม · ย้อนกลับได้โดย revert โค้ด (คอลัมน์ใหม่ค่า default ไม่กระทบของเดิม)</div>
+</section>
+
+<section>
+  <h2>8. ความเสี่ยงที่ต้องดู</h2>
+  <ul>
+    <li><b>ยอดบิล POS ไม่ตรง:</b> ค่าส่งไม่ใช่รายการสินค้า ต้องให้ <code>orders.total</code> = รายการ + ค่าส่ง − ส่วนลดค่าส่ง และตรงกับเงินที่ลูกค้าจ่ายจริง (Beam / เก็บปลายทาง)</li>
+    <li><b>รายงานส่วนลด/คูปอง:</b> ส่วนลดค่าส่งจะไปรวมใน “ส่วนลดคูปอง” ของรายงานเดิม ซึ่งถือว่าถูก แต่ต้องดูว่ากำไรต่อเมนูไม่ถูกหักผิด เพราะส่วนลดนี้ไม่ได้มาจากค่าอาหาร</li>
+    <li><b>คืนเงิน/ยกเลิก:</b> คืนสิทธิ์คูปองตามกลไกเดิม และยอดคืนเงิน = total ที่จ่ายจริง</li>
+    <li><b>แอป POS เวอร์ชันเก่า:</b> มี trigger ที่ฐานข้อมูลกันไว้</li>
+  </ul>
+  <div class="good">เมื่อเสร็จแล้ว ร้านจะสร้างคูปอง “ส่งฟรี” หรือ “ลดค่าส่ง” แจกลูกค้าได้ ใช้ได้เฉพาะสั่งออนไลน์แบบส่งถึงบ้าน ยอดในบิล POS ตรงกับเงินที่ลูกค้าจ่าย และคนส่งได้ค่าส่งตามที่ร้านเลือกใน Q1</div>
+</section>
+
+</main>
+</body>
+</html>

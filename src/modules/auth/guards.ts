@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { logSystemEvent } from "@/modules/system/event-log";
 import type { Role, PermissionKey, ResolvedPermissions } from "@/modules/tenants/types";
 import {
   getCurrentUser,
@@ -14,6 +15,7 @@ import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock, type FeatureK
 import { isOrganizationSuspended } from "@/modules/system/repository";
 import { hasBillingAccess } from "@/modules/billing/pricing";
 import { headers } from "next/headers";
+import { isMissingTable } from "@/modules/hr/working-days-repository";
 import { getStoreLocalDate } from "@/modules/attendance/date";
 
 const ROLE_RANK: Record<Role, number> = {
@@ -55,10 +57,28 @@ export const getOptionalResolvedCurrentPermissions = cache(async (): Promise<{
   const user = await getCurrentUser();
   if (!user) return null;
 
-  const { organizations, stores, memberships } = await getUserStores();
+  const { organizations, stores, memberships, resignedMemberships } = await getUserStores();
   const ctx = await resolveCurrentStore(stores, organizations, memberships, user.id);
 
-  if (!ctx) throw new AuthorizationError("No store access");
+  if (!ctx) {
+    // ลาออกจากทุกร้านที่เคยอยู่แล้ว (ไม่มีร้านอื่นเหลือ) → หน้าแจ้งว่าไม่มีสิทธิ์ใช้งาน (API ได้ 403 ตามเดิม)
+    // x-pathname ตั้งโดย middleware ทุกคำขอ — ไม่มี (เช่นเรียกนอก request) จะถือเป็นหน้าเว็บและ redirect
+    if (stores.length === 0 && resignedMemberships.length > 0) {
+      const path = (await headers()).get("x-pathname") ?? "";
+      await logSystemEvent({
+        level: "info",
+        source: "auth.account-inactive",
+        action: "blockResigned",
+        message: "พนักงานที่เลยวันออกงานแล้วพยายามเข้าใช้งาน — ถูกพาไปหน้าไม่มีสิทธิ์",
+        organizationId: resignedMemberships[0].organization_id,
+        storeId: resignedMemberships[0].store_id,
+        actorUserId: user.id,
+        context: { path, resignedMemberships: resignedMemberships.length },
+      }).catch(() => undefined);
+      if (!path.startsWith("/api/")) redirect("/account-inactive");
+    }
+    throw new AuthorizationError("No store access");
+  }
 
   const membership = pickMembershipForStore(memberships, {
     userId: user.id,
@@ -180,7 +200,9 @@ export async function shouldStartAtAttendance({
 
   const today = getStoreLocalDate(ctx.storeTimezone);
   const supabase = await createSupabaseServerClient();
-  const [holidayResult, recordResult, profileResult] = await Promise.all([
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ตารางวันทำงานใหม่ยังไม่อยู่ใน database.types
+  const untyped = supabase as any;
+  const [holidayResult, recordResult, profileResult, historyResult, overrideResult] = await Promise.all([
     supabase
       .from("store_holidays")
       .select("id")
@@ -204,16 +226,38 @@ export async function shouldStartAtAttendance({
       .eq("organization_id", ctx.organizationId)
       .eq("store_id", ctx.storeId)
       .maybeSingle(),
+    // ตารางที่มีผลวันนี้ (ตั้งวันมีผลล่วงหน้าไว้ = วันนี้ยังใช้ชุดเดิม) + การสลับวันหยุดของวันนี้
+    untyped
+      .from("employee_working_day_history")
+      .select("working_days")
+      .eq("user_id", user.id)
+      .eq("store_id", ctx.storeId)
+      .lte("effective_from", today)
+      .order("effective_from", { ascending: false })
+      .limit(1),
+    untyped
+      .from("employee_day_overrides")
+      .select("kind")
+      .eq("user_id", user.id)
+      .eq("store_id", ctx.storeId)
+      .eq("date", today)
+      .limit(1),
   ]);
 
   if (holidayResult.error || recordResult.error || profileResult.error) return false;
   if ((holidayResult.data?.length ?? 0) > 0) return false;
   if ((recordResult.data?.length ?? 0) > 0) return false;
 
-  const workingDays =
-    Array.isArray(profileResult.data?.working_days) && profileResult.data.working_days.length > 0
-      ? profileResult.data.working_days
-      : DEFAULT_WORKING_DAYS;
+  // ตารางยังไม่ถูกสร้าง (ยังไม่ migrate) = ใช้ค่าในโปรไฟล์แบบเดิม · error อื่น = ไม่พาไปหน้าลงเวลา (ปลอดภัยกว่าเดาผิด)
+  if ((overrideResult.error && !isMissingTable(overrideResult.error)) || (historyResult.error && !isMissingTable(historyResult.error))) {
+    return false;
+  }
+  const override: string | undefined = overrideResult.error ? undefined : overrideResult.data?.[0]?.kind;
+  if (override === "work") return true;
+  if (override === "off") return false;
+  const historyDays: unknown = historyResult.error ? undefined : historyResult.data?.[0]?.working_days;
+  const ownDays = Array.isArray(historyDays) ? (historyDays as number[]) : profileResult.data?.working_days;
+  const workingDays = Array.isArray(ownDays) && ownDays.length > 0 ? ownDays : DEFAULT_WORKING_DAYS;
 
   return workingDays.includes(weekdayOfStoreDate(today));
 }

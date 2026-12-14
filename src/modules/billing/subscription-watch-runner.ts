@@ -8,8 +8,8 @@
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { notifyOwnerNow } from "@/modules/notifications/dispatcher";
 import { logActionError, logSystemEvent } from "@/modules/system/event-log";
-import { notifyPlatformAdmin } from "@/modules/system/admin-alert";
 import { isExpiringState, type BillingPlan, type BillingStatus } from "./types";
+import { loadAllRows } from "@/modules/reports/pagination";
 import {
   alertIdempotencyKey,
   buildAdminDigest,
@@ -20,6 +20,7 @@ import {
 } from "./subscription-watch";
 
 const SOURCE = "billing.subscription-watch";
+const QUERY_PAGE_SIZE = 1000;
 
 export interface SubscriptionWatchResult {
   readonly day: string;
@@ -27,6 +28,12 @@ export interface SubscriptionWatchResult {
   readonly alerted: number;
   readonly skipped: number;
   readonly failed: number;
+  /**
+   * ส่วน "แพ็กเกจที่ต้องตาม" ของวันนี้ — null เมื่อไม่มีร้านต้องตาม
+   * งานนี้ไม่ส่งอีเมลผู้ดูแลเองอีกแล้ว: รายงานรวมประจำวัน (system/daily-report) เป็นคนส่ง
+   * เพื่อไม่ให้ผู้ดูแลได้อีเมลวันละสองฉบับที่เล่าเรื่องเดียวกันคนละครึ่ง
+   */
+  readonly adminDigest: string | null;
 }
 
 /** วันปัจจุบันตามเวลาไทย — ต้องตรงกับคอลัมน์ alerted_on */
@@ -44,18 +51,26 @@ function bangkokDay(now: Date): string {
 /** ดึง subscription ทุกรายพร้อมข้อมูลที่จำเป็นต่อการตัดสินใจ */
 async function loadWatchedSubscriptions(): Promise<WatchedSubscription[]> {
   const supabase = await createSupabaseServiceClient();
-  const [subsRes, orgsRes] = await Promise.all([
-    supabase
-      .from("subscriptions")
-      .select("organization_id, plan, status, current_period_end, promo_trial_code, enterprise_limited"),
-    supabase.from("organizations").select("id, name, suspended_at"),
+  const [subscriptions, organizations] = await Promise.all([
+    loadAllRows((from, to) =>
+      supabase
+        .from("subscriptions")
+        .select("id, organization_id, plan, status, current_period_end, promo_trial_code, enterprise_limited")
+        .order("id", { ascending: true })
+        .range(from, to),
+    QUERY_PAGE_SIZE),
+    loadAllRows((from, to) =>
+      supabase
+        .from("organizations")
+        .select("id, name, suspended_at")
+        .order("id", { ascending: true })
+        .range(from, to),
+    QUERY_PAGE_SIZE),
   ]);
-  if (subsRes.error) throw subsRes.error;
-  if (orgsRes.error) throw orgsRes.error;
 
-  const orgById = new Map((orgsRes.data ?? []).map((o) => [o.id, o]));
+  const orgById = new Map(organizations.map((o) => [o.id, o]));
 
-  return (subsRes.data ?? []).flatMap((row) => {
+  return subscriptions.flatMap((row) => {
     const org = orgById.get(row.organization_id);
     if (!org) return [];
     const raw = row as Record<string, unknown>;
@@ -130,7 +145,7 @@ export async function runSubscriptionWatch(now: Date = new Date()): Promise<Subs
     subs = await loadWatchedSubscriptions();
   } catch (error) {
     logActionError({ source: SOURCE, action: "loadWatchedSubscriptions", error });
-    return { day, scanned: 0, alerted: 0, skipped: 0, failed: 1 };
+    return { day, scanned: 0, alerted: 0, skipped: 0, failed: 1, adminDigest: null };
   }
 
   const alerts = planSubscriptionAlerts(subs, now);
@@ -159,18 +174,6 @@ export async function runSubscriptionWatch(now: Date = new Date()): Promise<Subs
     }
   }
 
-  // สรุปถึงผู้ดูแล — ส่งเฉพาะวันที่มีอะไรให้ตาม จะได้ไม่กลายเป็นอีเมลที่ทุกคนเมิน
-  if (sent.length > 0) {
-    await notifyPlatformAdmin({
-      source: SOURCE,
-      action: "dailyDigest",
-      level: sent.some((a) => a.stage === "expired") ? "warn" : "info",
-      subject: `สรุปแพ็กเกจร้านประจำวัน ${day}`,
-      body: buildAdminDigest(sent, day),
-      context: { alerted: sent.length, skipped, failed },
-    });
-  }
-
   await logSystemEvent({
     level: failed > 0 ? "warn" : "info",
     source: SOURCE,
@@ -180,5 +183,13 @@ export async function runSubscriptionWatch(now: Date = new Date()): Promise<Subs
     context: { day, stages: sent.map((a) => `${a.organizationName}:${a.stage}`) },
   });
 
-  return { day, scanned: subs.length, alerted: sent.length, skipped, failed };
+  return {
+    day,
+    scanned: subs.length,
+    alerted: sent.length,
+    skipped,
+    failed,
+    // ส่งต่อให้รายงานรวมประจำวันเอาไปต่อท้าย (ดู system/platform-daily-report-runner.ts)
+    adminDigest: sent.length > 0 ? buildAdminDigest(sent, day) : null,
+  };
 }

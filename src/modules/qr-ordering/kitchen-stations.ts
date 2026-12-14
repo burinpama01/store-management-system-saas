@@ -7,6 +7,8 @@ type KitchenStationRow = Database["public"]["Tables"]["kitchen_stations"]["Row"]
 type KitchenStationStaffRow = Database["public"]["Tables"]["kitchen_station_staff"]["Row"];
 type ProductRow = Database["public"]["Tables"]["products"]["Row"];
 
+export const KITCHEN_ASSIGNABLE_ROLES: readonly Database["public"]["Tables"]["memberships"]["Row"]["role"][] = ["staff", "cashier", "manager"];
+
 export interface KitchenStation {
   id: string;
   organizationId: string;
@@ -114,6 +116,39 @@ export async function listAssignedKitchenStationIdsForUser(storeId: string, user
   return { data: [...new Set((data ?? []).map((row) => row.kitchen_station_id))], error: null };
 }
 
+export interface KitchenStationScope {
+  /** true = เห็นทุกสถานีครัว (ปุ่มทั้งออเดอร์ รับ/ปฏิเสธ ใช้ได้) */
+  canSeeAll: boolean;
+  /** สถานีที่ผูกกับผู้ใช้ — ใช้กรองเมื่อ canSeeAll เป็น false */
+  stationIds: string[];
+}
+
+/**
+ * ขอบเขตสถานีครัวที่ผู้ใช้เห็นในหน้า QR Order / dialog ออเดอร์เข้า
+ *
+ * - ถูกผูกสถานีไว้ (staff / cashier / manager) → เห็นเฉพาะสถานีของตัวเอง
+ * - staff ที่ยังไม่ผูกสถานี → ไม่เห็นอะไร (เหมือนเดิม)
+ * - cashier / manager ที่ไม่ได้ผูก และ owner → เห็นทุกสถานี
+ *
+ * เดิมกรองเฉพาะ role staff ทำให้แคชเชียร์/ผู้จัดการที่ถูกผูกสถานี (เปิดให้ผูกได้ใน PR#90)
+ * ยังเห็นออเดอร์ของสถานีอื่นปนมา
+ */
+export async function resolveKitchenStationScope(
+  storeId: string,
+  userId: string,
+  role: string,
+): Promise<KitchenStationScope> {
+  if (!(KITCHEN_ASSIGNABLE_ROLES as readonly string[]).includes(role)) {
+    return { canSeeAll: true, stationIds: [] };
+  }
+  const assigned = await listAssignedKitchenStationIdsForUser(storeId, userId);
+  const stationIds = assigned.data ?? [];
+  if (role === "staff") return { canSeeAll: false, stationIds };
+  // อ่านการผูกไม่ได้ = คงสิทธิ์เดิมของแคชเชียร์/ผู้จัดการ (เห็นทั้งหมด) ไม่ให้หน้าว่างเปล่า
+  if (assigned.error || stationIds.length === 0) return { canSeeAll: true, stationIds: [] };
+  return { canSeeAll: false, stationIds };
+}
+
 export async function replaceKitchenStationStaffAssignments(
   input: ReplaceKitchenStationStaffAssignmentsInput,
 ) {
@@ -137,7 +172,7 @@ export async function replaceKitchenStationStaffAssignments(
       .from("memberships")
       .select("user_id, role")
       .eq("organization_id", input.organizationId)
-      .eq("role", "staff")
+      .in("role", KITCHEN_ASSIGNABLE_ROLES)
       .in("user_id", userIds)
       .or(`store_id.eq.${input.storeId},store_id.is.null`)
       .not("joined_at", "is", null);
@@ -145,7 +180,7 @@ export async function replaceKitchenStationStaffAssignments(
     const validStaffIds = new Set((staffRows ?? []).map((row) => row.user_id));
     const invalidUserId = userIds.find((userId) => !validStaffIds.has(userId));
     if (invalidUserId) {
-      return { error: mapError(new Error("Kitchen station staff must use role staff")) };
+      return { error: mapError(new Error("Kitchen station members must be joined Staff, Cashier or Manager members of this store")) };
     }
   }
 

@@ -1,7 +1,10 @@
 // Cron: งานประจำวันของผู้เช่า — วันละครั้ง (Asia/Bangkok)
 //   1) activation nudges (F5/Task 12) — ต่อ store/step
-//   2) เฝ้าดูวันหมดอายุแพ็กเกจ แล้วเตือนร้าน + สรุปให้ผู้ดูแล
-// รวมสองงานไว้ในรูทเดียวเพราะบัญชี Vercel เป็น Hobby ซึ่งมี cron ได้แค่ 2 ตัว
+//   2) เฝ้าดูวันหมดอายุแพ็กเกจ แล้วเตือนร้าน
+//   3) ล้าง log เก่า
+//   4) อีเมลสรุปยอดรายวันถึงเจ้าของ — เฉพาะองค์กรที่มีออเดอร์เมื่อวาน
+//   5) รายงานสรุปรายวันถึงผู้ดูแลแพลตฟอร์ม (ผู้ใช้ใหม่ / ล่าสุด / ที่ยังแอคทีฟ + แพ็กเกจที่ต้องตาม)
+// รวมทุกงานไว้ในรูทเดียวเพราะบัญชี Vercel เป็น Hobby ซึ่งมี cron ได้แค่ 2 ตัว
 // (อีกตัวคือ /api/connect/cron/reconcile) — เพิ่มตัวที่สามจะทำให้ deploy ล้ม
 // เรียกโดย Vercel Cron (Authorization: Bearer $CRON_SECRET เมื่อมี env CRON_SECRET)
 // กติกาตามแผน: opt-out/respect notification settings, query readiness ซ้ำก่อนส่ง,
@@ -9,22 +12,16 @@
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { parseSetupProfileOrNull } from "@/modules/onboarding/setup-profile";
 import { bangkokDateIso, pickActivationNudge } from "@/modules/onboarding/nudges";
+import { getStepCopy } from "@/modules/onboarding/step-copy";
+import type { Database } from "@/server/integrations/supabase/database.types";
 import { notifyOwnerNow } from "@/modules/notifications/dispatcher";
 import { runSubscriptionWatch } from "@/modules/billing/subscription-watch-runner";
+import { runDailySummaryEmails } from "@/modules/reports/daily-summary-runner";
+import { runPlatformDailyReport } from "@/modules/system/platform-daily-report-runner";
 import { logActionError, logSystemEvent, purgeOldSystemEventLogs } from "@/modules/system/event-log";
+import { loadAllRows } from "@/modules/reports/pagination";
 
 export const dynamic = "force-dynamic";
-
-const STEP_COPY: Record<string, { title: string; message: string }> = {
-  "store-profile": {
-    title: "ตั้งค่าข้อมูลร้านให้ครบ",
-    message: "ร้านของคุณยังไม่ได้กรอกชื่อ/ที่อยู่/เบอร์โทรให้ครบ — กรอกเสร็จจะพร้อมออกใบเสร็จ เปิดที่ StoreOS > ตั้งค่า > ร้านค้า",
-  },
-  catalog: { title: "เพิ่มเมนูสินค้าแรก", message: "ยังไม่มีสินค้าในระบบ — เพิ่มเมนูแรกที่ StoreOS > เมนูสินค้า แล้วเริ่มขายได้เลย" },
-  table: { title: "ตั้งค่าโต๊ะและ QR", message: "ร้านใช้โต๊ะแต่ยังไม่มีโต๊ะในระบบ — เพิ่มโต๊ะที่ StoreOS > ตั้งค่า > โต๊ะ & QR" },
-  printer: { title: "เชื่อมเครื่องพิมพ์", message: "ยังไม่มีเครื่องพิมพ์ที่ตั้งค่า — เชื่อมได้ที่ StoreOS > ตั้งค่า > Print Hub หรืออุปกรณ์นี้" },
-  "first-paid-order": { title: "ปิดบิลแรกของวันนี้", message: "เหลือขั้นสุดท้าย! เปิดบิลที่ POS แล้วรับเงิน 1 บิล = ร้านพร้อมขายจริง" },
-};
 
 export async function GET(req: Request): Promise<Response> {
   const secret = process.env.CRON_SECRET;
@@ -46,15 +43,45 @@ export async function GET(req: Request): Promise<Response> {
   const now = new Date();
   const today = bangkokDateIso(now);
 
-  const storesRes = await supabase
-    .from("stores")
-    .select("id, organization_id, name, address, phone, setup_profile")
-    .eq("is_active", true);
-  if (storesRes.error) {
-    logActionError({ source: "cron.daily", action: "listStores", error: storesRes.error });
-    return new Response(JSON.stringify({ error: storesRes.error.message }), { status: 500, headers: { "content-type": "application/json" } });
+  let stores: Array<{ id: string; organization_id: string; name: string; address: string | null; phone: string | null; setup_profile: unknown }>;
+  try {
+    stores = await loadAllRows((from, to) =>
+      supabase
+        .from("stores")
+        .select("id, organization_id, name, address, phone, setup_profile")
+        .eq("is_active", true)
+        .order("id", { ascending: true })
+        .range(from, to),
+    );
+  } catch (error) {
+    logActionError({ source: "cron.daily", action: "listStores", error });
+    return new Response(JSON.stringify({ error: "โหลดรายการร้านไม่สำเร็จ" }), { status: 500, headers: { "content-type": "application/json" } });
   }
-  const stores = (storesRes.data ?? []) as Array<{ id: string; organization_id: string; name: string; address: string | null; phone: string | null; setup_profile: unknown }>;
+
+  // opt-out: ร้านที่ปิดแจ้งเตือน activation_nudge ครบทุกช่องทาง (Notification Matrix)
+  // โหลดครั้งเดียวทั้งระบบแทนการยิงรายร้าน — ไม่มีแถว = ยังไม่เคยตั้งค่า = เปิดอยู่ (DB default true)
+  const optedOutStoreIds = new Set<string>();
+  try {
+    const settingRows = await loadAllRows((from, to) =>
+      supabase
+        .from("notification_settings")
+        .select("store_id, enabled")
+        .eq(
+          "notification_type",
+          "activation_nudge" as Database["public"]["Tables"]["notification_settings"]["Row"]["notification_type"],
+        )
+        .order("store_id", { ascending: true })
+        .range(from, to),
+    );
+    const byStore = new Map<string, boolean>();
+    for (const row of settingRows) {
+      byStore.set(row.store_id, (byStore.get(row.store_id) ?? false) || row.enabled);
+    }
+    for (const [storeId, anyEnabled] of byStore) if (!anyEnabled) optedOutStoreIds.add(storeId);
+  } catch (error) {
+    // โหลดการตั้งค่าไม่ได้ = ถือว่าไม่มีใคร opt-out ไม่ได้แปลว่าห้ามส่ง
+    logActionError({ source: "cron.daily", action: "loadNudgeOptOut", error });
+  }
 
   const claimed: Array<{ storeId: string; step: string; sent: boolean }> = [];
   const skipped: Array<{ storeId: string; reason: string }> = [];
@@ -82,8 +109,9 @@ export async function GET(req: Request): Promise<Response> {
       .select("step")
       .eq("store_id", store.id)
       .eq("nudged_on", today);
-    const nudgedStepsToday = (nudgedTodayRes.data ?? []) as Array<string>;
+    const nudgedStepsToday = ((nudgedTodayRes.data ?? []) as Array<{ step: string }>).map((row) => row.step);
 
+    const setupProfile = parseSetupProfileOrNull(store.setup_profile);
     const nudge = pickActivationNudge({
       storeId: store.id,
       readiness: {
@@ -94,9 +122,9 @@ export async function GET(req: Request): Promise<Response> {
         members,
         paidOrders,
       },
-      profile: parseSetupProfileOrNull(store.setup_profile),
+      profile: setupProfile,
       nudgedStepsToday,
-      optedOut: false,
+      optedOut: optedOutStoreIds.has(store.id),
       now,
     });
     if (!nudge) {
@@ -108,16 +136,21 @@ export async function GET(req: Request): Promise<Response> {
       .insert({ store_id: store.id, step: nudge.step, nudged_on: today })
       .select("id");
     if (claim.error || !claim.data || (claim.data as Array<{ id: string }>).length === 0) {
-      skipped.push({ storeId: store.id, reason: claim.error ? `claim_error:${claim.error.message}` : "already_claimed" });
+      // 23505 = ชน unique (store_id, step, nudged_on) — แปลว่ามีรอบอื่นเคลมไปแล้ว ไม่ใช่ความผิดพลาด
+      const duplicate = (claim.error as { code?: string } | null)?.code === "23505";
+      skipped.push({
+        storeId: store.id,
+        reason: claim.error && !duplicate ? `claim_error:${claim.error.message}` : "already_claimed",
+      });
       continue;
     }
 
-    const copy = STEP_COPY[nudge.step] ?? { title: "ตั้งค่าร้านต่อ", message: "ทำตามขั้นตอนใน StoreOS ต่อได้เลย" };
+    const copy = getStepCopy(nudge.step, setupProfile?.businessMode ?? null);
     notifyOwnerNow({
       type: "activation_nudge",
       destination: "owner",
       title: copy.title,
-      message: `${copy.message} (ร้าน: ${store.name})`,
+      message: `${copy.nudge} (ร้าน: ${store.name})`,
       organizationId: store.organization_id,
       storeId: store.id,
       metadata: { step: nudge.step, requestId: nudge.idempotencyKey },
@@ -136,12 +169,28 @@ export async function GET(req: Request): Promise<Response> {
   // งานที่ 3: ล้างบันทึกระบบที่เก่ากว่า 30 วัน ไม่ให้ตารางโตไม่หยุด
   const purgedLogs = await purgeOldSystemEventLogs(30);
 
+  // งานที่ 4: อีเมลสรุปยอดรายวันถึงเจ้าของ — ส่งเฉพาะองค์กรที่มีออเดอร์เมื่อวาน
+  let dailySummary: Awaited<ReturnType<typeof runDailySummaryEmails>> | null = null;
+  try {
+    dailySummary = await runDailySummaryEmails(now);
+  } catch (error) {
+    logActionError({ source: "cron.daily", action: "runDailySummaryEmails", error });
+  }
+
+  // งานที่ 5: รายงานรวมถึงผู้ดูแลแพลตฟอร์ม — ต่อท้ายด้วยส่วนแพ็กเกจจากงานที่ 2
+  let platformReport: Awaited<ReturnType<typeof runPlatformDailyReport>> | null = null;
+  try {
+    platformReport = await runPlatformDailyReport(now, subscriptionWatch?.adminDigest ?? null);
+  } catch (error) {
+    logActionError({ source: "cron.daily", action: "runPlatformDailyReport", error });
+  }
+
   void logSystemEvent({
     level: "info",
     source: "cron.daily",
     action: "GET",
-    message: `งานประจำวันเสร็จ · nudge ${claimed.length} ร้าน · เตือนแพ็กเกจ ${subscriptionWatch?.alerted ?? 0} ร้าน`,
-    context: { day: today, subscriptionWatch, purgedLogs },
+    message: `งานประจำวันเสร็จ · nudge ${claimed.length} ร้าน · เตือนแพ็กเกจ ${subscriptionWatch?.alerted ?? 0} ร้าน · อีเมลสรุป ${dailySummary?.sent ?? 0} องค์กร`,
+    context: { day: today, subscriptionWatch, purgedLogs, dailySummary, platformReport },
   });
 
   return new Response(
@@ -154,6 +203,8 @@ export async function GET(req: Request): Promise<Response> {
       skipped,
       subscriptionWatch,
       purgedLogs,
+      dailySummary,
+      platformReport,
     }),
     { status: 200, headers: { "content-type": "application/json" } },
   );

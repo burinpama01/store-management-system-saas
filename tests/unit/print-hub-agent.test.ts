@@ -8,6 +8,11 @@ import {
   normalizeComPort,
   sendToComPort,
   classifyPrintOutcome,
+  nextPollDelayMs,
+  DEFAULT_POLL_INTERVAL_MS,
+  BUSY_POLL_INTERVAL_MS,
+  ERROR_BACKOFF_MS,
+  MAX_SERVER_POLL_INTERVAL_MS,
   AGENT_VERSION,
 } from "../../scripts/print-hub.mjs";
 
@@ -302,5 +307,177 @@ describe("print hub agent — แยก timeout ตอนต่อ ออกจ�
 
   it("ค้างระหว่างส่ง = unknown (กระดาษอาจออกไปบางส่วนแล้ว)", () => {
     expect(classifyPrintOutcome(new Error("Print send timed out (30000ms)"))).toBe("unknown");
+  });
+});
+
+
+describe("print hub agent — long-poll และรายงานเวลาว่าง", () => {
+  it("ส่ง idleMs และ waitMs ไปกับคำขอเมื่อขอให้เซิร์ฟเวอร์ค้างรอ", async () => {
+    const fetchImpl = vi.fn(async (_url: string, init: { body: string }) => {
+      void init;
+      return { ok: true, status: 200, json: async () => ({ ok: true, jobs: [] }) };
+    });
+
+    await runPollCycle({
+      config: { serverUrl: "https://example.test", storeId: "s1", hubToken: "t1" },
+      fetchImpl: fetchImpl as never,
+      printJob: async () => ({}),
+      listDevices: async () => [],
+      idleMs: 120_000,
+      waitMs: 20_000,
+    });
+
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(body.idleMs).toBe(120_000);
+    expect(body.waitMs).toBe(20_000);
+  });
+
+  it("ไม่ส่ง waitMs เมื่อไม่ได้ขอให้ค้างรอ — เซิร์ฟเวอร์ต้องตอบทันทีแบบเดิม", async () => {
+    const fetchImpl = vi.fn(async (_url: string, init: { body: string }) => {
+      void init;
+      return { ok: true, status: 200, json: async () => ({ ok: true, jobs: [] }) };
+    });
+
+    await runPollCycle({
+      config: { serverUrl: "https://example.test", storeId: "s1", hubToken: "t1" },
+      fetchImpl: fetchImpl as never,
+      printJob: async () => ({}),
+      listDevices: async () => [],
+      idleMs: null,
+      waitMs: 0,
+    });
+
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(body).not.toHaveProperty("waitMs");
+    expect(body).not.toHaveProperty("idleMs");
+  });
+});
+
+describe("print hub agent — poll delay knobs (speed)", () => {
+  it("drains immediately after a non-empty claim cycle", () => {
+    expect(
+      nextPollDelayMs({
+        now: 10_000,
+        lastJobAt: 9_500,
+        pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+        processed: 2,
+      }),
+    ).toBe(0);
+  });
+
+  it("uses the busy interval while the store is selling but the last poll was empty", () => {
+    expect(
+      nextPollDelayMs({
+        now: 10_000,
+        lastJobAt: 9_500,
+        pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+        processed: 0,
+      }),
+    ).toBe(BUSY_POLL_INTERVAL_MS);
+  });
+
+  it("falls back to the idle poll interval when the busy window has elapsed", () => {
+    expect(
+      nextPollDelayMs({
+        now: 200_000,
+        lastJobAt: 1_000,
+        pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+        processed: 0,
+      }),
+    ).toBe(DEFAULT_POLL_INTERVAL_MS);
+  });
+
+  it("ยืดจังหวะตามที่เซิร์ฟเวอร์สั่งเมื่อร้านปิดและไม่มีงานค้าง", () => {
+    expect(
+      nextPollDelayMs({
+        now: 200_000,
+        lastJobAt: 1_000,
+        pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+        processed: 0,
+        serverPollMs: 60_000,
+      }),
+    ).toBe(60_000);
+  });
+
+  it("ไม่ยอมให้เซิร์ฟเวอร์ยืดเกินเพดาน แม้ส่งค่าพังมา", () => {
+    expect(
+      nextPollDelayMs({
+        now: 200_000,
+        lastJobAt: 1_000,
+        pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+        processed: 0,
+        serverPollMs: 3_600_000,
+      }),
+    ).toBe(MAX_SERVER_POLL_INTERVAL_MS);
+  });
+
+  it("เซิร์ฟเวอร์เร่งให้ถี่กว่าค่าที่ร้านตั้งไม่ได้ — ค่าที่ร้านตั้งคือเพดานความถี่", () => {
+    expect(
+      nextPollDelayMs({
+        now: 200_000,
+        lastJobAt: 1_000,
+        pollIntervalMs: 5_000,
+        processed: 0,
+        serverPollMs: 100,
+      }),
+    ).toBe(5_000);
+  });
+
+  it("busy window ชนะค่าที่เซิร์ฟเวอร์สั่ง — เพิ่งมีงานต้องถี่ไว้ก่อน", () => {
+    expect(
+      nextPollDelayMs({
+        now: 10_000,
+        lastJobAt: 9_500,
+        pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+        processed: 0,
+        serverPollMs: 60_000,
+      }),
+    ).toBe(BUSY_POLL_INTERVAL_MS);
+  });
+
+  it("server รุ่นเก่าไม่ส่ง nextPollMs = พฤติกรรมเดิมทุกอย่าง", () => {
+    expect(
+      nextPollDelayMs({
+        now: 200_000,
+        lastJobAt: 1_000,
+        pollIntervalMs: DEFAULT_POLL_INTERVAL_MS,
+        processed: 0,
+        serverPollMs: null,
+      }),
+    ).toBe(DEFAULT_POLL_INTERVAL_MS);
+  });
+
+  it("backs off on auth / transport failures without busy-poll", () => {
+    expect(nextPollDelayMs({ authFailed: true })).toBe(ERROR_BACKOFF_MS);
+    expect(nextPollDelayMs({ degraded: true })).toBe(ERROR_BACKOFF_MS);
+    expect(nextPollDelayMs({ outdated: true, pollIntervalMs: 1500 })).toBe(ERROR_BACKOFF_MS * 4);
+  });
+
+  it("acks multiple jobs without waiting for each ack before the next print finishes", async () => {
+    const jobs = [
+      { id: "job-a", host: "192.168.1.50", port: 9100, printJobBase64: Buffer.from("a").toString("base64") },
+      { id: "job-b", host: "192.168.1.50", port: 9100, printJobBase64: Buffer.from("b").toString("base64") },
+    ];
+    let acksStarted = 0;
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      if (String(url).endsWith("/poll")) return jsonResponse(200, { ok: true, jobs });
+      acksStarted += 1;
+      // Slow ack — previously this would serialize behind the next print
+      await new Promise((r) => setTimeout(r, 30));
+      return jsonResponse(200, { ok: true });
+    });
+    const printOrder: string[] = [];
+    const printJob = vi.fn().mockImplementation(async (_t: unknown, bytes: Buffer) => {
+      printOrder.push(bytes.toString());
+      // After first print, first ack should already be in flight (not awaited)
+      if (printOrder.length === 2) {
+        expect(acksStarted).toBeGreaterThanOrEqual(1);
+      }
+    });
+
+    const result = await runPollCycle({ config, fetchImpl, printJob, listDevices: noDevices });
+    expect(result).toMatchObject({ ok: true, processed: 2 });
+    expect(printOrder).toEqual(["a", "b"]);
+    expect(acksStarted).toBe(2);
   });
 });

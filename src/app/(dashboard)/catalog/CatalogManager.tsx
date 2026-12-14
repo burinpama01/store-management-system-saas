@@ -37,6 +37,9 @@ import {
   toggleProductAvailabilityAction,
 } from "./actions";
 import type { Store } from "@/modules/stores/types";
+import type { OptionRecipeData } from "@/modules/costing/repository";
+import { OptionRecipeButton, OptionRecipeProvider } from "./OptionRecipeEditor";
+import { ConsignmentLinkProvider, ConsignmentSourcingLink } from "./ConsignmentSourcingLink";
 
 type PanelMode =
   | "closed"
@@ -67,6 +70,10 @@ interface Props {
   canUseQrOrdering: boolean;
   canUseStock: boolean;
   kitchenStations: { id: string; name: string }[];
+  /** null = ไม่แสดงปุ่มผูกวัตถุดิบ (ไม่ใช่ผู้จัดการ/แพ็กไม่มีระบบต้นทุน) */
+  optionRecipe: OptionRecipeData | null;
+  /** ร้าน Enterprise ที่เปิดซื้อขาด/ฝากขาย + ผู้จัดการ → แสดงลิงก์ตั้งค่าในหน้าแก้เมนู */
+  consignmentEnabled?: boolean;
 }
 
 function priceStr(n: number) {
@@ -149,13 +156,16 @@ function RoleCapabilityBar({
 }
 
 function ProductImage({ product }: { product: Product }) {
-  if (product.imageUrl) {
+  // รูปลิงก์เสีย/ถูกบล็อกข้ามโดเมน → โชว์ตัวย่อแทนข้อความ alt ที่ล้นการ์ด (แบบเดียวกับ POS)
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (product.imageUrl && failedUrl !== product.imageUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={product.imageUrl}
         alt={productImageAlt(product)}
         loading="lazy"
+        onError={() => setFailedUrl(product.imageUrl ?? null)}
         className="h-full w-full object-cover"
       />
     );
@@ -608,6 +618,15 @@ function ProductForm({
           </label>
         )}
       </div>
+      <label className="flex items-center gap-1.5 text-sm text-gray-700 cursor-pointer">
+        <input
+          type="checkbox"
+          name="availableOnline"
+          defaultChecked={product?.availableOnline ?? true}
+          className="rounded border-gray-300"
+        />
+        ขายในหน้าสั่งออนไลน์ (เว็บร้าน) — ไม่ติ๊ก = ขายหน้าร้าน/QR ได้ แต่ไม่ขึ้นหน้าสั่งออนไลน์
+      </label>
       <div className="rounded border border-gray-200 bg-gray-50 p-2.5 space-y-2">
         <label className="flex items-center gap-1.5 text-sm text-gray-700 cursor-pointer">
           <input
@@ -1170,9 +1189,10 @@ function ModifierGroupSection({ group }: { group: ModifierGroup }) {
         </button>
       </div>
       {group.options.map((opt) => (
-        <div key={opt.id} className="flex items-center justify-between pl-2">
+        <div key={opt.id} className="flex flex-wrap items-center justify-between gap-y-1 pl-2">
           <span className="text-xs text-gray-700">{opt.name}</span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <OptionRecipeButton optionId={opt.id} optionName={opt.name} groupName={group.name} />
             <span className="text-xs text-gray-500">{priceDeltaStr(opt.priceAdjustment)}</span>
             <label className="inline-flex min-h-7 items-center gap-1 rounded-full bg-gray-50 px-2 text-[11px] font-medium text-gray-600">
               <input
@@ -1480,6 +1500,7 @@ function CatalogDialog({
             product={selectedProduct}
             modifierGroupTemplates={modifierGroupTemplates}
           />
+          <ConsignmentSourcingLink productId={selectedProduct.id} />
         </>
       )}
     </ModalDialog>
@@ -1657,14 +1678,14 @@ function CatalogToolsDialogs({
   return (
     <>
       <section className="mb-4 rounded-lg border border-slate-200 bg-white p-3">
-        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <div>
+        <div className="flex flex-col gap-3 @6xl:flex-row @6xl:items-center @6xl:justify-between">
+          <div className="shrink-0">
             <h3 className="text-sm font-bold text-slate-900">เครื่องมือเมนูสินค้า</h3>
             <p className="text-xs text-slate-500">
               เปิดเฉพาะงานที่ต้องใช้ เพื่อให้หน้าเมนูสินค้าอ่านง่ายขึ้น
             </p>
           </div>
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
+          <div className="grid grid-cols-1 gap-2 @md:grid-cols-2 @3xl:grid-cols-3 @6xl:grid-cols-6">
             <a
               href="/pos/display"
               className="min-h-10 rounded-md border border-orange-200 bg-orange-50 px-3 py-2 text-center text-sm font-bold text-orange-800 hover:bg-orange-100"
@@ -1767,6 +1788,8 @@ export function CatalogManager({
   canUseQrOrdering,
   canUseStock,
   kitchenStations,
+  optionRecipe,
+  consignmentEnabled = false,
 }: Props) {
   const [panelMode, setPanelMode] = useState<PanelMode>("closed");
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(
@@ -1868,6 +1891,8 @@ export function CatalogManager({
   }
 
   return (
+    <ConsignmentLinkProvider enabled={consignmentEnabled}>
+    <OptionRecipeProvider data={optionRecipe} products={products}>
     <div className="flex min-h-full flex-col">
       <div className="border-b border-slate-200 bg-white px-4 py-4 sm:px-6">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
@@ -1901,8 +1926,8 @@ export function CatalogManager({
         </div>
       </div>
 
-      <div className="grid flex-1 gap-0 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <aside className="border-b border-slate-200 bg-white lg:border-b-0 lg:border-r">
+      <div className="grid flex-1 grid-cols-1 gap-0 md:grid-cols-[220px_minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)]">
+        <aside className="min-w-0 border-b border-slate-200 bg-white md:border-b-0 md:border-r">
           <div className="flex items-center justify-between px-4 py-3">
             <span className="text-xs font-bold uppercase tracking-wide text-slate-500">หมวดหมู่</span>
             <button
@@ -1914,11 +1939,11 @@ export function CatalogManager({
               เพิ่ม
             </button>
           </div>
-          <div className="flex gap-2 overflow-x-auto px-3 pb-3 lg:block lg:space-y-1 lg:overflow-visible">
+          <div className="flex gap-2 overflow-x-auto px-3 pb-3 md:block md:space-y-1 md:overflow-visible">
             <button
               type="button"
               onClick={() => setSelectedCategoryId(null)}
-              className={`min-h-11 shrink-0 rounded-md px-3 text-left text-sm lg:w-full ${
+              className={`min-h-11 shrink-0 rounded-md px-3 text-left text-sm md:w-full ${
                 selectedCategoryId === null
                   ? "bg-teal-50 font-bold text-teal-800"
                   : "text-slate-600 hover:bg-slate-50"
@@ -1929,7 +1954,7 @@ export function CatalogManager({
             {categories.map((cat) => (
               <div
                 key={cat.id}
-                className={`group flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-md px-3 lg:w-full ${
+                className={`group flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-md px-3 md:w-full ${
                   cat.id === selectedCategoryId ? "bg-teal-50" : "hover:bg-slate-50"
                 }`}
               >
@@ -1941,8 +1966,9 @@ export function CatalogManager({
                   <span className="block truncate text-sm font-medium text-slate-800">{cat.name}</span>
                   <span className="text-xs text-slate-400">{categoryCount(cat.id)} สินค้า</span>
                 </button>
+                {/* จอสัมผัส (iPad) ไม่มี hover — ซ่อนปุ่มรอ hover เฉพาะอุปกรณ์ที่มีเมาส์ */}
                 {canManageCatalog && (
-                  <div className="flex gap-1 opacity-100 lg:opacity-0 lg:group-hover:opacity-100">
+                  <div className="flex gap-1 opacity-100 [@media(hover:hover)]:md:opacity-0 [@media(hover:hover)]:md:group-hover:opacity-100 [@media(hover:hover)]:md:group-focus-within:opacity-100">
                     <button
                       type="button"
                       onClick={() => openEditCategory(cat)}
@@ -1964,7 +1990,8 @@ export function CatalogManager({
           </div>
         </aside>
 
-        <section className="min-w-0 bg-slate-50 p-4">
+        {/* pb-24 บนมือถือ: ปุ่มลอยผู้ช่วยมุมขวาล่างไม่บังการ์ดแถวสุดท้าย */}
+        <section className="@container min-w-0 bg-slate-50 p-4 pb-24 md:pb-4">
           <CatalogToolsDialogs
             products={products}
             branchStores={branchStores}
@@ -1998,15 +2025,17 @@ export function CatalogManager({
               ยังไม่มีสินค้าในหมวดนี้
             </div>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            /* แบบเดียวกับหน้า POS: มือถือ/พื้นที่แคบ 2 คอลัมน์ (เดิม 1 = เห็นทีละชิ้น)
+               กว้าง ≥ 512px เติมคอลัมน์ตามความกว้างการ์ดขั้นต่ำ 180px (ปุ่ม 4 ปุ่มยังไม่เบียด) */
+            <div className="grid grid-cols-2 gap-2 @lg:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] @lg:gap-3">
               {filteredProducts.map((p) => (
-                <article key={p.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+                <article key={p.id} className="@container/card min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white">
                   <div className="aspect-[4/3] overflow-hidden border-b border-slate-100">
                     <ProductImage product={p} />
                   </div>
-                  <div className="space-y-3 p-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
+                  <div className="space-y-2.5 p-2 @lg:space-y-3 @lg:p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
                         <h3 className="line-clamp-2 text-sm font-bold text-slate-950">{p.name}</h3>
                         <p className="mt-1 text-sm font-bold tabular-nums text-slate-800">
                           {priceStr(p.basePrice)}
@@ -2026,6 +2055,12 @@ export function CatalogManager({
                       </div>
                     </div>
                     <div className="flex flex-wrap gap-1.5 text-xs">
+                      {/* อยู่แถวป้ายที่ขึ้นบรรทัดใหม่ได้ — เดิมอยู่คอลัมน์ขวาที่ไม่ยุบ ดันชื่อสินค้าจนหายบนการ์ดแคบ */}
+                      {p.availableOnline === false && (
+                        <span className="rounded border border-slate-200 bg-slate-100 px-2 py-1 font-bold text-slate-600">
+                          ไม่ขายออนไลน์
+                        </span>
+                      )}
                       <span className={`rounded border px-2 py-1 ${
                         p.availableForPos ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 text-slate-400"
                       }`}>
@@ -2050,11 +2085,12 @@ export function CatalogManager({
                     </div>
                     {canManageCatalog ? (
                       <div className="space-y-2">
-                        <div className="flex gap-2">
+                        {/* การ์ดแคบกว่า 160px (จอ 320) ปุ่มเรียงลง ไม่ให้ "ปิดใช้งาน" หักสองบรรทัด */}
+                        <div className="flex flex-col gap-1.5 @min-[160px]/card:flex-row @min-[160px]/card:gap-2">
                           <button
                             type="button"
                             onClick={() => handleToggleActive(p)}
-                            className={`min-h-9 flex-1 rounded-md border px-2 text-xs font-bold ${
+                            className={`min-h-10 flex-1 whitespace-nowrap rounded-md border px-2 text-xs font-bold ${
                               p.isActive
                                 ? "border-slate-200 text-slate-600 hover:bg-slate-50"
                                 : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
@@ -2065,7 +2101,7 @@ export function CatalogManager({
                           <button
                             type="button"
                             onClick={() => handleToggleStock(p)}
-                            className={`min-h-9 flex-1 rounded-md border px-2 text-xs font-bold ${
+                            className={`min-h-10 flex-1 whitespace-nowrap rounded-md border px-2 text-xs font-bold ${
                               p.outOfStock
                                 ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
                                 : "border-rose-200 text-rose-600 hover:bg-rose-50"
@@ -2137,5 +2173,7 @@ export function CatalogManager({
 
       {confirmDialog}
     </div>
+    </OptionRecipeProvider>
+    </ConsignmentLinkProvider>
   );
 }

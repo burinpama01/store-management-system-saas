@@ -15,6 +15,7 @@ import { TablesPanel } from "./TablesPanel";
 import { KitchenQueuePanel } from "./KitchenQueuePanel";
 import { BillsPanel } from "./BillsPanel";
 import { VoicePosController } from "./VoicePosController";
+import { TextAssistantOverlay } from "./TextAssistantOverlay";
 import { VoiceCartBridgeProvider } from "./voice-cart-bridge";
 import { PrintQueueAlert } from "@/modules/printing/PrintQueueAlert";
 import { POS_TOPBAR_ACTIONS_ID } from "@/modules/pos/topbar-slot";
@@ -48,6 +49,9 @@ export function UnifiedPosWorkspace({
   voiceAliases = [],
   voiceProductAliases = [],
   voiceAdapter,
+  aiAssistantTextEnabled = false,
+  aiAssistantLiveEnabled = false,
+  aiAssistantLiveDiagnosticsEnabled = false,
 }: UnifiedPosWorkspaceProps) {
   /** null = ปิด dialog (เห็นหน้าขายเต็มจอ) */
   const [openSection, setOpenSection] = useState<SectionId | null>(null);
@@ -156,6 +160,18 @@ export function UnifiedPosWorkspace({
             />
           ) : null}
 
+          {/* PR2 — ปุ่มผู้ช่วย AI โหมดข้อความ (ADR-008): แยกจากปุ่มเสียงชัดเจน ไม่มีไมค์
+              mount เฉพาะเมื่อ server env เปิด (kill switch ปิด = ไม่มีปุ่มเลย); สิทธิ์/แพ็กเกจ
+              ตรวจซ้ำที่ route ทุกครั้ง ปุ่มเป็นแค่ทางเข้า */}
+          {aiAssistantTextEnabled ? (
+            <TextAssistantOverlay
+              productAliases={voiceProductAliases}
+              onFocusSell={() => selectTab("sell")}
+              liveEnabled={aiAssistantLiveEnabled}
+              diagnosticsEnabled={aiAssistantLiveDiagnosticsEnabled}
+            />
+          ) : null}
+
           {/* ปุ่มเดียวคุมทุกอย่างที่ไม่ใช่การขาย: ผังโต๊ะ / คิวครัว / บิล */}
           <button
             ref={openerRef}
@@ -179,8 +195,10 @@ export function UnifiedPosWorkspace({
           <div
             id={POS_TOPBAR_ACTIONS_ID}
             /* justify-end + overflow-x-auto จะดันส่วนที่ล้นไปทางซ้ายซึ่งเลื่อนไปหาไม่ได้
-               จึงชิดขวาเฉพาะจอที่กว้างพอ (ไม่ล้น) ส่วนจอเล็กเรียงจากซ้ายแล้วเลื่อนได้ */
-            className="flex w-full min-w-0 items-center gap-2 overflow-x-auto sm:ml-auto sm:w-auto sm:flex-1 sm:basis-0 sm:justify-end"
+               จึงชิดขวาเฉพาะจอที่กว้างพอ (ไม่ล้น) ส่วนจอเล็กเรียงจากซ้ายแล้วเลื่อนได้
+               มือถือ: basis 200px = ขึ้นแถวเดียวกับปุ่มโต๊ะ (ไม่บังคับเต็มแถวเหมือนเดิม)
+               แต่ไม่ไปเบียดท้ายแถวปุ่มเสียงจนเหลือช่องแคบกดไม่ได้ */
+            className="flex min-w-0 flex-1 basis-[200px] items-center gap-2 overflow-x-auto sm:ml-auto sm:basis-0 sm:justify-end"
           />
         </div>
 

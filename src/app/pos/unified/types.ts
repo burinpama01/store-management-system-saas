@@ -76,4 +76,21 @@ export interface UnifiedPosWorkspaceProps {
   readonly voiceProductAliases?: readonly VoiceProductAlias[];
   /** ฉีด speech adapter สำหรับทดสอบเท่านั้น (ปกติ undefined = ใช้ของเบราว์เซอร์) */
   readonly voiceAdapter?: VoiceSpeechAdapter;
+  /**
+   * PR2 — ผู้ช่วย AI โหมดข้อความ (ADR-008: ปุ่มแยกจาก Voice POS)
+   * อ่านจาก server env เท่านั้น (AI_ASSISTANT_ENABLED + kill switch) ห้าม client เปิดเอง;
+   * สิทธิ์/แพ็กเกจ/rate limit ตรวจซ้ำที่ route ทุกครั้ง ปุ่มเป็นแค่ทางเข้า
+   */
+  readonly aiAssistantTextEnabled?: boolean;
+  /**
+   * PR3-Live — ปุ่มเสียงสด "AI Live" (ADR-008: กดปุ่มเดียวสั่งงานด้วยเสียง, default false = ไม่มีปุ่มเลย)
+   * server คำนวณจาก kill switch (AI_ASSISTANT_LIVE_ENABLED) + แพ็กเกจ + org ใน pilot เท่านั้น;
+   * สิทธิ์/pilot/kill switch ตรวจซ้ำที่ route ทุก request ปุ่มเป็นแค่ทางเข้า
+   */
+  readonly aiAssistantLiveEnabled?: boolean;
+  /**
+   * PR3-Live (diagnostics) — ส่ง event วินิจฉัยของโหมดเสียงสดขึ้น server หรือไม่
+   * (default false = จดไว้ในเครื่องให้เปิด DevTools ดูได้เท่านั้น ไม่มีอะไรขึ้น server)
+   */
+  readonly aiAssistantLiveDiagnosticsEnabled?: boolean;
 }

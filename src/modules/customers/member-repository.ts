@@ -7,10 +7,14 @@ import { mapStore } from "@/modules/stores/public-repository";
 import type { Store } from "@/modules/stores/types";
 import type { LoyaltyReward } from "@/modules/loyalty/repository";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
+import { verifyProviderOtp as defaultVerifyProviderOtp } from "@/modules/notifications/smskub";
 import type { Database } from "@/server/integrations/supabase/database.types";
 import { mapError } from "@/shared/utils/error";
 import { escapeLikePattern } from "@/shared/utils/like-pattern";
 import { normalizeCustomerPhone } from "@/shared/utils/customer-phone";
+import { canUseMemberPrivileges } from "@/modules/members/access";
+import { orgHasActivePasses } from "@/modules/prepaid-passes/grace";
+import { isMemberCodeEnabled } from "@/modules/members/repository";
 
 type PortalLinkRow = Database["public"]["Tables"]["customer_member_portal_links"]["Row"];
 type CustomerRow = Database["public"]["Tables"]["customers"]["Row"];
@@ -19,7 +23,15 @@ type LoyaltyRewardRow = Database["public"]["Tables"]["loyalty_rewards"]["Row"];
 type RewardRedemptionRow = Database["public"]["Tables"]["loyalty_reward_redemptions"]["Row"];
 type MemberOtpRow = Database["public"]["Tables"]["customer_member_otps"]["Row"];
 
-export type OtpSender = (phone: string, code: string) => Promise<unknown>;
+export type OtpDeliveryChannel = "campaigns" | "otp_v2";
+export type OtpSender = (
+  phone: string,
+  code: string,
+) => Promise<{ channel: OtpDeliveryChannel }>;
+export type ProviderOtpVerifier = (phone: string, code: string) => Promise<boolean>;
+
+export const OTP_RESEND_COOLDOWN_SECONDS = 60;
+const OTP_RESEND_COOLDOWN_MESSAGE = `กรุณารอ ${OTP_RESEND_COOLDOWN_SECONDS} วินาทีก่อนขอรหัส OTP ใหม่`;
 
 const ENTERPRISE_MEMBER_PORTAL_LOCK_MESSAGE =
   "ระบบสมัครสมาชิก สะสมแต้ม และคูปองอยู่ในแพ็กเกจ Enterprise เท่านั้น";
@@ -57,6 +69,15 @@ export interface CustomerPortalData {
   customer: CustomerMemberProfile | null;
   rewards: LoyaltyReward[];
   redemptions: CustomerRewardRedemption[];
+  /** สาขานี้เปิดรหัสยืนยันสมาชิก 5 นาที (Enterprise + สวิตช์ member_code_enabled) */
+  memberCodeEnabled: boolean;
+  /** องค์กรเป็น Enterprise ที่ใช้งานอยู่ — ขายแพ็กออนไลน์ได้ */
+  memberPrivileges: boolean;
+  /**
+   * หมด Enterprise/สะสมแต้ม แต่ยังมีแพ็กค้าง (O1): เปิดหน้าสมาชิกเพื่อดูแพ็ก + ขอรหัสใช้สิทธิ์เท่านั้น
+   * ไม่มีของรางวัล/แลกแต้ม/รับแต้มจากใบเสร็จ
+   */
+  passesOnly: boolean;
   error: string | null;
 }
 
@@ -66,6 +87,14 @@ function hashValue(value: string) {
 
 function generateOtpCode() {
   return String(randomInt(0, 1_000_000)).padStart(6, "0");
+}
+
+/**
+ * OTP ที่ส่งผ่านบริการ OTP v2 ใช้รหัสของผู้ให้บริการ — เราไม่มีตัวรหัสจริงมา hash
+ * เก็บค่านี้แทนเพื่อให้ตรวจกับ hash ไม่มีทางตรงโดยบังเอิญ (verify จะไปทาง provider)
+ */
+function providerOtpHash(phone: string) {
+  return hashValue(`provider-otp-v2:${phone}`);
 }
 
 function getMemberSessionCookieName(storeId: string) {
@@ -124,20 +153,27 @@ function mapCustomer(customer: CustomerRow, account?: LoyaltyAccountRow | null):
 
 async function resolvePortalLink(storeSlug: string, portalCode: string) {
   const cleanCode = portalCode.trim();
-  if (!cleanCode) return { store: null, link: null, error: "ต้องเปิดจาก QR ของร้าน" };
+  if (!cleanCode) return { store: null, link: null, memberPrivileges: false, passGrace: false, passesOnly: false, error: "ต้องเปิดจาก QR ของร้าน" };
 
   const supabase = await createSupabaseServiceClient();
   const storeRes = await getStoreForMemberPortal(supabase, storeSlug);
   if (storeRes.error || !storeRes.data || !storeRes.data.isActive) {
-    return { store: null, link: null, error: storeRes.error ?? "ไม่พบร้านนี้" };
+    return { store: null, link: null, memberPrivileges: false, passGrace: false, passesOnly: false, error: storeRes.error ?? "ไม่พบร้านนี้" };
   }
 
   const billingState =
     (await getOrganizationBillingState(storeRes.data.organizationId)) ?? DEFAULT_BILLING_STATE;
-  if (!canUseFeature(billingState, "loyaltyPoints")) {
+  const memberPrivileges = canUseMemberPrivileges(billingState);
+  // O1: หมด Enterprise → ลูกค้าที่มีแพ็กค้างยังต้องเปิดหน้าสมาชิกเพื่อขอรหัสใช้แพ็กได้
+  const passGrace = memberPrivileges ? false : await orgHasActivePasses(storeRes.data.organizationId);
+  const passesOnly = !canUseFeature(billingState, "loyaltyPoints");
+  if (passesOnly && !passGrace) {
     return {
       store: null,
       link: null,
+      memberPrivileges: false,
+      passGrace: false,
+      passesOnly: false,
       error: ENTERPRISE_MEMBER_PORTAL_LOCK_MESSAGE,
     };
   }
@@ -159,7 +195,7 @@ async function resolvePortalLink(storeSlug: string, portalCode: string) {
       supabaseHost: safeSupabaseHost(),
       error: error.message,
     });
-    return { store: null, link: null, error: MEMBER_PORTAL_LOOKUP_ERROR_MESSAGE };
+    return { store: null, link: null, memberPrivileges: false, passGrace: false, passesOnly: false, error: MEMBER_PORTAL_LOOKUP_ERROR_MESSAGE };
   }
   if (!data) {
     console.warn("[member-portal] portal link not found", {
@@ -169,9 +205,9 @@ async function resolvePortalLink(storeSlug: string, portalCode: string) {
       codePrefix: cleanCode.slice(0, 6),
       supabaseHost: safeSupabaseHost(),
     });
-    return { store: null, link: null, error: "ไม่พบ QR สมัครสมาชิกนี้ กรุณาสแกน QR ล่าสุดจากร้าน" };
+    return { store: null, link: null, memberPrivileges: false, passGrace: false, passesOnly: false, error: "ไม่พบ QR สมัครสมาชิกนี้ กรุณาสแกน QR ล่าสุดจากร้าน" };
   }
-  return { store: storeRes.data, link: data, error: null };
+  return { store: storeRes.data, link: data, memberPrivileges, passGrace, passesOnly, error: null };
 }
 
 async function getStoreForMemberPortal(
@@ -316,13 +352,17 @@ export async function getCustomerPortalData(storeSlug: string, portalCode: strin
       customer: null,
       rewards: [],
       redemptions: [],
+      memberCodeEnabled: false,
+      memberPrivileges: false,
+      passesOnly: false,
       error: portal.error,
     };
   }
 
-  const [sessionRes, rewardsRes] = await Promise.all([
+  const [sessionRes, rewardsRes, memberCodeSwitch] = await Promise.all([
     getActiveSessionCustomer(portal.store),
-    listActiveRewards(portal.store.id),
+    portal.passesOnly ? Promise.resolve({ data: [] as LoyaltyReward[], error: null }) : listActiveRewards(portal.store.id),
+    portal.memberPrivileges || portal.passGrace ? isMemberCodeEnabled(portal.store.id) : Promise.resolve(false),
   ]);
   const redemptionsRes = sessionRes.customer
     ? await listRewardRedemptions(portal.store.id, sessionRes.customer.id)
@@ -335,6 +375,9 @@ export async function getCustomerPortalData(storeSlug: string, portalCode: strin
     customer: sessionRes.customer,
     rewards: rewardsRes.data,
     redemptions: redemptionsRes.data,
+    memberCodeEnabled: (portal.memberPrivileges || portal.passGrace) && memberCodeSwitch,
+    memberPrivileges: portal.memberPrivileges,
+    passesOnly: portal.passesOnly,
     error: sessionRes.error ?? rewardsRes.error ?? redemptionsRes.error,
   };
 }
@@ -478,6 +521,10 @@ export async function requestMemberOtp(
 ) {
   const portal = await resolvePortalLink(input.storeSlug, input.portalCode);
   if (!portal.store || !portal.link) return { data: null, error: portal.error ?? "ต้องเปิดจาก QR ของร้าน" };
+  // โหมดแพ็กค้าง (O1): ให้เฉพาะสมาชิกเดิมเข้าดู/ใช้แพ็ก — ไม่รับสมัครใหม่ (ไม่เสียค่า SMS เปล่า)
+  if (portal.passesOnly && input.mode === "register") {
+    return { data: null, error: ENTERPRISE_MEMBER_PORTAL_LOCK_MESSAGE };
+  }
 
   let customerId: string | null = null;
   let name = input.name?.trim() ?? "";
@@ -515,6 +562,17 @@ export async function requestMemberOtp(
   if (recentOtpCount.error) return { data: null, error: mapError(recentOtpCount.error).userMessage };
   if ((recentOtpCount.count ?? 0) >= 5) return { data: null, error: "ขอ OTP บ่อยเกินไป กรุณารอสักครู่" };
 
+  // ขอรหัสใหม่ได้ทุก ๆ OTP_RESEND_COOLDOWN_SECONDS — กันกดซ้ำจนได้ SMS หลายรหัส
+  // (รายการที่ส่งไม่สำเร็จถูกลบทิ้งแล้ว จึงไม่ติด cooldown)
+  const cooldownOtpCount = await supabase
+    .from("customer_member_otps")
+    .select("id", { count: "exact", head: true })
+    .eq("store_id", portal.store.id)
+    .eq("phone", phone)
+    .gte("created_at", new Date(Date.now() - OTP_RESEND_COOLDOWN_SECONDS * 1000).toISOString());
+  if (cooldownOtpCount.error) return { data: null, error: mapError(cooldownOtpCount.error).userMessage };
+  if ((cooldownOtpCount.count ?? 0) > 0) return { data: null, error: OTP_RESEND_COOLDOWN_MESSAGE };
+
   const code = generateOtpCode();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   const otp = await supabase
@@ -537,7 +595,28 @@ export async function requestMemberOtp(
   if (otp.error) return { data: null, error: mapError(otp.error).userMessage };
 
   try {
-    await sendOtp(phone, code);
+    const delivery = await sendOtp(phone, code);
+    if (delivery.channel === "otp_v2") {
+      // ส่งสำเร็จผ่าน fallback — รหัสจริงอยู่กับผู้ให้บริการ ไม่ใช่รหัสที่เราสุ่ม
+      const mark = await supabase
+        .from("customer_member_otps")
+        .update({ delivery_channel: "otp_v2", code_hash: providerOtpHash(phone) })
+        .eq("id", otp.data.id);
+      if (mark.error) {
+        // mark ไม่ได้ = แถวจะค้างเป็น campaigns พร้อมรหัสที่ลูกค้าไม่เคยได้รับ
+        // ลบทิ้งแล้วให้ขอใหม่ดีกว่าปล่อยให้ใส่รหัสถูกแล้วโดนนับว่าผิดจน lock
+        logActionError({
+          source: "member.otp",
+          action: "markOtpV2Channel",
+          error: mark.error,
+          storeId: portal.store.id,
+          organizationId: portal.store.organizationId,
+          context: { mode: input.mode, maskedPhone: maskPhone(phone), otpId: otp.data.id },
+        });
+        await supabase.from("customer_member_otps").delete().eq("id", otp.data.id);
+        return { data: null, error: MEMBER_OTP_SEND_ERROR_MESSAGE };
+      }
+    }
   } catch (error) {
     const cleanup = await supabase.from("customer_member_otps").delete().eq("id", otp.data.id);
     // OTP ล้มเหลว = สมาชิกเข้าระบบไม่ได้ทั้งร้าน แต่ลูกค้าเห็นแค่ข้อความกลาง ๆ
@@ -640,12 +719,15 @@ export async function signOutMemberSession(storeSlug: string) {
   return { error: null };
 }
 
-export async function verifyMemberOtp(input: {
-  storeSlug: string;
-  portalCode: string;
-  otpId: string;
-  code: string;
-}) {
+export async function verifyMemberOtp(
+  input: {
+    storeSlug: string;
+    portalCode: string;
+    otpId: string;
+    code: string;
+  },
+  verifyProviderOtp?: ProviderOtpVerifier,
+) {
   const portal = await resolvePortalLink(input.storeSlug, input.portalCode);
   if (!portal.store || !portal.link) return { data: null, error: portal.error ?? "ต้องเปิดจาก QR ของร้าน" };
 
@@ -667,11 +749,33 @@ export async function verifyMemberOtp(input: {
   if (typedOtp.attempts >= 5) return { data: null, error: "กรอก OTP ผิดเกินจำนวนที่กำหนด" };
 
   const code = input.code.trim();
-  if (hashValue(`${typedOtp.phone}:${code}`) !== typedOtp.code_hash) {
+  const channel = typedOtp.delivery_channel ?? "campaigns";
+  let verified = false;
+  if (channel === "otp_v2") {
+    const verify = verifyProviderOtp ?? defaultVerifyProviderOtp;
+    try {
+      verified = await verify(typedOtp.phone, code);
+    } catch (error) {
+      logActionError({
+        source: "member.otp",
+        action: "verifyProviderOtp",
+        error,
+        storeId: portal.store.id,
+        organizationId: portal.store.organizationId,
+        context: { mode: typedOtp.purpose, maskedPhone: maskPhone(typedOtp.phone) },
+      });
+      return { data: null, error: "ยืนยัน OTP ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง" };
+    }
+  } else {
+    verified = hashValue(`${typedOtp.phone}:${code}`) === typedOtp.code_hash;
+  }
+  if (!verified) {
+    // กำหนดค่าเดิมในเงื่อนไข — ถ้ามี request คู่ขนานแย่งกันนับ รอบหลังจะไม่ทับค่ารอบก่อน
     await supabase
       .from("customer_member_otps")
       .update({ attempts: typedOtp.attempts + 1 })
-      .eq("id", typedOtp.id);
+      .eq("id", typedOtp.id)
+      .eq("attempts", typedOtp.attempts);
     return { data: null, error: "รหัส OTP ไม่ถูกต้อง" };
   }
 
@@ -689,9 +793,11 @@ export async function verifyMemberOtp(input: {
 
   const consumed = await supabase
     .from("customer_member_otps")
-    .update({ consumed_at: new Date().toISOString() })
-    .eq("id", typedOtp.id);
+    .update({ consumed_at: new Date().toISOString() }, { count: "exact" })
+    .eq("id", typedOtp.id)
+    .is("consumed_at", null);
   if (consumed.error) return { data: null, error: mapError(consumed.error).userMessage };
+  if ((consumed.count ?? 1) === 0) return { data: null, error: "OTP นี้ถูกใช้แล้ว" };
 
   const session = await createMemberSession(portal.store, customerId.data);
   if (session.error) return { data: null, error: session.error };
@@ -747,4 +853,32 @@ export async function generateMemberPortalLink(input: {
 
   if (error) return { data: null, error: mapError(error) };
   return { data: data as PortalLinkRow, error: null };
+}
+
+/**
+ * สมาชิกที่ล็อกอินหน้าสมาชิกของร้านนี้อยู่ (cookie ตามร้าน · path /member/<slug>)
+ * ใช้กับหน้าสั่งออนไลน์ใต้ /member/<slug>/order — เบอร์นี้ยืนยัน OTP ตอนเข้าสมาชิกแล้ว
+ */
+export async function getMemberSessionByStoreId(storeId: string): Promise<{ customerId: string; name: string; phone: string | null } | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(getMemberSessionCookieName(storeId))?.value;
+  if (!token) return null;
+  const supabase = await createSupabaseServiceClient();
+  const { data: session } = await supabase
+    .from("customer_member_sessions")
+    .select("customer_id")
+    .eq("store_id", storeId)
+    .eq("session_token_hash", hashValue(token))
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+  if (!session) return null;
+  const { data: customer } = await supabase
+    .from("customers")
+    .select("id, name, phone")
+    .eq("store_id", storeId)
+    .eq("id", session.customer_id)
+    .eq("is_active", true)
+    .maybeSingle();
+  if (!customer) return null;
+  return { customerId: customer.id, name: customer.name, phone: customer.phone ?? null };
 }

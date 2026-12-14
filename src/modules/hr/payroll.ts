@@ -4,7 +4,9 @@ import {
   type EmployeeProfile,
   type PayrollAdjustment,
   type StoreHrSettings,
+  type StoreOtDay,
 } from "./types";
+import { countScheduledDays, isWorkDate, profileWorkingDaysOn } from "./working-days";
 
 export interface PayrollLine {
   userId: string;
@@ -17,6 +19,10 @@ export interface PayrollLine {
   /** Auto overtime pay (hours over the daily threshold × multiplier × hourly rate). */
   otHours: number;
   otPay: number;
+  /** ตัวคูณ OT ที่ใช้ (ทุกวันใช้ค่าเดียวกัน) · null = หลายวันใช้ตัวคูณต่างกัน (โหมด OT เฉพาะวัน) */
+  otMultiplierUsed: number | null;
+  /** รายชั่วโมง + ร้านตั้ง "ชั่วโมงที่เกินไม่จ่าย": ชั่วโมงที่ทำเกินแต่ไม่ได้เป็น OT จึงไม่ได้เงิน */
+  unpaidOverflowHours: number;
   /** Auto late penalty (minutes late × per-minute rate, capped per day). */
   latePenalty: number;
   /** Auto absent penalty (scheduled working days with no record × per-day rate). */
@@ -30,6 +36,10 @@ export interface PayrollLine {
   payableDays: number;
   /** Monthly staff: the half of a day not worked, priced like an absent day. */
   halfDayDeduction: number;
+  /** ครึ่งวันที่ถูกหัก — เฉพาะวันทำงานตามตาราง (ไม่นับวันหยุดร้าน/วันหยุดประจำที่มาช่วย) */
+  halfDayDeductionDays: number;
+  /** ชั่วโมงที่จ่ายอัตราปกติ — รายชั่วโมง = ชั่วโมงรวม − ชั่วโมง OT; รายเดือน/รายวัน = ชั่วโมงรวม (ใช้แสดงผลเท่านั้น) */
+  regularHours: number;
   /** Days on a store holiday with an unclosed shift — not paid, not absence. */
   unpaidHolidayDays: number;
   /** ค่าแรงต่อวันที่ใช้คิดค่าปรับขาดงาน/ครึ่งวัน (แสดงบนสลิปให้ตรวจได้) */
@@ -94,8 +104,67 @@ export function effectiveHourlyRate(profile: EmployeeProfile, regularHoursPerDay
   return 0;
 }
 
+/** กฎ OT ของวันหนึ่ง (โหมด scheduled) */
+export interface OtDayRule {
+  capHours: number;
+  multiplier: number | null;
+  userIds: Set<string>;
+}
+
+export function buildOtDayRules(otDays: Iterable<Pick<StoreOtDay, "date" | "capHours" | "multiplier" | "userIds">> | undefined): Map<string, OtDayRule> {
+  const out = new Map<string, OtDayRule>();
+  for (const d of otDays ?? []) out.set(d.date, { capHours: d.capHours, multiplier: d.multiplier, userIds: new Set(d.userIds) });
+  return out;
+}
+
+export interface DayOtResult {
+  /** ชั่วโมง OT ของวันนั้น (ไม่เกินเพดาน) */
+  otHours: number;
+  /** ตัวคูณที่ใช้กับวันนั้น */
+  multiplier: number;
+  /** ชั่วโมงที่เกินชั่วโมงปกติแต่ไม่ได้เป็น OT และร้านตั้งว่าไม่จ่าย (มีผลกับรายชั่วโมงเท่านั้น) */
+  unpaidHours: number;
+}
+
+/**
+ * กติกา OT ของวันเดียว — จุดเดียวที่ทุกเส้นทางคิดเงิน (งวดปกติ / หลายเรทกลางงวด / รายสัปดาห์) ใช้ร่วมกัน
+ *   daily (แบบเดิม): มีสิทธิ์ OT + เพดานร้าน > 0 → OT = min(เกิน, เพดานร้าน) × ตัวคูณร้าน
+ *   scheduled: เฉพาะวันที่อยู่ในรายการ และพนักงานอยู่ในรายชื่อของวันนั้น → OT = min(เกิน, เพดานวันนั้น) × (ตัวคูณวันนั้น ?? ร้าน)
+ * OT นับเฉพาะชั่วโมงเต็ม (ปัดเศษนาทีทิ้ง) — ทำ 1 ชม. 40 นาที = OT 1 ชม. · ไม่ถึง 1 ชม. = 0 (ทั้งสองโหมด)
+ * ส่วนที่เกินแต่ไม่ได้เป็น OT (รวมเศษนาที): regular = จ่ายเรทปกติ (เดิม) · none = ไม่จ่าย
+ */
+export function otForDay(input: {
+  settings: Pick<StoreHrSettings, "regularHoursPerDay" | "otMultiplier" | "otDailyCapHours" | "otMode" | "otOverflowPay">;
+  rules: Map<string, OtDayRule>;
+  profile: Pick<EmployeeProfile, "otEligible">;
+  userId: string;
+  date: string;
+  dayHours: number;
+}): DayOtResult {
+  const { settings, rules, profile, userId, date, dayHours } = input;
+  const over = Math.max(0, dayHours - settings.regularHoursPerDay);
+  let cap = 0;
+  let multiplier = settings.otMultiplier;
+  if (settings.otMode === "scheduled") {
+    const rule = rules.get(date);
+    if (rule && rule.userIds.has(userId)) {
+      cap = rule.capHours;
+      if (rule.multiplier != null && rule.multiplier > 0) multiplier = rule.multiplier;
+    }
+  } else if (profile.otEligible) {
+    cap = settings.otDailyCapHours;
+  }
+  // เพดานทศนิยม (เช่น 2.5) ก็ได้แค่ชั่วโมงเต็ม (2) · +1e-9 กันชั่วโมงจากการหารนาทีคลาดทศนิยม (เช่น 1.9999999 ต้องเป็น 2)
+  const otHours = cap > 0 ? Math.floor(Math.min(over, cap) + 1e-9) : 0;
+  const unpaidHours = settings.otOverflowPay === "none" ? over - otHours : 0;
+  return { otHours, multiplier, unpaidHours };
+}
+
 /**
  * Base pay implied by the wage profile for a period's attendance totals.
+ * Hourly: returns rate × ALL hours including overtime — `computePayrollLines` subtracts the OT
+ * hours afterwards (OT is paid separately at the multiplier). Callers using this directly for
+ * hourly staff with OT must do the same, or they will pay OT hours twice (ISSUE-20261105-PAY-001).
  * `payableDays` counts a half-worked day as 0.5 so daily-rate staff are paid half —
  * omit it and the raw attendance day count is used (legacy behaviour).
  */
@@ -103,11 +172,12 @@ export function computeBasePay(
   profile: EmployeeProfile | undefined,
   summary: PayrollSummary,
   payableDays?: number,
+  period: Pick<PayrollSummary, "periodStart" | "periodEnd"> = summary,
 ): number {
   if (!profile) return 0;
   switch (profile.payType) {
     case "monthly":
-      return round2(profile.monthlySalary);
+      return monthlyBasePay(profile.monthlySalary, period.periodStart, period.periodEnd);
     case "daily":
       return round2(profile.dailyRate * (payableDays ?? summary.totalDays));
     case "hourly":
@@ -115,6 +185,27 @@ export function computeBasePay(
     default:
       return 0;
   }
+}
+
+/** Full monthly cycles pay a salary; remaining calendar days, including days off, use a 30-day basis. */
+function monthlyBasePay(salary: number, from: string, to: string): number {
+  const start = new Date(`${from}T12:00:00Z`);
+  const endExclusive = new Date(`${to}T12:00:00Z`);
+  endExclusive.setUTCDate(endExclusive.getUTCDate() + 1);
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(endExclusive.getTime()) || start >= endExclusive) return 0;
+  const anchorDay = start.getUTCDate();
+  let cursor = start;
+  let months = 0;
+  while (true) {
+    const next = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + months + 1, 1, 12));
+    const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+    next.setUTCDate(Math.min(anchorDay, lastDay));
+    if (next > endExclusive) break;
+    months += 1;
+    cursor = next;
+  }
+  const remainingDays = Math.round((endExclusive.getTime() - cursor.getTime()) / 86_400_000);
+  return round2(salary * (months + remainingDays / 30));
 }
 
 /** Local "HH:MM" minutes-of-day for an ISO timestamp in the given IANA timezone. */
@@ -148,21 +239,14 @@ function eachDate(from: string, to: string): string[] {
   return out;
 }
 
-function weekdayOf(date: string): number {
-  return new Date(`${date}T12:00:00Z`).getUTCDay(); // 0=Sun..6=Sat
-}
-
 /**
  * Scheduled working days inside the pay period — the divisor for pro-rating a monthly salary.
  * The period is whatever range payroll is run for, not a calendar month: a store paying from the
  * 6th runs 6 ม.ค.–5 ก.พ., then 6 ก.พ.–5 มี.ค., and each window is its own full month of salary.
+ * นับตามตารางประจำที่มีผลในแต่ละวัน ไม่รวมการสลับวันหยุด — ค่าต่อวันจึงไม่ขยับเพราะการสลับ
  */
-function scheduledDaysInPeriod(periodStart: string, periodEnd: string, workingDays: number[]): number {
-  let count = 0;
-  for (const date of eachDate(periodStart, periodEnd)) {
-    if (workingDays.includes(weekdayOf(date))) count += 1;
-  }
-  return count;
+function scheduledDaysInPeriod(periodStart: string, periodEnd: string, profile: EmployeeProfile): number {
+  return countScheduledDays(periodStart, periodEnd, (date) => profileWorkingDaysOn(profile, date));
 }
 
 /**
@@ -176,10 +260,11 @@ function absentPenaltyPerDay(
   profile: EmployeeProfile,
   settings: StoreHrSettings,
   scheduledDays: number,
+  periodBasePay: number,
 ): number {
   if (profile.absentPenaltyAmount > 0) return profile.absentPenaltyAmount;
   if (profile.payType === "monthly" && profile.monthlySalary > 0) {
-    return scheduledDays > 0 ? profile.monthlySalary / scheduledDays : 0;
+    return scheduledDays > 0 ? periodBasePay / scheduledDays : 0;
   }
   return settings.absentPenaltyPerDay;
 }
@@ -207,6 +292,13 @@ export interface PayrollComputeInput {
   /** Store-local "today"; absent days are only counted up to this date. */
   today: string;
   timezone: string;
+  /** วันที่ร้านให้ OT (ใช้เมื่อ settings.otMode = "scheduled") — ควรครอบคลุมช่วงงวด */
+  otDays?: Pick<StoreOtDay, "date" | "capHours" | "multiplier" | "userIds">[];
+  /**
+   * วันที่พนักงานเข้าร่วมร้านในระบบ (YYYY-MM-DD เวลาสาขา) ต่อ userId — ใช้ร่วมกับ "วันเริ่มงาน"
+   * ตัดงวดของคนที่เริ่มงานกลางงวด (ใช้ใน computeAdvancedPayrollLines) · ไม่ส่ง = ใช้วันเริ่มงานอย่างเดียว
+   */
+  joinedDates?: Map<string, string>;
 }
 
 /**
@@ -219,6 +311,7 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
   const profileByUser = new Map(profiles.map((p) => [p.userId, p]));
   const summaryByUser = new Map(summaries.map((s) => [s.userId, s]));
   const holidayDateSet = new Set(holidayDates);
+  const otRules = buildOtDayRules(input.otDays);
 
   const recordsByUser = new Map<string, AttendanceRecord[]>();
   for (const r of records) {
@@ -284,28 +377,51 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
       if (isHalfDay(hours, halfDayMaxHours)) halfDays += 1;
       else fullDays += 1;
     }
-    // "เข้างานแต่ไม่ออกงาน" ในวันที่ไม่ใช่วันทำงาน (วันหยุดร้าน หรือวันหยุดประจำของคนนั้น)
+    // ตารางของคนนี้ ณ วันนั้น (ประวัติวันทำงาน + การสลับ) — ไม่ได้ตั้งตารางเอง = ไม่คิดขาด/หยุดอัตโนมัติ (เหมือนเดิม)
+    const hasScheduleOn = (date: string): boolean =>
+      !!profile && (profileWorkingDaysOn(profile, date).length > 0 || !!profile.dayOverrides?.[date]);
+    const isScheduledWorkDate = (date: string): boolean =>
+      !!profile && hasScheduleOn(date) && isWorkDate(profileWorkingDaysOn(profile, date), profile.dayOverrides?.[date], date);
+    // "เข้างานแต่ไม่ออกงาน" ในวันที่ไม่ใช่วันทำงาน (วันหยุดร้าน หรือวันหยุดประจำ/สลับไปหยุดของคนนั้น)
     // ไม่นำมาคิดเงินเดือน และไม่นับเป็นขาดงาน — คนละกรณีกับวันทำงานปกติที่ลืมลงออก
     const isNonWorkingDate = (date: string): boolean =>
-      holidayDateSet.has(date) ||
-      (!!profile && profile.workingDays.length > 0 && !profile.workingDays.includes(weekdayOf(date)));
+      holidayDateSet.has(date) || (hasScheduleOn(date) && !isScheduledWorkDate(date));
     let unpaidHolidayDays = 0;
     for (const date of hasOpenShiftByDay.keys()) {
       if (isNonWorkingDate(date) && !closedHoursByDay.has(date)) unpaidHolidayDays += 1;
+    }
+    // ครึ่งวันที่ "ควรทำเต็มวัน" เท่านั้นที่หักเงินเดือนประจำได้ — มาช่วยครึ่งวันในวันหยุดร้าน
+    // หรือวันหยุดประจำของตัวเองเป็นงานเพิ่ม ไม่ใช่การขาดครึ่งวัน (ISSUE-20261105-PAY-002)
+    // วันที่ผู้จัดการบันทึก "ลา" ไว้แล้ว หักผ่านรายการลาอยู่แล้ว — ไม่หักครึ่งวันซ้ำ
+    const leaveDatesForHalfDay = new Set(userAdj.filter((a) => a.type === "leave").map((a) => a.date));
+    let halfDayDeductionDays = 0;
+    for (const [date, hours] of closedHoursByDay) {
+      if (
+        hours > 0 &&
+        isHalfDay(hours, halfDayMaxHours) &&
+        !isNonWorkingDate(date) &&
+        !leaveDatesForHalfDay.has(date)
+      ) {
+        halfDayDeductionDays += 1;
+      }
     }
     const payableDays = round2(fullDays + 0.5 * halfDays);
 
     // ไม่มี record เลย (เช่นข้อมูลสรุปมาจากที่อื่น) ให้ใช้จำนวนวันดิบตามเดิม —
     // การหักครึ่งวัน/ตัดวันหยุดที่กะค้าง ทำได้ก็ต่อเมื่อมี record ให้ดูจริง
-    const basePay = summary
-      ? computeBasePay(profile, summary, userRecords.length > 0 ? payableDays : undefined)
+    let basePay = summary
+      ? computeBasePay(profile, summary, userRecords.length > 0 ? payableDays : undefined, { periodStart, periodEnd })
       : profile && profile.payType === "monthly"
-        ? round2(profile.monthlySalary)
+        ? monthlyBasePay(profile.monthlySalary, periodStart, periodEnd)
         : 0;
 
     // --- Auto OT + late from records (grouped by store-local day) ---
     let otHours = 0;
+    let otPayRaw = 0;
+    let unpaidOverflowHours = 0;
+    const otMultipliers = new Set<number>();
     let latePenalty = 0;
+    const hourly = profile ? effectiveHourlyRate(profile, settings.regularHoursPerDay) : 0;
     if (profile) {
       const hoursByDay = new Map<string, number>();
       const firstClockInByDay = new Map<string, string>();
@@ -329,16 +445,29 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
           if (lateBy > 0) latePenalty += latePenaltyForMinutes(profile, settings, lateBy);
         }
       }
-      if (profile.otEligible && settings.otDailyCapHours > 0) {
-        for (const dayHours of hoursByDay.values()) {
-          const over = Math.max(0, dayHours - settings.regularHoursPerDay);
-          otHours += Math.min(over, settings.otDailyCapHours);
+      for (const [date, dayHours] of hoursByDay) {
+        const day = otForDay({ settings, rules: otRules, profile, userId, date, dayHours });
+        unpaidOverflowHours += day.unpaidHours;
+        if (day.otHours > 0) {
+          otHours += day.otHours;
+          otPayRaw += day.otHours * day.multiplier * hourly;
+          otMultipliers.add(day.multiplier);
         }
       }
     }
     otHours = round2(otHours);
-    const hourly = profile ? effectiveHourlyRate(profile, settings.regularHoursPerDay) : 0;
-    const otPay = round2(otHours * settings.otMultiplier * hourly);
+    unpaidOverflowHours = round2(unpaidOverflowHours);
+    // ตัวคูณเดียวทั้งงวด = สูตรเดิม (ปัดชั่วโมงก่อนคูณ ให้ยอดเท่าเดิมทุกสตางค์) · หลายตัวคูณ = รวมรายวัน
+    const otMultiplierUsed = otMultipliers.size > 1 ? null : otMultipliers.size === 1 ? [...otMultipliers][0] : settings.otMultiplier;
+    const otPay = otMultiplierUsed === null ? round2(otPayRaw) : round2(otHours * otMultiplierUsed * hourly);
+    // รายชั่วโมง: basePay = เรท × ชั่วโมงทั้งหมด ซึ่งรวมชั่วโมง OT ไปแล้ว — ต้องตัดออก ไม่งั้นชั่วโมง OT
+    // ได้ทั้งค่าแรงปกติและ otPay เต็มอัตรา (= 2.5 เท่าแทน 1.5 เท่า, ISSUE-20261105-PAY-001)
+    let regularHours = round2(totalHours);
+    // ร้านตั้ง "ชั่วโมงที่เกินไม่จ่าย" → ตัดชั่วโมงที่เกินแต่ไม่ได้เป็น OT ออกจากค่าแรงปกติด้วย
+    if (profile?.payType === "hourly" && summary && (otHours > 0 || unpaidOverflowHours > 0)) {
+      regularHours = round2(Math.max(0, summary.totalHours - otHours - unpaidOverflowHours));
+      basePay = round2(profile.hourlyRate * regularHours);
+    }
     latePenalty = round2(latePenalty);
 
     // --- Auto absent: scheduled working days (per profile) with no record, up to today ---
@@ -349,10 +478,11 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
       perAbsentDay = absentPenaltyPerDay(
         profile,
         settings,
-        scheduledDaysInPeriod(periodStart, periodEnd, profile.workingDays),
+        scheduledDaysInPeriod(periodStart, periodEnd, profile),
+        basePay,
       );
     }
-    if (profile && profile.workingDays.length > 0 && periodStart <= absentScanEnd) {
+    if (profile && periodStart <= absentScanEnd) {
       // Divisor spans the whole period even though absences are only scanned up to today —
       // a mid-period payroll preview must not inflate what each missed day costs.
       // A shift counts as worked only once it is closed. Clocking in and never clocking out
@@ -364,7 +494,7 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
       const leaveDates = new Set(userAdj.filter((a) => a.type === "leave").map((a) => a.date));
       for (const date of eachDate(periodStart, absentScanEnd)) {
         if (
-          profile.workingDays.includes(weekdayOf(date)) &&
+          isScheduledWorkDate(date) &&
           !attendedDates.has(date) &&
           !leaveDates.has(date) &&
           !holidayDateSet.has(date)
@@ -377,11 +507,10 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
     // รายเดือน/รายวันที่มีค่าปรับต่อวัน: ครึ่งวันที่ไม่ได้ทำ ถูกหักครึ่งหนึ่งของค่าวันนั้น
     // (รายวันไม่ต้องหักซ้ำ เพราะ basePay คูณด้วย payableDays ที่ลดครึ่งไปแล้ว)
     const halfDayDeduction =
-      profile && profile.payType === "monthly" ? round2(0.5 * halfDays * perAbsentDay) : 0;
+      profile && profile.payType === "monthly" ? round2(0.5 * halfDayDeductionDays * perAbsentDay) : 0;
 
     // --- ตารางรายวัน: ที่มาของทุกตัวเลขบนสลิป (ใช้กติกาชุดเดียวกับที่คิดเงินด้านบน) ---
     const leaveDateSet = new Set(userAdj.filter((a) => a.type === "leave").map((a) => a.date));
-    const workingDaySet = profile?.workingDays?.length ? profile.workingDays : null;
     const startMinForDays = profile?.expectedStartTime ? expectedStartMinutes(profile.expectedStartTime) : null;
     const days: PayrollDay[] = eachDate(periodStart, periodEnd).map((date) => {
       const hours = round2(closedHoursByDay.get(date) ?? 0);
@@ -404,7 +533,7 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
         status = "holiday";
       } else if (leaveDateSet.has(date)) {
         status = "leave";
-      } else if (date <= absentScanEnd && workingDaySet && workingDaySet.includes(weekdayOf(date))) {
+      } else if (date <= absentScanEnd && isScheduledWorkDate(date)) {
         status = "absent";
       } else {
         status = "off";
@@ -416,6 +545,8 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
     let bonusTotal = 0;
     let deductionTotal = 0;
     for (const a of userAdj) {
+      // ภาษีกรอกเอง คิดแยกในเงินเดือนขั้นสูง (advanced/compute.ts) — ไม่ใช่โบนัส
+      if (a.type === "withholding_tax") continue;
       if (DEDUCTION_TYPES.includes(a.type)) deductionTotal += a.amount;
       else bonusTotal += a.amount;
     }
@@ -431,6 +562,8 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
       basePay,
       otHours,
       otPay,
+      otMultiplierUsed,
+      unpaidOverflowHours: profile?.payType === "hourly" ? unpaidOverflowHours : 0,
       latePenalty,
       absentDays,
       absentPenalty,
@@ -438,6 +571,8 @@ export function computePayrollLines(input: PayrollComputeInput): PayrollLine[] {
       halfDays,
       payableDays,
       halfDayDeduction,
+      halfDayDeductionDays,
+      regularHours,
       unpaidHolidayDays,
       absentRatePerDay: round2(perAbsentDay),
       days,

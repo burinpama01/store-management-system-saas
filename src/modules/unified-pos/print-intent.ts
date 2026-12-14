@@ -26,6 +26,8 @@
  */
 
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
+import { directTargetForPrinterRow, toDirectPrinterRef, type DirectPrinterRef } from "@/modules/printing/direct-print-target";
+import { withExtraFeed } from "@/modules/printing/printer-layout";
 import type { Database } from "@/server/integrations/supabase/database.types";
 import { CMD, buildEscPosReceipt, type EscPosReceiptInput } from "@/modules/printing/escpos";
 import {
@@ -38,8 +40,12 @@ import {
   countPrintJobsBySourceKeyPrefix,
   enqueuePrintJob,
   findPrintJobIdBySourceKey,
+  listPrintJobStatusesBySourceKeys,
 } from "@/modules/printing/print-hub-repository";
+import { buildStationTicketSourceKey } from "@/modules/printing/station-routing";
+import { decidePriorStationTicket } from "@/modules/printing/station-ticket-status";
 import { isValidOperationKey } from "./envelope";
+import { getStorePrintMode } from "@/modules/printing/direct-print-repository";
 import { normalizePrintCopies } from "@/modules/printing/types";
 import { parseModifierNames } from "./bill-repository";
 import type { UnifiedPosSettlementResult } from "./settlement";
@@ -85,6 +91,17 @@ export interface SettlementPrintIntentView {
   readonly receiptNotice: string | null;
   /** เหตุผลที่รายการบางส่วนไม่ได้ส่งตั๋วครัว (ไม่มี station/เครื่องพิมพ์) */
   readonly stationNotice: string | null;
+  /**
+   * ร้านโหมดพิมพ์ตรง (R3): ไบต์ที่ server สร้างให้เครื่องที่เปิดโปรแกรม StoreOS POS พิมพ์ตรงเอง — ไม่เข้าคิวคลาวด์
+   * ไม่มีเมื่อเป็น replay (ผลเดิม — กันพิมพ์ซ้ำ) หรือร้านโหมด hub
+   */
+  readonly localPrint?: UnifiedLocalPrint;
+}
+
+export interface UnifiedLocalPrint {
+  readonly receipt: { readonly payloadB64: string; readonly printer: DirectPrinterRef } | null;
+  /** ตั๋วต่อ (ออเดอร์, สถานี) — sourceKey เดียวกับหน้าขายหลัก (station_ticket:order:station) จึงจองกันซ้ำข้ามจอได้ */
+  readonly stations: ReadonlyArray<{ readonly sourceKey: string; readonly stationName: string; readonly label: string; readonly payloadB64: string }>;
 }
 
 export interface SettlementPrintIntentInput {
@@ -189,6 +206,8 @@ export function buildSettlementReceiptPayload(input: {
   itemRows: ReadonlyArray<SettledItemRow>;
   paymentRows: ReadonlyArray<SettledPaymentRow>;
   printedAt: string;
+  /** R3d — บรรทัดว่างเพิ่มก่อนตัดของเครื่องพิมพ์ที่จะพิมพ์ (ใส่ต่อสำเนา) */
+  feedLines?: number | null;
 }): { payload?: string; error?: string } {
   const itemsByOrder = new Map<string, SettledItemRow[]>();
   for (const item of input.itemRows) {
@@ -247,7 +266,7 @@ export function buildSettlementReceiptPayload(input: {
   };
 
   const bytes = repeatBytes(
-    buildEscPosReceipt(receipt),
+    withExtraFeed(buildEscPosReceipt(receipt), input.feedLines),
     normalizePrintCopies(input.settings.print_copies ?? 1),
   );
   return validatePrintPayloadBase64(toBase64(bytes));
@@ -292,6 +311,125 @@ export function buildStationTicketBytes(input: {
   }
   push(CMD.CUT);
   return new Uint8Array(bytes);
+}
+
+/** เครื่องพิมพ์ IP ที่ใช้พิมพ์ใบเสร็จตรง — เครื่องหลักก่อน (printers เรียง is_default มาแล้ว) */
+/** เครื่องพิมพ์ใบเสร็จของหน้าขายรวม — IP หรือ USB (R3a) ตามลำดับเครื่องพิมพ์ของร้าน (เครื่องหลักก่อน) */
+function selectDirectReceiptPrinter(printers: readonly PrinterRow[]): DirectPrinterRef | null {
+  for (const printer of printers) {
+    if (!toHubRoutableTarget(printer)) continue; // ตรวจ IP/ชื่อ USB แบบเดียวกับเส้นทางเดิม
+    const target = directTargetForPrinterRow(printer);
+    // ใบเสร็จ: ส่งแค่บรรทัดว่าง (ใส่ในไบต์ฝั่ง server แล้ว) — ไม่ส่งสำเนาตั๋วครัว กันใครเอาไปคูณสำเนาใบเสร็จ
+    if (target) return toDirectPrinterRef(printer.id, target, { feedLines: printer.feed_lines });
+  }
+  return null;
+}
+
+async function buildDirectLocalPrint(input: {
+  settings: Parameters<typeof buildSettlementReceiptPayload>[0]["settings"] & {
+    paper_width: string | null;
+  };
+  orders: SettledOrderRow[];
+  items: SettledItemRow[];
+  payments: SettledPaymentRow[];
+  printers: PrinterRow[];
+  wantReceipt: boolean;
+  wantStations: boolean;
+  replayed: boolean;
+  storeId: string;
+  empty: (overrides?: Partial<SettlementPrintIntentView>) => SettlementPrintIntentView;
+}): Promise<SettlementPrintIntentView> {
+  const { settings, orders, items, payments, printers, wantReceipt, wantStations, replayed, empty } = input;
+  if (replayed) {
+    return empty({ receiptNotice: "คำขอซ้ำ — ใบเสร็จ/ตั๋วครัวพิมพ์ไปแล้วตอนชำระครั้งแรก ไม่พิมพ์ซ้ำ" });
+  }
+
+  let receipt: UnifiedLocalPrint["receipt"] = null;
+  let receiptNotice: string | null = null;
+  if (wantReceipt) {
+    const printer = selectDirectReceiptPrinter(printers);
+    if (!printer) {
+      receiptNotice = "ร้านโหมดพิมพ์ตรงยังไม่มีเครื่องพิมพ์ IP/USB — พิมพ์ใบเสร็จจากหน้าขายหลักแทน";
+    } else {
+      const built = buildSettlementReceiptPayload({
+        settings,
+        orderRows: orders,
+        itemRows: items,
+        paymentRows: payments,
+        printedAt: new Date().toISOString(),
+        feedLines: printer.feedLines,
+      });
+      if (built.error || !built.payload) receiptNotice = "สร้างข้อมูลใบเสร็จไม่สำเร็จ — ยังไม่ได้พิมพ์";
+      else receipt = { payloadB64: built.payload, printer };
+    }
+  } else {
+    receiptNotice = "การพิมพ์ใบเสร็จอัตโนมัติปิดอยู่";
+  }
+
+  const stations: Array<UnifiedLocalPrint["stations"][number]> = [];
+  let stationNotice: string | null = null;
+  if (wantStations) {
+    const stationIds = [...new Set(items.map((item) => item.kitchen_station_id).filter((id): id is string => id !== null))];
+    let stationRows: Pick<KitchenStationRow, "id" | "name" | "printer_id">[] = [];
+    if (stationIds.length > 0) {
+      const supabase = await createSupabaseServiceClient();
+      const { data } = await supabase
+        .from("kitchen_stations")
+        .select("id, name, printer_id")
+        .eq("store_id", input.storeId)
+        .in("id", stationIds);
+      stationRows = (data ?? []) as Pick<KitchenStationRow, "id" | "name" | "printer_id">[];
+    }
+    const stationById = new Map(stationRows.map((station) => [station.id, station]));
+    let unroutedItemCount = 0;
+    const oversizedStations: string[] = [];
+    // ต่อ (ออเดอร์, สถานี) — คีย์เดียวกับตอนส่งเข้าครัวจากหน้าขายหลัก: รอบที่พิมพ์ไปแล้ว การจองจะตอบ "taken"
+    const groups = new Map<string, { order: SettledOrderRow; station: Pick<KitchenStationRow, "id" | "name" | "printer_id">; rows: SettledItemRow[] }>();
+    for (const item of items) {
+      const station = item.kitchen_station_id ? stationById.get(item.kitchen_station_id) : undefined;
+      const order = orders.find((row) => row.id === item.order_id);
+      if (!station || !station.printer_id || !order) {
+        unroutedItemCount += item.quantity;
+        continue;
+      }
+      const key = buildStationTicketSourceKey(order.id, station.id);
+      const group = groups.get(key) ?? { order, station, rows: [] };
+      group.rows.push(item);
+      groups.set(key, group);
+    }
+    for (const [sourceKey, group] of groups) {
+      const payload = validatePrintPayloadBase64(
+        toBase64(
+          buildStationTicketBytes({
+            stationName: group.station.name,
+            paperWidth: settings.paper_width === "80mm" ? "80mm" : "58mm",
+            orderRows: [group.order],
+            itemRows: group.rows,
+          }),
+        ),
+      );
+      if (payload.error || !payload.payload) {
+        oversizedStations.push(group.station.name); // เกินขนาด — ไม่พิมพ์ แต่ต้องบอกพนักงาน
+        continue;
+      }
+      stations.push({
+        sourceKey,
+        stationName: group.station.name,
+        label: `${group.station.name} ${group.order.order_number}`.trim(),
+        payloadB64: payload.payload,
+      });
+    }
+    const notices: string[] = [];
+    if (unroutedItemCount > 0) notices.push(`รายการ ${unroutedItemCount} ชิ้นไม่ได้ผูกสถานีครัว/เครื่องพิมพ์ — ไม่มีตั๋วครัว`);
+    if (oversizedStations.length > 0) {
+      notices.push(`ตั๋วครัว ${[...new Set(oversizedStations)].join(", ")} ยาวเกินกว่าจะพิมพ์ได้ — แจ้งครัวเอง`);
+    }
+    if (notices.length > 0) stationNotice = notices.join(" · ");
+  } else {
+    stationNotice = "การพิมพ์ตั๋วครัวอัตโนมัติปิดอยู่";
+  }
+
+  return empty({ receiptNotice, stationNotice, localPrint: { receipt, stations } });
 }
 
 /**
@@ -344,6 +482,9 @@ export async function resolveSettlementPrintIntent(
   if (!wantReceipt && !wantStations) {
     return empty({ receiptNotice: "การพิมพ์อัตโนมัติปิดอยู่ — จะไม่มีงานพิมพ์ถูกสร้าง" });
   }
+  // ร้านโหมดพิมพ์ตรง: ไม่มี Print Hub มาดึงคิว — งานที่เข้าคิวจะค้างไม่ออกกระดาษ ⇒ ไม่ enqueue เลย
+  // แต่สร้างไบต์ส่งกลับให้เครื่องที่เปิดโปรแกรม StoreOS POS พิมพ์ตรงเอง (Print Hub Reduction v1 — R2/R3)
+  const directMode = (await getStorePrintMode(storeId)) === "direct";
 
   const orderIds = [...settlement.order_ids];
   if (orderIds.length === 0) {
@@ -370,7 +511,7 @@ export async function resolveSettlementPrintIntent(
       .eq("status", "completed"),
     supabase
       .from("printers")
-      .select("id, name, type, is_default, ip_address, port, hub_bluetooth_port")
+      .select("id, name, type, is_default, ip_address, port, hub_bluetooth_port, hub_usb_enabled, hub_usb_name, hub_usb_binding_policy, feed_lines, ticket_copies")
       .eq("store_id", storeId)
       .eq("organization_id", organizationId)
       .order("is_default", { ascending: false })
@@ -386,6 +527,10 @@ export async function resolveSettlementPrintIntent(
     return empty({ receiptNotice: "อ่านข้อมูลบิลที่ชำระไม่สำเร็จ — ไม่สร้างงานพิมพ์" });
   }
 
+  if (directMode) {
+    return buildDirectLocalPrint({ settings, orders, items, payments, printers, wantReceipt, wantStations, replayed: input.replayed === true, empty, storeId });
+  }
+
   // ---- ใบเสร็จ (auto_print_receipt) ----
   let receiptJobId: string | null = null;
   let receiptNotice: string | null = null;
@@ -398,6 +543,7 @@ export async function resolveSettlementPrintIntent(
       if (!printer || !target) {
         receiptNotice = "ไม่มีเครื่องพิมพ์ที่ Print Hub ถึงได้ — ยังไม่สร้างงานพิมพ์ใบเสร็จ";
       } else {
+        // โหมด Print Hub (กำลังเลิกใช้ ทุกร้าน direct แล้ว) ไม่ใส่บรรทัดว่าง/สำเนาตั๋วครัวของ R3d โดยเจตนา
         const built = buildSettlementReceiptPayload({
           settings,
           orderRows: orders,
@@ -443,6 +589,28 @@ export async function resolveSettlementPrintIntent(
         .in("id", stationIds);
       stations = (stationRows ?? []) as Pick<KitchenStationRow, "id" | "name" | "printer_id">[];
     }
+    // รอบที่ส่งเข้าครัวแล้วออกตั๋วไปตั้งแต่ตอนส่ง (station_ticket:{order}:{station}) — ตัดสินตาม
+    // สถานะงานเดิม: ออก/กำลังออก = ข้าม, failed = ออกใหม่ตอนนี้, unknown = ไม่ออกเองแต่แจ้งให้ตรวจ
+    const priorTickets = await listPrintJobStatusesBySourceKeys(
+      storeId,
+      [
+        ...new Set(
+          items
+            .filter((item) => item.kitchen_station_id)
+            .map((item) => buildStationTicketSourceKey(item.order_id, item.kitchen_station_id as string)),
+        ),
+      ],
+    );
+    if (priorTickets.error || !priorTickets.data) {
+      // อ่านสถานะตั๋วเดิมไม่ได้ → fail closed: ไม่สร้างตั๋วครัว (namespace คีย์ต่างกัน สร้างไปอาจซ้ำ)
+      return empty({
+        receiptJobId,
+        receiptNotice,
+        stationJobIds: [],
+        stationNotice: "อ่านสถานะตั๋วครัวเดิมไม่สำเร็จ — ไม่สร้างตั๋วครัวอัตโนมัติเพื่อกันพิมพ์ซ้ำ (สั่งพิมพ์เองได้)",
+      });
+    }
+    const uncertainTicketKeys = new Set<string>();
     const itemsByStation = new Map<string, SettledItemRow[]>();
     let unroutedItemCount = 0;
     for (const item of items) {
@@ -450,6 +618,10 @@ export async function resolveSettlementPrintIntent(
         unroutedItemCount += item.quantity;
         continue;
       }
+      const priorKey = buildStationTicketSourceKey(item.order_id, item.kitchen_station_id);
+      const decision = decidePriorStationTicket(priorTickets.data.get(priorKey));
+      if (decision === "uncertain") uncertainTicketKeys.add(priorKey);
+      if (decision !== "print") continue;
       const list = itemsByStation.get(item.kitchen_station_id) ?? [];
       list.push(item);
       itemsByStation.set(item.kitchen_station_id, list);
@@ -495,9 +667,16 @@ export async function resolveSettlementPrintIntent(
       });
       if (enqueued.data?.id) stationJobIds.push(enqueued.data.id);
     }
+    const notices: string[] = [];
     if (unroutedItemCount > 0) {
-      stationNotice = `รายการ ${unroutedItemCount} ชิ้นไม่ได้ผูกสถานีครัว/เครื่องพิมพ์ — ไม่สร้างตั๋วครัวให้`;
+      notices.push(`รายการ ${unroutedItemCount} ชิ้นไม่ได้ผูกสถานีครัว/เครื่องพิมพ์ — ไม่สร้างตั๋วครัวให้`);
     }
+    if (uncertainTicketKeys.size > 0) {
+      notices.push(
+        `ตั๋วครัว ${uncertainTicketKeys.size} ใบที่ส่งไปก่อนหน้าสถานะไม่แน่ชัด — ตรวจที่เครื่องพิมพ์/แถบคิวพิมพ์ ไม่ได้พิมพ์ซ้ำให้อัตโนมัติ`,
+      );
+    }
+    stationNotice = notices.length > 0 ? notices.join(" · ") : null;
   } else {
     stationNotice = "การพิมพ์ตั๋วครัวอัตโนมัติปิดอยู่";
   }
@@ -554,6 +733,9 @@ export async function reprintUnifiedPosReceipt(input: {
   const operationKey = receiptReference.slice(RECEIPT_REFERENCE_PREFIX.length);
   if (!isValidOperationKey(operationKey)) {
     return { ok: false, code: "up_invalid_item", message: "อ้างอิงใบเสร็จไม่ถูกต้อง" };
+  }
+  if ((await getStorePrintMode(storeId)) === "direct") {
+    return { ok: false, code: "up_print_direct_mode", message: "ร้านนี้พิมพ์ตรงจากแต่ละเครื่อง — พิมพ์ซ้ำผ่านคิว Print Hub ไม่ได้" };
   }
 
   const originalKey = buildReceiptJobSourceKey(receiptReference);

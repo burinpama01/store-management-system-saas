@@ -7,12 +7,30 @@ import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/server/integrations/supabase/client";
 import { MarketingBrand } from "@/shared/components/marketing/MarketingShell";
 import { signIn } from "./actions";
+import { RETURN_TO_PARAM, sanitizeReturnTo } from "@/modules/auth/return-to";
 import { Button } from "@/shared/components/ui";
 
 export default function LoginPage() {
   const router = useRouter();
   const [state, formAction, isPending] = useActionState(signIn, { error: null });
   const [inviteError, setInviteError] = useState<string | null>(null);
+
+  // ?next=/player/<slug> จาก middleware — แนบตอนกดเข้าสู่ระบบ ให้ล็อกอินแล้วกลับหน้าเดิม
+  // (อ่านตอน submit แทน useSearchParams เพื่อไม่ต้องห่อ Suspense; server ตรวจซ้ำอีกชั้น)
+  const submitLogin = (formData: FormData) => {
+    const returnTo = sanitizeReturnTo(new URLSearchParams(window.location.search).get(RETURN_TO_PARAM));
+    if (returnTo) formData.set(RETURN_TO_PARAM, returnTo);
+    formAction(formData);
+  };
+
+  // เฉพาะโปรแกรม StoreOS POS (UA มี StoreOSPos/): เปิดหน้า QR ก่อน ไม่ต้องพิมพ์รหัสผ่านบนเครื่องร้าน
+  // ?method=password = ผู้ใช้กด "ใช้อีเมล/รหัสผ่านแทน" จากหน้า QR เอง → แสดงฟอร์มนี้ตามปกติ
+  useEffect(() => {
+    if (!/StoreOSPos\//.test(navigator.userAgent)) return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("method") === "password" || window.location.hash.includes("access_token")) return;
+    router.replace("/device-login");
+  }, [router]);
 
   useEffect(() => {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
@@ -98,7 +116,7 @@ export default function LoginPage() {
             <p>ยินดีต้อนรับกลับมา</p>
           </div>
 
-          <form action={formAction} className="reference-login-form">
+          <form action={submitLogin} className="reference-login-form">
             {inviteError && (
               <p className="alert-danger" role="alert">
                 {inviteError}
@@ -152,6 +170,14 @@ export default function LoginPage() {
               เข้าสู่ระบบ
             </Button>
           </form>
+
+          {/* เครื่องร้าน (StoreOS POS / คอมใช้ร่วมกัน): ไม่ต้องพิมพ์รหัสผ่านบนเครื่องนี้ */}
+          <Link
+            href="/device-login"
+            className="mt-3 flex min-h-11 items-center justify-center rounded-lg border border-[var(--border)] px-4 text-sm font-semibold text-[var(--ink-2)] hover:bg-[var(--surface-muted)]"
+          >
+            📱 เข้าใช้ด้วย QR จากมือถือ (ยืนยันด้วยรหัสพนักงาน)
+          </Link>
 
           <p className="reference-auth-register">
             ยังไม่มีบัญชี? <Link href="/register">สมัครใช้งานฟรี 30 วัน</Link>

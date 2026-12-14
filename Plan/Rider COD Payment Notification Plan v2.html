@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แผน v2 — ปิดรอบเงินสดขณะมีเงินสดค้างที่คนส่ง (เตือน/บล็อก)</title>
+<style>
+  body{font-family:system-ui,"Noto Sans Thai",sans-serif;background:#f6f7f9;color:#1f2933;margin:0;padding:24px;line-height:1.6}
+  main{max-width:860px;margin:auto}
+  h1{font-size:1.5rem;margin:0 0 4px}
+  .tag{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.8rem;font-weight:600;background:#fef3c7;color:#92400e}
+  section{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px 20px;margin:16px 0}
+  h2{font-size:1.1rem;margin:0 0 8px}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  td,th{border-bottom:1px solid #eef0f3;padding:6px 8px;text-align:left;vertical-align:top}
+  .mock{border-radius:10px;padding:12px;margin-top:8px;font-size:.9rem}
+  .warn{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+  .block{background:#fef2f2;border:1px solid #fecaca;color:#991b1b}
+  .row{display:flex;justify-content:space-between;align-items:center;margin-top:6px}
+  .btn{background:#f97316;color:#fff;border-radius:8px;padding:4px 10px;font-size:.8rem}
+  .btn.off{background:#d1d5db;color:#6b7280}
+  code{background:#f1f5f9;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<main>
+  <h1>ปิดรอบเงินสดขณะมีเงินสดค้างที่คนส่ง — ร้านเลือก “เตือน” หรือ “บล็อก”</h1>
+  <span class="tag">สถานะ: ทำเสร็จใน PR#205 — รออนุมัติ migration + merge</span>
+  <p>ต่อจาก <em>Rider COD Payment Notification Plan v1</em> (ไม่แก้ไฟล์ v1) · ผู้ใช้สั่ง 2026-12-13: “ทำเพิ่มมีให้ร้านเลือกว่าจะเตือนหรือจะบล็อก”</p>
+
+  <section>
+    <h2>ปัญหาเดิม</h2>
+    <p>ปิดรอบเงินสดได้แม้ไรเดอร์ยังถือเงินสดเก็บปลายทาง — บิลยังไม่ปิด เงินจึงไม่อยู่ใน “เงินที่ควรมี” และถ้ารับคืนหลังปิดรอบ เงินจะเข้ารอบถัดไป ไม่มีอะไรเตือนแคชเชียร์</p>
+  </section>
+
+  <section>
+    <h2>ตั้งค่าใหม่ (หน้า เว็บไซต์ › สั่งออนไลน์ › เก็บเงินปลายทาง)</h2>
+    <table>
+      <tr><th>ค่า</th><th>ผล</th></tr>
+      <tr><td><b>เตือน</b> (ค่าเริ่มต้น)</td><td>หน้าต่างปิดรอบโชว์รายการเงินค้าง + ปุ่ม “รับเงินคืน” แต่ยังกดปิดรอบได้</td></tr>
+      <tr><td><b>บล็อก</b></td><td>ปุ่มปิดรอบกดไม่ได้ และ server ปฏิเสธ จนกว่าจะรับเงินคืนครบ</td></tr>
+    </table>
+    <p>คอลัมน์ <code>store_online_order_settings.cod_cash_close_mode</code> (warn|block, default warn) อยู่ใน migration <code>20261225120000</code> ไฟล์เดียวกับหัวข้อแจ้งเตือน (ยังไม่ขึ้น prod) · ก่อน migration ขึ้น = อ่านเป็น “เตือน”</p>
+  </section>
+
+  <section>
+    <h2>หน้าต่างปิดรอบ (POS)</h2>
+    <div class="mock warn">
+      <b>💵 เงินสดค้างที่คนส่ง 2 ออเดอร์ รวม 430.00 บาท</b><br>
+      <small>ยังไม่รวมใน “เงินที่ควรมี” — ได้เงินแล้วกดรับเงินคืนก่อนนับ หรือปิดรอบได้เลยถ้าคนส่งยังไม่กลับ</small>
+      <div class="row"><span>สมชาย · OL-0012</span><span class="btn">รับเงินคืน 250.00</span></div>
+      <div class="row"><span>สมชาย · OL-0015</span><span class="btn">รับเงินคืน 180.00</span></div>
+      <div class="row" style="margin-top:10px"><span></span><span class="btn">ปิดรอบ</span></div>
+    </div>
+    <div class="mock block">
+      <b>💵 เงินสดค้างที่คนส่ง 1 ออเดอร์ รวม 250.00 บาท</b><br>
+      <small>ร้านตั้งให้ต้องรับเงินคืนครบก่อนปิดรอบ</small>
+      <div class="row"><span>สมชาย · OL-0012</span><span class="btn">รับเงินคืน 250.00</span></div>
+      <div class="row" style="margin-top:10px"><span></span><span class="btn off">ปิดรอบ</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>กติกาฝั่ง server</h2>
+    <ul>
+      <li><code>closeCashSessionAction</code> ตรวจ <code>getCodCashCloseState</code> ก่อนเรียก RPC — ครอบคลุม POS เว็บและ native POS (ใช้ action เดียวกัน)</li>
+      <li>บล็อก = คืน error บอกจำนวนออเดอร์/ยอดรวม · เตือน = ปิดได้</li>
+      <li>ตรวจล้ม (query error) = <b>ไม่บล็อก</b> (ไม่ให้ร้านปิดรอบไม่ได้เพราะระบบ) แต่ log ระดับ error</li>
+      <li>log <code>cash-session / closeCashSessionCodHeld</code> ทุกครั้งที่ปิด/บล็อกขณะมีเงินค้าง</li>
+      <li>รับเงินคืนใช้ <code>settleCodCashAction</code> เดิม (ต้องมีสิทธิ์ pos.use และรอบเงินสดเปิดอยู่)</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>ลำดับ deploy</h2>
+    <ol>
+      <li>merge PR#204 ก่อน (เวอร์ชัน 0.121.0 / migration 20261224120000)</li>
+      <li>apply migration <code>20261225120000</code> บน prod (ต้องอนุมัติ)</li>
+      <li>merge PR#205 (v0.122.0) → deploy</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

@@ -1,5 +1,5 @@
 import {
-  listAssignedKitchenStationIdsForUser,
+  resolveKitchenStationScope,
   listKitchenStations,
 } from "@/modules/qr-ordering/kitchen-stations";
 import { getReceiptSettings } from "@/modules/settings/repository";
@@ -7,6 +7,8 @@ import { listPrinters } from "@/modules/stores/repository";
 import { QrOrderGlobalNotifier } from "@/app/(dashboard)/QrOrderGlobalNotifier";
 import { DeliveryGlobalNotifier } from "@/app/(dashboard)/DeliveryGlobalNotifier";
 import { NotificationGlobalNotifier } from "@/app/(dashboard)/NotificationGlobalNotifier";
+import { LauncherUpdateBanner } from "./LauncherUpdateBanner";
+import { LocalPrintAlert } from "@/modules/printing/LocalPrintAlert";
 
 interface Props {
   storeId: string;
@@ -42,10 +44,11 @@ export async function StoreAlertNotifiers({
   canViewNotifications,
   voiceEnabled,
 }: Props) {
-  const assignedKitchenStationIds =
-    canManageQr && qrOrderingEnabled && role === "staff"
-      ? (await listAssignedKitchenStationIdsForUser(storeId, userId)).data ?? []
-      : [];
+  const kitchenScope =
+    canManageQr && qrOrderingEnabled
+      ? await resolveKitchenStationScope(storeId, userId, role)
+      : { canSeeAll: role !== "staff", stationIds: [] };
+  const assignedKitchenStationIds = kitchenScope.stationIds;
 
   const [stationsForPrinting, receiptSettingsForPrinting, printersForPrinting] = canManageQr
     ? await Promise.all([
@@ -67,6 +70,9 @@ export async function StoreAlertNotifiers({
 
   return (
     <>
+      <LauncherUpdateBanner />
+      {/* พิมพ์ตรงไม่ออก → การ์ดพิมพ์ใหม่ในเครื่องทันที (R3e) — ทุกหน้าที่มีตัวเด้งออเดอร์ (พิมพ์อัตโนมัติเกิดได้ทุกหน้า) */}
+      <LocalPrintAlert />
       {canViewNotifications && (
         <NotificationGlobalNotifier storeId={storeId} voiceEnabled={voiceEnabled} />
       )}
@@ -75,7 +81,7 @@ export async function StoreAlertNotifiers({
         storeName={storeName}
         qrOrderingEnabled={qrOrderingEnabled}
         canManageQr={canManageQr}
-        canViewEveryKitchenStation={role !== "staff"}
+        canViewEveryKitchenStation={kitchenScope.canSeeAll}
         assignedKitchenStationIds={assignedKitchenStationIds}
         stationPrinters={stationPrinters}
         autoPrintStationTickets={autoPrintStationTickets}

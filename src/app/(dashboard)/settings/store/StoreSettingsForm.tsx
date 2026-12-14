@@ -98,6 +98,7 @@ export function StoreSettingsForm({
           <InfoItem label="ชื่อร้านค้า" value={store.name} />
           <InfoItem label="เบอร์โทรศัพท์" value={store.phone ?? "ยังไม่ได้ตั้งค่า"} />
           <InfoItem label="Timezone" value={store.timezone} />
+          <InfoItem label="เวลาปิดร้าน" value={store.closingTime ? `${store.closingTime} น.` : "ไม่ได้ตั้ง"} />
           <InfoItem label="สกุลเงิน" value={store.currencyCode} />
           <InfoItem label="ที่อยู่" value={store.address ?? "ยังไม่ได้ตั้งค่า"} wide />
           <InfoItem
@@ -305,6 +306,22 @@ function StoreSettingsDialog({
           </div>
         </div>
 
+        <div>
+          <label htmlFor="store-closing-time" className="field-label">เวลาปิดร้าน</label>
+          <input
+            id="store-closing-time"
+            type="time"
+            name="closingTime"
+            defaultValue={store.closingTime ?? ""}
+            disabled={!canEdit}
+            className={`${field} max-w-40`}
+          />
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            เลยเวลาปิด 1 ชั่วโมงแล้วยังไม่มีสรุปยอดของวัน (เช่น พนักงานคนสุดท้ายลืมกดออกงาน)
+            ระบบจะส่งสรุปยอดเข้า LINE/Telegram ให้ พร้อมบอกว่าใครยังไม่กดออกงาน · เว้นว่าง = ไม่ใช้
+          </p>
+        </div>
+
         <input type="hidden" name="locale" value={store.locale} />
         <input type="hidden" name="themePresetId" value={themePresetId} />
         <input type="hidden" name="themePrimaryColor" value={themeColors.primaryColor} />
@@ -449,6 +466,23 @@ function StoreSettingsDialog({
           </label>
           <p className="mt-1 text-xs text-[var(--muted)]">
             ติ๊กไว้ = กด “เปิดโต๊ะ” ที่ POS จะไม่ตั้งเวลาหมดอายุ (โต๊ะเปิดจนกว่าจะปิด/เช็คบิลเอง) ยังติ๊ก/ยกเลิกได้ตอนเปิดแต่ละครั้ง
+          </p>
+        </div>
+
+        <div className="max-w-md">
+          <label className="flex items-center gap-2 text-sm text-[var(--ink)]">
+            <input
+              type="checkbox"
+              name="tableOpenAutoTicket"
+              value="1"
+              defaultChecked={store.tableOpenAutoTicket}
+              disabled={!canEdit}
+              className="h-4 w-4 rounded border-[var(--border)]"
+            />
+            เปิดโต๊ะแล้วเปิดตั๋วของโต๊ะรอไว้ที่ POS
+          </label>
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            ติ๊กไว้ = กด “เปิดโต๊ะ” ที่ POS จะสร้างตั๋ว “โต๊ะ X” ให้ทันที ออเดอร์ที่ลูกค้าสแกน QR สั่งจะเข้าครัวตามปกติและแสดงในตั๋วนี้ กดชำระที่ตั๋วเพื่อเช็คบิลทั้งโต๊ะได้เลย
           </p>
         </div>
 

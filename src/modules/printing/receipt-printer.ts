@@ -1,6 +1,7 @@
 import { printReceiptAuto, type PrintChannel } from "./print-router";
 import { printService } from "./print-service";
-import { enqueueReceiptPrintJob } from "./network-print-client";
+import { enqueueReceiptPrintJob, isDirectPrintModeError } from "./network-print-client";
+import { isDirectPrintFailedError } from "./launcher-direct-print";
 import { getNativeBluetoothPrinterName, isNativePlatform } from "./native-print-client";
 import type { EscPosReceiptInput } from "./escpos";
 import type { Printer, ReceiptData } from "./types";
@@ -27,6 +28,8 @@ export interface ReceiptPrintResult {
   configuredPrinterError?: unknown;
   /** For Hub-queued jobs: false = queued but the cashier PC Hub is offline. */
   hubOnline?: boolean | null;
+  /** พิมพ์ตรงจาก StoreOS POS Launcher แล้ว (ไม่ผ่านคิว Hub) */
+  direct?: boolean;
 }
 
 export class ReceiptPrintFallbackError extends Error {
@@ -105,8 +108,17 @@ export async function autoPrintReceipt({
   }
   const hubPrinter = selectHubReceiptPrinter(printers, preferredPrinterId);
   if (hubPrinter) {
-    const { hubOnline } = await enqueueReceiptPrintJob(hubPrinter.id, { ...browser, paperWidth: hubPrinter.paperWidth });
-    return { channel: "configured", printer: hubPrinter, hubOnline };
+    try {
+      const { hubOnline, direct } = await enqueueReceiptPrintJob(
+        hubPrinter.id,
+        { ...browser, paperWidth: hubPrinter.paperWidth },
+        { printer: hubPrinter },
+      );
+      return { channel: "configured", printer: hubPrinter, hubOnline, ...(direct ? { direct } : {}) };
+    } catch (error) {
+      // ร้านโหมดพิมพ์ตรง + เครื่องนี้ไม่ใช่โปรแกรม StoreOS POS → พิมพ์ด้วยช่องทางของเครื่องนี้เอง
+      if (!isDirectPrintModeError(error)) throw error;
+    }
   }
   const channel = await printReceiptAuto(escpos, browser);
   return { channel };
@@ -140,11 +152,13 @@ export async function printReceiptWithFallback({
         // unavailable on iPad; the Hub agent writes to the paired COM port.
         // USB ก็ผ่านคิวเดียวกัน: บน Windows ไดรเวอร์ usbprint.sys ยึดอุปกรณ์ไว้ WebUSB
         // จึง claim ไม่ได้ ต้องให้ Hub ส่ง raw ผ่าน spooler แทน
-        const { hubOnline } = await enqueueReceiptPrintJob(configuredPrinter.id, {
-          ...browser,
-          paperWidth: configuredPrinter.paperWidth,
-        });
-        return { channel: "configured", printer: configuredPrinter, hubOnline };
+        // โปรแกรม StoreOS POS 1.3.0+ พิมพ์ USB เองผ่าน spooler (ส่ง printer ไปให้เลือกทางตรงได้)
+        const { hubOnline, direct } = await enqueueReceiptPrintJob(
+          configuredPrinter.id,
+          { ...browser, paperWidth: configuredPrinter.paperWidth },
+          { printer: configuredPrinter },
+        );
+        return { channel: "configured", printer: configuredPrinter, hubOnline, ...(direct ? { direct } : {}) };
       }
       await printService.print(configuredPrinter, {
         ...browser,
@@ -152,8 +166,13 @@ export async function printReceiptWithFallback({
       });
       return { channel: "configured", printer: configuredPrinter };
     } catch (error) {
-      configuredPrinterError = error;
-      onConfiguredPrinterError?.(error, configuredPrinter);
+      // พิมพ์ตรงจากโปรแกรมแล้วไม่ออก — การ์ดพิมพ์ใหม่ขึ้นแล้ว ห้ามไปช่องทางสำรอง (unknown = เสี่ยงใบซ้ำ) (R3e)
+      if (isDirectPrintFailedError(error)) throw error;
+      // โหมดพิมพ์ตรงไม่ใช่เครื่องพิมพ์เสีย — ไปช่องทางของเครื่องนี้เงียบ ๆ ไม่ขึ้นเตือนว่าเครื่องพิมพ์ใช้ไม่ได้
+      if (!isDirectPrintModeError(error)) {
+        configuredPrinterError = error;
+        onConfiguredPrinterError?.(error, configuredPrinter);
+      }
     }
   }
 

@@ -32,6 +32,8 @@ import { NotificationSettingToggle } from "./NotificationSettingToggle";
 import { NotificationTemplateEditor } from "./NotificationTemplateEditor";
 import { LineAccountLinkPanel } from "./LineAccountLinkPanel";
 import { VoiceAnnouncementPanel } from "./VoiceAnnouncementPanel";
+import { LauncherSpeakerPanel } from "./LauncherSpeakerPanel";
+import { DailySummaryEmailPanel } from "./DailySummaryEmailPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +42,7 @@ const TYPE_LABELS: Record<NotificationType, string> = {
   new_table: "เปิดโต๊ะใหม่",
   new_pos_order: "ออร์เดอร์ POS ใหม่",
   new_qr_order: "ออร์เดอร์ QR",
+  new_delivery_order: "ออร์เดอร์เดลิเวอรี",
   new_buffet_order: "ออร์เดอร์บุฟเฟต์",
   kitchen_order: "ออร์เดอร์ครัว",
   buffet_expiring: "บุฟเฟต์ใกล้หมดเวลา",
@@ -51,6 +54,13 @@ const TYPE_LABELS: Record<NotificationType, string> = {
   service_request: "เรียกพนักงาน/ขอความช่วยเหลือ",
   activation_nudge: "ตั้งค่าร้าน (nudge)",
   subscription_expiring: "แพ็กเกจใกล้หมดอายุ/หมดอายุ",
+  daily_summary: "สรุปยอดประจำวัน (ตอนคนสุดท้ายออกงาน)",
+  ops_checklist: "เช็กลิสต์หน้าร้าน (ข้อสำคัญไม่ผ่าน / เลยกำหนด)",
+  new_online_order: "ออร์เดอร์ออนไลน์จากเว็บร้าน (จ่ายแล้ว)",
+  salary_advance_request: "พนักงานขอเบิกเงิน",
+  pass_purchase: "ลูกค้าซื้อแพ็กล่วงหน้าออนไลน์",
+  ad_order: "มีคนลงโฆษณาบนจอร้าน (จ่ายแล้ว)",
+  cod_collected: "ไรเดอร์รับเงินเก็บปลายทางแล้ว",
   test: "ข้อความทดสอบ",
 };
 
@@ -116,6 +126,8 @@ export default async function NotificationSettingsPage() {
   // เสียงพูดในแอปไม่ผ่านช่องทาง LINE/Telegram/Push จึงไม่ผูกกับ features.lineNotify
   const storeResult = await getStore(ctx.storeId);
   const notificationVoiceEnabled = Boolean(storeResult.data?.notificationVoiceEnabled);
+  // ค่าเริ่มต้นของคอลัมน์นี้คือ true — undefined (แถวเก่า/โหลดไม่ได้) ต้องอ่านว่าเปิด ไม่ใช่ปิด
+  const dailySummaryEmailEnabled = storeResult.data?.dailySummaryEmailEnabled !== false;
 
   return (
     <section className="space-y-5">
@@ -132,6 +144,10 @@ export default async function NotificationSettingsPage() {
       </header>
 
       <VoiceAnnouncementPanel storeEnabled={notificationVoiceEnabled} canManage={canManage} />
+
+      <LauncherSpeakerPanel />
+
+      <DailySummaryEmailPanel storeEnabled={dailySummaryEmailEnabled} canManage={canManage} />
 
       {!features.lineNotify && (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">

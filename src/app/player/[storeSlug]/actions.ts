@@ -13,10 +13,15 @@ import {
   playRequestNow,
   playBaseTrackNow,
   upsertMusicPlayerSettings,
+  reportNowPlayingPlayback,
   type PlayHistoryItem,
 } from "@/modules/music-requests/repository";
 import { searchYouTube } from "@/modules/music-requests/youtube";
-import { orderQueue, type NextTrack } from "@/modules/music-requests/queue-engine";
+import {
+  orderQueue,
+  resolvePlayerInterrupt,
+  type NextTrack,
+} from "@/modules/music-requests/queue-engine";
 import type { NowPlaying, PlaylistTrack } from "@/modules/music-requests/types";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -34,6 +39,9 @@ async function getStoreContext() {
 export interface PlayerQueueItem {
   id: string;
   title: string;
+  /** สำหรับรูปปกในรายการ "ถัดไป" (หน้าเครื่องเล่นแบบ YouTube) */
+  videoId: string;
+  durationSeconds?: number;
   isDonation: boolean;
   playNow: boolean;
 }
@@ -48,7 +56,16 @@ export async function getPlayerStateAction(): Promise<{
   nowPlaying: NowPlaying | null;
   upcoming: PlayerQueueItem[];
   basePlaylist: PlayerBaseTrack[];
+  /** Cut the current track off now (play-now donation, or the store's cut-in setting). */
   interrupt: boolean;
+  /**
+   * A request is waiting behind a store song that the store wants played to the
+   * end. The player still cuts in when that song never ends (a live stream).
+   */
+  waitingOnBase: boolean;
+  interruptBaseOnRequest: boolean;
+  /** ร้านเปิดจอลูกค้า — เครื่องเล่นต้องรายงานตอนกดหยุด/เลื่อนเพลง */
+  customerScreenEnabled: boolean;
   error: string | null;
 }> {
   try {
@@ -63,6 +80,8 @@ export async function getPlayerStateAction(): Promise<{
     const upcoming = ordered.map((q) => ({
       id: q.id,
       title: q.title,
+      videoId: q.youtubeVideoId,
+      durationSeconds: q.durationSeconds,
       isDonation: q.donationStatus === "verified",
       playNow: Boolean(q.playNow),
     }));
@@ -70,22 +89,44 @@ export async function getPlayerStateAction(): Promise<{
       videoId: t.videoId,
       title: t.title,
     }));
-    // A "play now" donation that isn't already the current track must interrupt.
-    const currentId = npRes.data?.musicRequestId ?? null;
-    const interrupt = ordered.some((q) => q.playNow && q.id !== currentId);
-    return { nowPlaying: npRes.data, upcoming, basePlaylist, interrupt, error: null };
+    const interruptBaseOnRequest = settingsRes.data?.interruptBaseOnRequest ?? true;
+    const decision = resolvePlayerInterrupt({
+      queue,
+      currentRequestId: npRes.data?.musicRequestId ?? null,
+      currentSource: npRes.data?.source ?? null,
+      interruptBaseOnRequest,
+    });
+    return {
+      nowPlaying: npRes.data,
+      upcoming,
+      basePlaylist,
+      interrupt: decision.interrupt,
+      waitingOnBase: decision.waitingOnBase,
+      interruptBaseOnRequest,
+      customerScreenEnabled: settingsRes.data?.customerScreenEnabled ?? false,
+      error: null,
+    };
   } catch (e) {
     return {
       nowPlaying: null,
       upcoming: [],
       basePlaylist: [],
       interrupt: false,
+      waitingOnBase: false,
+      interruptBaseOnRequest: true,
+      customerScreenEnabled: false,
       error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด",
     };
   }
 }
 
-export async function advancePlayerAction(): Promise<{
+/**
+ * Loads the next track. `interrupted` means the current track was cut off mid-play
+ * (a request jumping the store's song), so that store song is resumed afterwards.
+ */
+export async function advancePlayerAction(
+  opts: { interrupted?: boolean } = {},
+): Promise<{
   next: NextTrack | null;
   error: string | null;
 }> {
@@ -96,11 +137,44 @@ export async function advancePlayerAction(): Promise<{
     if (!settingsRes.data?.playerEnabled) {
       return { next: null, error: "เครื่องเล่นเพลงยังไม่เปิดใช้งาน" };
     }
-    const res = await advanceNowPlaying(ctx.storeId, settingsRes.data);
+    const res = await advanceNowPlaying(ctx.storeId, settingsRes.data, {
+      interruptedCurrent: opts.interrupted === true,
+    });
     if (res.error) return { next: null, error: res.error.userMessage };
     return { next: res.data, error: null };
   } catch (e) {
     return { next: null, error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };
+  }
+}
+
+const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+
+/**
+ * จอลูกค้า: เครื่องเล่นรายงานตอนกดหยุด/เล่นต่อ/เลื่อนเพลง (เรียกเฉพาะตอนมีเหตุการณ์ ไม่ใช่ทุกวินาที)
+ * ทำเฉพาะร้านที่เปิดจอลูกค้า — ร้านอื่นไม่ต้องเสียรอบเรียกเซิร์ฟเวอร์
+ */
+export async function reportPlaybackAction(input: {
+  videoId: string;
+  state: "playing" | "paused";
+  positionSeconds: number;
+}): Promise<{ error: string | null }> {
+  try {
+    await requirePermission("orders.manage_qr");
+    const { ctx } = await getStoreContext();
+    if (!VIDEO_ID_RE.test(input.videoId)) return { error: "เพลงไม่ถูกต้อง" };
+    if (input.state !== "playing" && input.state !== "paused") return { error: "สถานะไม่ถูกต้อง" };
+    const pos = Number(input.positionSeconds);
+    if (!Number.isFinite(pos) || pos < 0 || pos > 6 * 3600) return { error: "ตำแหน่งไม่ถูกต้อง" };
+    const settingsRes = await getMusicPlayerSettings(ctx.storeId, ctx.organizationId);
+    if (!settingsRes.data?.customerScreenEnabled) return { error: null };
+    const res = await reportNowPlayingPlayback(ctx.storeId, {
+      videoId: input.videoId,
+      state: input.state,
+      positionSeconds: pos,
+    });
+    return { error: res.error ? res.error.userMessage : null };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };
   }
 }
 
@@ -198,7 +272,11 @@ export async function searchPlayerMusicAction(
   try {
     await requirePermission("orders.manage_qr");
     await getStoreContext();
-    const { results, error } = await searchYouTube(query, { limit: 10 });
+    const { results, error } = await searchYouTube(query, {
+      limit: 10,
+      // Store staff may pick a live stream as background music.
+      allowLive: true,
+    });
     return {
       results: results.map((r) => ({
         videoId: r.videoId,
@@ -227,6 +305,8 @@ async function saveBasePlaylist(
     donationEnabled: s.donationEnabled,
     minDonation: s.minDonation,
     playNowPrice: s.playNowPrice,
+    interruptBaseOnRequest: s.interruptBaseOnRequest,
+    customerScreenEnabled: s.customerScreenEnabled,
     maxDurationSeconds: s.maxDurationSeconds,
     basePlaylist: tracks,
     licensingAcknowledged: Boolean(s.licensingAcknowledgedAt),

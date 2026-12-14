@@ -1,3 +1,4 @@
+import { missionReceiptRows } from "./mission-lines";
 import type { ReceiptData } from "./types";
 import { buildReceiptPromptPayQr } from "./receipt-qr";
 import { formatPoints } from "@/shared/utils/points";
@@ -97,6 +98,14 @@ const METHOD_LABELS: Record<string, string> = {
 };
 
 /**
+ * ชื่อรายการวาดใหญ่กว่าบรรทัดปกติกี่เท่า
+ *
+ * ใช้ร่วมกันระหว่างตัวตัดความยาวชื่อ (ที่นี่) กับตัววาดจริง (raster/HTML) —
+ * ถ้าสองที่ไม่ตรงกัน ชื่อเมนูยาว ๆ จะถูกตัดผิดจุดหรือทับกับราคา
+ */
+export const ITEM_NAME_SCALE = 1.3;
+
+/**
  * Canonical plain-text receipt lines — single source of truth shared by the
  * browser (HTML) and the image/raster ESC/POS renderer. Each entry is one line;
  * `align` hints centering for the raster renderer (browser uses left + pre).
@@ -117,6 +126,21 @@ export interface ReceiptLine {
    * กรอบ + ป้ายกำกับทำให้ลูกค้าเห็นว่า "อันนี้เป็นชุดเดียวกับข้อความนี้" ไม่สแกนผิดอัน
    */
   framed?: boolean;
+  /**
+   * ข้อความที่ต้องชิดขวาในบรรทัดเดียวกับ `text`
+   *
+   * ใช้แทนการเติมช่องว่างให้ครบคอลัมน์ (padLine) เมื่อบรรทัดนั้นใช้ฟอนต์ขนาดอื่น —
+   * การเติมช่องว่างคิดจากจำนวนตัวอักษรต่อบรรทัดของฟอนต์ปกติ พอฟอนต์เปลี่ยนขนาด
+   * ตัวเลขนั้นก็ใช้ไม่ได้ ผู้วาดจึงต้องจัดตำแหน่งเองจากความกว้างจริงของข้อความ
+   */
+  right?: string;
+  /**
+   * บรรทัดนี้คือชื่อรายการที่ลูกค้าสั่ง — วาดใหญ่กว่าบรรทัดอื่น
+   *
+   * หน้าร้านอ่านชื่อเมนูจากใบเสร็จไม่ทันเพราะตัวเล็กเกินไป ส่วนรายละเอียดของรายการ
+   * (ตัวเลือก/หมายเหตุ/ส่วนลด) ยังคงขนาดเดิม เพื่อให้ชื่อเมนูเด่นออกมาจริง ๆ
+   */
+  emphasis?: "item";
 }
 
 /**
@@ -214,6 +238,7 @@ export function buildReceiptLines(data: ReceiptData): { lines: ReceiptLine[]; co
     lines.push({ text: div });
   }
   lines.push({ text: `ออร์เดอร์: ${data.orderNumber}` });
+  if (data.billLabel) lines.push({ text: data.billLabel, bold: true });
   if (data.tableNumber) lines.push({ text: `โต๊ะ: ${data.tableNumber}` });
   lines.push({
     text: new Date(data.printedAt).toLocaleString("th-TH", {
@@ -226,10 +251,13 @@ export function buildReceiptLines(data: ReceiptData): { lines: ReceiptLine[]; co
     const suffix = item.unitName ?? item.variantName;
     const displayName = suffix ? `${item.name} (${suffix})` : item.name;
     const priceField = `x${item.quantity} ${priceStr(item.totalPrice)}`;
-    const nameWidth = cols - priceField.length - 1;
-    const name =
-      displayName.length > nameWidth ? displayName.slice(0, nameWidth - 1) + "…" : displayName.padEnd(nameWidth);
-    lines.push({ text: `${name} ${priceField}` });
+    // ชื่อเมนูวาดด้วยฟอนต์ใหญ่กว่าบรรทัดอื่น จึงตัดความยาวตามสัดส่วนคอลัมน์ที่เหลือ
+    // หลังหักที่ของราคา แล้วให้ผู้วาดจัดราคาชิดขวาเอง (ดู `right` ใน ReceiptLine)
+    // ราคาวาดใหญ่เท่าชื่อเมนูด้วย (ผู้ใช้ขอให้ราคาอ่านง่ายขึ้น) จึงหักที่ราคาตามสัดส่วนฟอนต์ใหญ่
+    // อย่างน้อย 4 ตัว: ราคายาวมาก (ขายส่ง) บนกระดาษ 58mm ต้องไม่ทำให้ชื่อเมนูหายทั้งบรรทัด
+    const nameWidth = Math.max(4, Math.floor((cols - priceField.length * ITEM_NAME_SCALE - 1) / ITEM_NAME_SCALE));
+    const name = displayName.length > nameWidth ? displayName.slice(0, nameWidth - 1) + "…" : displayName;
+    lines.push({ text: name, right: priceField, emphasis: "item" });
     // Department-store style: show the multiplication when the line is more than 1 unit.
     if (item.quantity > 1) {
       lines.push({ text: `  ${item.quantity} x ${priceStr(item.unitPrice)}` });
@@ -250,7 +278,8 @@ export function buildReceiptLines(data: ReceiptData): { lines: ReceiptLine[]; co
     const label = data.discountNote ? `ส่วนลด (${data.discountNote})` : "ส่วนลด";
     lines.push({ text: padLine(label, `-${priceStr(data.discount)}`, cols) });
   }
-  lines.push({ text: padLine("** รวมสุทธิ **", priceStr(data.total), cols), bold: true });
+  // ยอดสุทธิวาดใหญ่ (ขนาดเดียวกับชื่อเมนู) — ลูกค้า/แคชเชียร์มองหาบรรทัดนี้ก่อนเสมอ
+  lines.push({ text: "** รวมสุทธิ **", right: priceStr(data.total), bold: true, emphasis: "item" });
 
   if (isFiniteNumber(data.vatRate) && data.vatRate > 0) {
     // VAT is included in the prices: back out the pre-VAT value for display only.
@@ -291,6 +320,16 @@ export function buildReceiptLines(data: ReceiptData): { lines: ReceiptLine[]; co
     }
     if (hasBalancePoints) {
       lines.push({ text: padLine("แต้มคงเหลือ", pointsStr(balancePoints), cols) });
+    }
+  }
+
+  const missionRows = missionReceiptRows(data.missionProgress);
+  if (missionRows.length > 0) {
+    lines.push({ text: div });
+    lines.push({ text: "ภารกิจสะสม", align: "center", bold: true });
+    for (const row of missionRows) {
+      lines.push({ text: padLine(row.name.slice(0, Math.max(cols - row.progress.length - 1, 8)), row.progress, cols) });
+      lines.push({ text: row.note, align: "center", bold: true });
     }
   }
 

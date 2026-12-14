@@ -15,6 +15,7 @@ vi.mock("@/modules/printing/print-service", () => ({
 
 vi.mock("@/modules/printing/network-print-client", () => ({
   enqueueReceiptPrintJob: vi.fn().mockResolvedValue({ hubOnline: true }),
+  isDirectPrintModeError: (error: unknown) => error instanceof Error && error.name === "DirectPrintModeError",
 }));
 
 vi.mock("@/modules/printing/native-print-client", () => ({
@@ -227,7 +228,7 @@ describe("autoPrintReceipt", () => {
     const btHub = btHubPrinter("bt-hub", true);
     const result = await autoPrintReceipt({ printers: [btHub], escpos, browser: receipt });
     expect(result.printer).toBe(btHub);
-    expect(enqueueReceiptPrintJob).toHaveBeenCalledWith(btHub.id, { ...receipt, paperWidth: "80mm" });
+    expect(enqueueReceiptPrintJob).toHaveBeenCalledWith(btHub.id, { ...receipt, paperWidth: "80mm" }, { printer: btHub });
     expect(printReceiptAuto).not.toHaveBeenCalled();
   });
 
@@ -263,7 +264,16 @@ describe("printReceiptWithFallback — Bluetooth via Hub", () => {
     const result = await printReceiptWithFallback({ printers: [btHub], escpos, browser: receipt });
     expect(result.channel).toBe("configured");
     expect(result.printer).toBe(btHub);
-    expect(enqueueReceiptPrintJob).toHaveBeenCalledWith(btHub.id, { ...receipt, paperWidth: "80mm" });
+    expect(enqueueReceiptPrintJob).toHaveBeenCalledWith(btHub.id, { ...receipt, paperWidth: "80mm" }, { printer: btHub });
+    expect(printService.print).not.toHaveBeenCalled();
+  });
+
+  it("R3a: เครื่องพิมพ์ USB ส่ง printer ไปด้วย ให้โปรแกรม StoreOS POS 1.3.0 พิมพ์ตรงผ่าน spooler", async () => {
+    const usb: Printer = { ...printer("usb-p", true), type: "usb", hubUsbEnabled: true, hubUsbName: "XP-58", ipAddress: undefined };
+    vi.mocked(enqueueReceiptPrintJob).mockResolvedValueOnce({ hubOnline: true, direct: true });
+    const result = await printReceiptWithFallback({ printers: [usb], escpos, browser: receipt });
+    expect(result).toMatchObject({ channel: "configured", printer: usb, direct: true });
+    expect(enqueueReceiptPrintJob).toHaveBeenCalledWith(usb.id, { ...receipt, paperWidth: "80mm" }, { printer: usb });
     expect(printService.print).not.toHaveBeenCalled();
   });
 });
@@ -324,5 +334,31 @@ describe("selectDefaultPrinter", () => {
     const selectedPrinter = printer("selected-printer", false);
 
     expect(selectConfiguredPrinter([defaultPrinter, selectedPrinter], selectedPrinter.id)).toBe(selectedPrinter);
+  });
+});
+
+// แผน Print Hub Reduction v1 — R2: ร้านโหมดพิมพ์ตรง เครื่องที่ไม่ใช่โปรแกรม StoreOS POS พิมพ์ด้วยช่องทางของตัวเอง
+describe("โหมดพิมพ์ตรง — เครื่องนี้พิมพ์เอง", () => {
+  const directModeError = () => Object.assign(new Error("ร้านนี้พิมพ์ตรง"), { name: "DirectPrintModeError" });
+  const ipPrinter = {
+    id: "p-ip",
+    name: "IP",
+    type: "ip",
+    isDefault: true,
+    ipAddress: "192.168.1.50",
+    port: 9100,
+    paperWidth: "80mm",
+  } as never;
+
+  it("autoPrintReceipt: server ปฏิเสธเพราะโหมดพิมพ์ตรง → ใช้ช่องทางของเครื่อง", async () => {
+    vi.mocked(enqueueReceiptPrintJob).mockRejectedValueOnce(directModeError());
+    vi.mocked(printReceiptAuto).mockResolvedValueOnce("bluetooth");
+    const result = await autoPrintReceipt({ printers: [ipPrinter], escpos: {} as never, browser: {} as never });
+    expect(result.channel).toBe("bluetooth");
+  });
+
+  it("autoPrintReceipt: error อื่นยังโยนออกมาเหมือนเดิม", async () => {
+    vi.mocked(enqueueReceiptPrintJob).mockRejectedValueOnce(new Error("เน็ตหลุด"));
+    await expect(autoPrintReceipt({ printers: [ipPrinter], escpos: {} as never, browser: {} as never })).rejects.toThrow("เน็ตหลุด");
   });
 });

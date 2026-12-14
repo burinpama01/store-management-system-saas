@@ -9,6 +9,7 @@ import {
 import { requirePermission } from "@/modules/auth/guards";
 import { getCurrentUser, getUserStores, resolveCurrentStore } from "@/modules/auth/session";
 import {
+  abandonStaleActiveRecords,
   getActiveRecordToday,
   clockIn,
   clockOut,
@@ -16,9 +17,8 @@ import {
   upsertAttendanceSettings,
   addManualAttendance,
   adjustAttendanceRecord,
+  findOpenRecordForDay,
   deleteAttendanceRecord,
-  countSelfBackdated,
-  nextMonthStart,
   addStoreHoliday,
   deleteStoreHoliday,
 } from "@/modules/attendance/repository";
@@ -29,11 +29,29 @@ import {
   updateStoreWorkingDays,
 } from "@/modules/hr/repository";
 import { listStoreMemberships } from "@/modules/settings/repository";
+import {
+  BACKDATE_ROLES,
+  recordStoreWorkingDaysChange,
+  resolveEffectiveFrom,
+} from "@/modules/hr/working-days-repository";
+import { normalizeWeekdays, sameWeekdays } from "@/modules/hr/working-days";
 import { getOpenCashSession } from "@/modules/cashflow/repository";
 import { getStoreLocalDate, storeDateTimeToUtc } from "@/modules/attendance/date";
 import { parseClockLocation, validateAttendanceGpsPolicy } from "@/modules/attendance/policy";
-import { notifyOwnerSafely } from "@/modules/notifications/dispatcher";
+import { after } from "next/server";
+import { notifyOwnerNow, notifyOwnerSafely } from "@/modules/notifications/dispatcher";
+import { loadStoreDailySummary } from "@/modules/reports/daily-summary-repository";
+import {
+  claimDailySummaryNotification,
+  completeDailySummaryNotification,
+  countOpenShiftsInStore,
+} from "@/modules/attendance/shift-status-repository";
+import { buildDailySummaryMessage } from "@/modules/reports/daily-summary";
+import { logActionError, logSystemEvent } from "@/modules/system/event-log";
+import { decideBackdateRequest, submitBackdateRequest } from "@/modules/attendance/backdate-requests";
 import type { AttendanceGpsPolicy } from "@/modules/attendance/policy";
+import { getStore } from "@/modules/stores/repository";
+import { checkClockOutChecklistGate } from "@/modules/operations/clock-out-gate";
 
 async function getStoreContext() {
   const user = await getCurrentUser();
@@ -93,6 +111,116 @@ function formatClockNotificationTime(value: string, timeZone: string) {
   }
 }
 
+/**
+ * สรุปยอดของวันนั้นส่งถึงเจ้าของตอนพนักงานกดออกงาน (LINE/Telegram/Push + ศูนย์แจ้งเตือน)
+ *
+ * ส่ง **เฉพาะคนสุดท้ายที่ออกงาน** ของสาขานั้นในวันนั้น (ผู้ใช้สั่งไว้ 2026-09-09)
+ * — ยังมีคนค้างกะอยู่แปลว่าร้านยังไม่ปิด ตัวเลขยังไม่นิ่ง และเจ้าของจะโดนข้อความซ้ำหลายฉบับ
+ *
+ * ทำหลังตอบ request (after) เพราะต้องยิงหลาย query — พนักงานต้องไม่รอ
+ * ไม่มีออเดอร์ที่ปิดบิลวันนั้น = ไม่ส่ง (ไม่มีอะไรให้เจ้าของอ่าน)
+ * เจ้าของปิดได้เองที่ ตั้งค่า > การแจ้งเตือน > "สรุปยอดประจำวัน" ต่อช่องทาง
+ */
+function notifyDailySummaryAfterClockOut(input: {
+  organizationId: string;
+  storeId: string;
+  timezone: string;
+  employeeName: string;
+  date: string;
+  attendanceRecordId: string;
+}): void {
+  const run = async () => {
+    try {
+      const openShifts = await countOpenShiftsInStore({
+        storeId: input.storeId,
+        organizationId: input.organizationId,
+        date: input.date,
+        excludeRecordId: input.attendanceRecordId,
+      });
+      // อ่านไม่ได้ = ยืนยันไม่ได้ว่าเป็นคนสุดท้าย ต้อง fail closed เพื่อไม่ส่งยอดระหว่างร้านยังเปิด
+      if (openShifts === null) {
+        await logSystemEvent({
+          level: "warn",
+          source: "attendance.daily-summary",
+          action: "countOpenShiftsInStore",
+          message: "เช็คคนค้างกะไม่ได้ — ข้ามสรุปยอดเพื่อไม่ส่งก่อนร้านปิด",
+          organizationId: input.organizationId,
+          storeId: input.storeId,
+          context: { date: input.date },
+        });
+        return;
+      }
+      // ยังมีคนไม่กดออก = ยังไม่ใช่คนสุดท้าย ไม่ต้องส่ง
+      if (openShifts > 0) return;
+
+      const summary = await loadStoreDailySummary({
+        storeId: input.storeId,
+        organizationId: input.organizationId,
+        storeName: "",
+        date: input.date,
+        timezone: input.timezone,
+      });
+      if (!summary) return;
+
+      const claimed = await claimDailySummaryNotification({
+        storeId: input.storeId,
+        organizationId: input.organizationId,
+        date: input.date,
+        attendanceRecordId: input.attendanceRecordId,
+      });
+      if (!claimed) return;
+
+      const trigger = `${input.employeeName} ออกงานแล้ว (คนสุดท้ายของวัน)`;
+      const delivered = await notifyOwnerNow({
+        type: "daily_summary",
+        destination: "owner",
+        title: "สรุปยอดประจำวัน",
+        message: buildDailySummaryMessage(summary, input.date, { trigger }),
+        organizationId: input.organizationId,
+        storeId: input.storeId,
+        metadata: {
+          date: input.date,
+          orderCount: summary.orderCount,
+          revenue: summary.revenue,
+          employeeName: input.employeeName,
+          trigger,
+        },
+      });
+      await completeDailySummaryNotification({
+        storeId: input.storeId,
+        organizationId: input.organizationId,
+        date: input.date,
+        delivered,
+      });
+      if (!delivered) {
+        await logSystemEvent({
+          level: "warn",
+          source: "attendance.daily-summary",
+          action: "notifyOwnerNow",
+          message: "ส่งสรุปยอดไม่ครบทุกช่องทาง — เก็บ claim ไว้เพื่อป้องกันข้อความซ้ำ",
+          organizationId: input.organizationId,
+          storeId: input.storeId,
+          context: { date: input.date, attendanceRecordId: input.attendanceRecordId },
+        });
+      }
+    } catch (error) {
+      logActionError({
+        source: "attendance.daily-summary",
+        action: "notifyDailySummaryAfterClockOut",
+        error,
+        organizationId: input.organizationId,
+        storeId: input.storeId,
+      });
+    }
+  };
+
+  try {
+    after(run);
+  } catch {
+    void run();
+  }
+}
+
 export async function clockInAction(formData: FormData): Promise<{ error: string | null }> {
   try {
     await requirePermission("attendance.clock");
@@ -100,6 +228,33 @@ export async function clockInAction(formData: FormData): Promise<{ error: string
 
     const now = new Date();
     const today = getStoreLocalDate(ctx.storeTimezone, now);
+
+    // ลืมกดออกงานของวันก่อน ๆ = ปิดให้เป็นขาดงานตรงนี้ จังหวะเดียวที่รู้แน่ว่ากะเก่า
+    // จบไปแล้ว (ระบบไม่มี auto clock-out) ถ้าพลาดจริงยังขอย้อนหลังให้ผู้จัดการแก้ได้
+    const abandoned = await abandonStaleActiveRecords(user.id, ctx.organizationId, today);
+    if (abandoned.count > 0) {
+      void logSystemEvent({
+        level: "warn",
+        source: "attendance.clock",
+        action: "abandonStaleRecords",
+        message: "ปิดรายการลงเวลาที่ลืมกดออกงานเป็นขาดงาน",
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        context: { userId: user.id, abandoned: abandoned.count, today },
+      });
+    } else if (abandoned.error) {
+      // ปิดแถวเก่าไม่สำเร็จไม่ควรกันคนเข้างาน (เช่น migration ยังไม่ขึ้น constraint
+      // จะปฏิเสธค่า abandoned) แต่ต้องไม่เงียบ ไม่งั้นแถวค้างจะสะสมโดยไม่มีใครรู้
+      void logSystemEvent({
+        level: "error",
+        source: "attendance.clock",
+        action: "abandonStaleRecordsFailed",
+        message: "ปิดรายการลงเวลาที่ค้างไม่สำเร็จ — ปล่อยให้เข้างานต่อได้",
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        context: { userId: user.id, today, error: abandoned.error.userMessage },
+      });
+    }
 
     // Org-wide: already having an open record at ANY branch blocks a second clock-in
     // (a completed earlier shift does not — allows a genuine second shift).
@@ -162,6 +317,9 @@ export async function clockInAction(formData: FormData): Promise<{ error: string
   }
 }
 
+/** กะที่เข้างานภายในกี่ชั่วโมงถึงนับว่า "ยังอยู่ในร้าน" ตอนตัดสินว่าต้องปิดรอบเงินสดก่อนออกไหม */
+const CLOCK_OUT_RECENT_SHIFT_HOURS = 16;
+
 export async function clockOutAction(formData: FormData): Promise<{ error: string | null }> {
   try {
     await requirePermission("attendance.clock");
@@ -176,12 +334,46 @@ export async function clockOutAction(formData: FormData): Promise<{ error: strin
     // Operate on the branch the shift belongs to (not the currently-resolved store).
     const recordStoreId = active.storeId;
 
-    // Cashier/staff must close that branch's open cash session before clocking out.
+    // Cashier/staff must close that branch's open cash session before clocking out —
+    // เฉพาะคนสุดท้ายที่ยังอยู่ในสาขา: ยังมีคนอื่นลงเวลาอยู่ (เช่นคนทำ OT) = ออกได้ คนที่อยู่ต่อเป็นคนปิดรอบ
+    // นับเฉพาะกะที่เข้างานภายใน 16 ชม. — กะค้างวันเดียวกันที่ลืมกดออกต้องไม่ทำให้คนสุดท้ายจริงหลุดการปิดรอบ
+    const recentShiftSince = new Date(now.getTime() - CLOCK_OUT_RECENT_SHIFT_HOURS * 60 * 60 * 1000).toISOString();
+    let leftWithOpenCashSessionId: string | null = null;
     if (ctx.role === "cashier" || ctx.role === "staff") {
       const openSession = await getOpenCashSession(recordStoreId);
       if (openSession.error) return { error: openSession.error.userMessage };
-      if (openSession.data) return { error: "กรุณาปิดรอบเงินสดก่อนออกงาน" };
+      if (openSession.data) {
+        const othersOnShift = await countOpenShiftsInStore({
+          storeId: recordStoreId,
+          organizationId: ctx.organizationId,
+          date: active.date,
+          excludeRecordId: active.id,
+          clockedInSince: recentShiftSince,
+        });
+        // นับไม่ได้ (null) = ยืนยันไม่ได้ว่ามีคนอยู่ต่อ → บล็อกแบบเดิม (fail closed)
+        if (!othersOnShift) return { error: "กรุณาปิดรอบเงินสดก่อนออกงาน" };
+        leftWithOpenCashSessionId = openSession.data.id;
+        await logSystemEvent({
+          level: "info",
+          source: "attendance.clock-out",
+          action: "clockOutWithOpenCashSession",
+          message: `ออกงานขณะรอบเงินสดยังเปิด — ยังมีคนลงเวลาอยู่ ${othersOnShift} คน (คนสุดท้ายต้องปิดรอบ)`,
+          organizationId: ctx.organizationId,
+          storeId: recordStoreId,
+          actorUserId: user.id,
+          context: { attendanceRecordId: active.id, cashSessionId: openSession.data.id, othersOnShift, shiftDate: active.date },
+        }).catch(() => undefined);
+      }
     }
+
+    // ผู้รับผิดชอบเช็กลิสต์ที่ตั้ง "ต้องเสร็จก่อนออกงาน" ต้องส่งก่อน (ทุก role — ตามที่เจ้าของมอบหมาย)
+    const checklistBlock = await checkClockOutChecklistGate({
+      organizationId: ctx.organizationId,
+      storeId: recordStoreId,
+      userId: user.id,
+      shiftDate: active.date,
+    });
+    if (checklistBlock) return { error: checklistBlock };
 
     const gpsPolicy = await getAttendanceGpsPolicy(recordStoreId, ctx.organizationId);
     const locationAllowed = gpsPolicy.gpsEnabled;
@@ -209,6 +401,28 @@ export async function clockOutAction(formData: FormData): Promise<{ error: strin
     });
 
     if (result.error) return { error: result.error.userMessage };
+    if (leftWithOpenCashSessionId) {
+      // ตรวจซ้ำหลังออก: สองคนกดออกพร้อมกันอาจเห็นกันและกันจนไม่มีใครปิดรอบ — บันทึกเตือนให้ตามปิด
+      const remaining = await countOpenShiftsInStore({
+        storeId: recordStoreId,
+        organizationId: ctx.organizationId,
+        date: active.date,
+        excludeRecordId: active.id,
+        clockedInSince: recentShiftSince,
+      });
+      if (remaining === 0) {
+        await logSystemEvent({
+          level: "warn",
+          source: "attendance.clock-out",
+          action: "cashSessionLeftOpen",
+          message: "ทุกคนออกงานแล้วแต่รอบเงินสดยังเปิดค้าง (ออกพร้อมกัน) — ต้องมีคนเปิด POS ปิดรอบ",
+          organizationId: ctx.organizationId,
+          storeId: recordStoreId,
+          actorUserId: user.id,
+          context: { attendanceRecordId: active.id, cashSessionId: leftWithOpenCashSessionId, shiftDate: active.date },
+        }).catch(() => undefined);
+      }
+    }
     if (result.data) {
       notifyOwnerSafely({
         type: "attendance_clock_out",
@@ -225,6 +439,29 @@ export async function clockOutAction(formData: FormData): Promise<{ error: strin
           clockOutAt: result.data.clockOutAt ?? null,
           locationLabel: result.data.clockOutLocationLabel ?? null,
         },
+      });
+
+      const recordStore = await getStore(recordStoreId);
+      if (recordStore.error || !recordStore.data?.timezone) {
+        await logSystemEvent({
+          level: "warn",
+          source: "attendance.daily-summary",
+          action: "getRecordStoreTimezone",
+          message: "อ่าน timezone ของสาขาที่ออกงานไม่ได้ — ข้ามสรุปยอดเพื่อไม่ดึงข้อมูลผิดวัน",
+          organizationId: ctx.organizationId,
+          storeId: recordStoreId,
+          context: { attendanceRecordId: result.data.id, date: result.data.date },
+        });
+        return { error: null };
+      }
+
+      notifyDailySummaryAfterClockOut({
+        organizationId: ctx.organizationId,
+        storeId: recordStoreId,
+        timezone: recordStore.data.timezone,
+        employeeName: result.data.employeeName,
+        date: result.data.date,
+        attendanceRecordId: result.data.id,
       });
     }
 
@@ -303,12 +540,54 @@ export async function saveAttendanceSettingsAction(
 export async function saveStoreWorkingDaysAction(formData: FormData): Promise<{ error: string | null }> {
   try {
     await requirePermission("attendance.manage");
-    const { ctx } = await getStoreContext();
+    const { user, ctx } = await getStoreContext();
     const raw = formData.getAll("workingDays").map((v) => Number(String(v)));
-    const workingDays = [...new Set(raw)]
-      .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
-      .sort((a, b) => a - b);
+    const workingDays = normalizeWeekdays(raw);
     if (workingDays.length === 0) return { error: "ต้องเลือกวันเปิดทำการอย่างน้อย 1 วัน" };
+    // วันเปิดทำการแบบมีวันที่มีผล — วันก่อนหน้ายังคิดตามชุดเดิม (บันทึกประวัติก่อน ล้ม = ไม่เปลี่ยน)
+    const today = getStoreLocalDate(ctx.storeTimezone);
+    const before = await getStoreHrSettings(ctx.storeId, ctx.organizationId);
+    if (!sameWeekdays(before.workingDays, workingDays)) {
+      const eff = await resolveEffectiveFrom({
+        raw: String(formData.get("effectiveFrom") ?? ""),
+        today,
+        storeId: ctx.storeId,
+        canBackdate: BACKDATE_ROLES.has(ctx.role),
+      });
+      if (eff.error || !eff.date) return { error: eff.error ?? "วันที่มีผลไม่ถูกต้อง" };
+      const hist = await recordStoreWorkingDaysChange({
+        storeId: ctx.storeId,
+        organizationId: ctx.organizationId,
+        // ร้านที่ยังไม่เคยบันทึกตั้งค่า HR = ใช้ค่าเริ่มต้น (createdAt ว่าง) ก็ถือเป็นตารางเดิม
+        previous: normalizeWeekdays(before.workingDays),
+        next: workingDays,
+        effectiveFrom: eff.date,
+        actorUserId: user.id,
+      });
+      if (hist.error) {
+        await logSystemEvent({
+          level: "error",
+          source: "hr.working-days",
+          action: "saveStoreWorkingDays",
+          message: `บันทึกประวัติวันเปิดทำการไม่สำเร็จ: ${hist.error}`,
+          organizationId: ctx.organizationId,
+          storeId: ctx.storeId,
+          actorUserId: user.id,
+          context: { effectiveFrom: eff.date },
+        });
+        return { error: "บันทึกวันเปิดทำการไม่สำเร็จ ลองใหม่อีกครั้ง" };
+      }
+      await logSystemEvent({
+        level: "info",
+        source: "hr.working-days",
+        action: "saveStoreWorkingDays",
+        message: `เปลี่ยนวันเปิดทำการ มีผล ${eff.date}`,
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        actorUserId: user.id,
+        context: { from: normalizeWeekdays(before.workingDays), to: workingDays, effectiveFrom: eff.date },
+      });
+    }
     const result = await updateStoreWorkingDays(ctx.storeId, ctx.organizationId, workingDays);
     if (result.error) return { error: result.error.userMessage };
     revalidatePath("/attendance", "page");
@@ -374,6 +653,20 @@ export async function addManualAttendanceAction(formData: FormData): Promise<{ e
     }
     const note = (String(formData.get("note") ?? "")).trim().slice(0, 200) || undefined;
 
+    // วันนั้นมีแถว "ลืมกดออกงาน" อยู่แล้ว → แก้แถวเดิมแทนการเพิ่มแถวซ้อน
+    const openRow = await findOpenRecordForDay(ctx.organizationId, userId, date);
+    if (openRow) {
+      const adjusted = await adjustAttendanceRecord(openRow.id, openRow.storeId, {
+        clockInAt,
+        clockOutAt,
+        note: note ?? openRow.note ?? undefined,
+        adjustedByUserId: user.id,
+      });
+      if (adjusted.error) return { error: adjusted.error.userMessage };
+      revalidatePath("/attendance", "page");
+      return { error: null };
+    }
+
     const result = await addManualAttendance({
       organizationId: ctx.organizationId,
       storeId: ctx.storeId,
@@ -424,46 +717,56 @@ export async function adjustAttendanceAction(formData: FormData): Promise<{ erro
   }
 }
 
-/** Employee self-service backdated clock for a missed day, limited to N/month. */
+/**
+ * พนักงานยื่นคำขอลงเวลาย้อนหลัง (ยังไม่มีผลจนกว่าผู้จัดการอนุมัติ)
+ * - recordId = แถวที่ลืมกดออกงาน → ขอแค่เวลาออก (เวลาเข้าใช้ของเดิม ไม่สร้างแถวซ้อน)
+ * - ไม่มี recordId = วันที่ไม่ได้ลงเวลาเลย → ขอทั้งเวลาเข้า-ออก
+ * สิทธิต่อเดือน/กันทับซ้อน/ตรวจเวลา ทำใน RPC request_attendance_backdate
+ */
 export async function selfBackdatedClockAction(formData: FormData): Promise<{ error: string | null }> {
   try {
     await requirePermission("attendance.clock");
     const { user, ctx } = await getStoreContext();
 
-    const date = String(formData.get("date") ?? "").trim();
-    if (!DATE_RE.test(date) || isNaN(Date.parse(date))) return { error: "วันที่ไม่ถูกต้อง" };
+    const recordId = String(formData.get("recordId") ?? "").trim();
+    if (recordId && !UUID_RE.test(recordId)) return { error: "รายการไม่ถูกต้อง" };
+    const clockOutAt = parseLocalDateTime(formData.get("clockOutAt"), ctx.storeTimezone);
+    if (!clockOutAt) return { error: "กรุณาระบุเวลาออก" };
 
-    const today = getStoreLocalDate(ctx.storeTimezone);
-    if (date >= today) return { error: "ลงย้อนหลังได้เฉพาะวันที่ผ่านมาแล้ว" };
-
-    const clockInAt = parseLocalDateTime(formData.get("clockInAt"), ctx.storeTimezone);
-    if (!clockInAt) return { error: "เวลาเข้าไม่ถูกต้อง" };
-    const clockOutRaw = String(formData.get("clockOutAt") ?? "").trim();
-    const clockOutAt = clockOutRaw ? parseLocalDateTime(clockOutRaw, ctx.storeTimezone) : null;
-    if (clockOutRaw && !clockOutAt) return { error: "เวลาออกไม่ถูกต้อง" };
-    if (clockOutAt && Date.parse(clockOutAt) <= Date.parse(clockInAt)) {
-      return { error: "เวลาออกต้องหลังเวลาเข้า" };
+    let date: string | null = null;
+    let clockInAt: string | null = null;
+    if (!recordId) {
+      date = String(formData.get("date") ?? "").trim();
+      if (!DATE_RE.test(date) || isNaN(Date.parse(date))) return { error: "วันที่ไม่ถูกต้อง" };
+      if (date >= getStoreLocalDate(ctx.storeTimezone)) return { error: "ลงย้อนหลังได้เฉพาะวันที่ผ่านมาแล้ว" };
+      clockInAt = parseLocalDateTime(formData.get("clockInAt"), ctx.storeTimezone);
+      if (!clockInAt) return { error: "เวลาเข้าไม่ถูกต้อง" };
     }
+    const note = (String(formData.get("note") ?? "")).trim().slice(0, 200) || null;
 
-    const settings = await getStoreHrSettings(ctx.storeId, ctx.organizationId);
-    const monthStart = date.slice(0, 7) + "-01";
-    const used = await countSelfBackdated(user.id, ctx.storeId, monthStart, nextMonthStart(date));
-    if (used >= settings.backdatedRightsPerMonth) {
-      return { error: `ใช้สิทธิลงเวลาย้อนหลังครบ ${settings.backdatedRightsPerMonth} ครั้งในเดือนนี้แล้ว` };
-    }
-
-    const result = await addManualAttendance({
-      organizationId: ctx.organizationId,
+    const result = await submitBackdateRequest({
       storeId: ctx.storeId,
-      userId: user.id,
-      employeeName: (user.email ?? user.id).slice(0, 100),
+      recordId: recordId || null,
       date,
       clockInAt,
       clockOutAt,
-      note: (String(formData.get("note") ?? "")).trim().slice(0, 200) || undefined,
-      adjustedByUserId: user.id,
+      note,
     });
-    if (result.error) return { error: result.error.userMessage };
+    if (result.error || !result.id) {
+      await logSystemEvent({
+        level: "warn", source: "attendance.backdate", action: "requestBackdate",
+        message: "ยื่นคำขอลงเวลาย้อนหลังไม่สำเร็จ",
+        organizationId: ctx.organizationId, storeId: ctx.storeId, actorUserId: user.id,
+        context: { recordId: recordId || null, date, clockOutAt, error: result.rawError ?? result.error },
+      });
+      return { error: result.error ?? "ส่งคำขอไม่สำเร็จ" };
+    }
+    await logSystemEvent({
+      level: "info", source: "attendance.backdate", action: "requestBackdate",
+      message: recordId ? "ยื่นคำขอเวลาออกย้อนหลัง (ลืมกดออกงาน)" : "ยื่นคำขอลงเวลาย้อนหลังทั้งวัน",
+      organizationId: ctx.organizationId, storeId: ctx.storeId, actorUserId: user.id,
+      context: { requestId: result.id, recordId: recordId || null, date, clockOutAt },
+    });
 
     const requesterName = (user.email ?? user.id).slice(0, 100);
     notifyOwnerSafely({
@@ -471,11 +774,46 @@ export async function selfBackdatedClockAction(formData: FormData): Promise<{ er
       organizationId: ctx.organizationId,
       storeId: ctx.storeId,
       title: "คำขออนุมัติใหม่",
-      message: `${requesterName} ขอลงเวลาย้อนหลังวันที่ ${date}`,
-      metadata: { employeeName: requesterName, date, kind: "backdated_clock" },
+      message: recordId
+        ? `${requesterName} ขอลงเวลาออกย้อนหลัง (ลืมกดออกงาน) — รออนุมัติในหน้าลงเวลา`
+        : `${requesterName} ขอลงเวลาย้อนหลังวันที่ ${date} — รออนุมัติในหน้าลงเวลา`,
+      metadata: { employeeName: requesterName, date, kind: "backdated_clock", requestId: result.id },
     });
 
     revalidatePath("/attendance", "page");
+    return { error: null };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };
+  }
+}
+
+/** ผู้จัดการอนุมัติ/ปฏิเสธ หรือพนักงานยกเลิกคำขอของตัวเอง (สิทธิ์ตรวจซ้ำใน RPC) */
+export async function decideBackdateRequestAction(
+  requestId: string,
+  action: "approve" | "reject" | "cancel",
+  note?: string,
+): Promise<{ error: string | null }> {
+  try {
+    if (action === "cancel") await requirePermission("attendance.clock");
+    else await requirePermission("attendance.manage");
+    const { user, ctx } = await getStoreContext();
+    if (!UUID_RE.test(requestId)) return { error: "รายการไม่ถูกต้อง" };
+    if (!["approve", "reject", "cancel"].includes(action)) return { error: "คำสั่งไม่ถูกต้อง" };
+
+    const result = await decideBackdateRequest({ requestId, action, note: note?.trim().slice(0, 200) || null });
+    await logSystemEvent({
+      level: result.error ? "warn" : "info",
+      source: "attendance.backdate",
+      action: `decideBackdate.${action}`,
+      message: result.error
+        ? "ดำเนินการคำขอลงเวลาย้อนหลังไม่สำเร็จ"
+        : action === "approve" ? "อนุมัติคำขอลงเวลาย้อนหลัง" : action === "reject" ? "ปฏิเสธคำขอลงเวลาย้อนหลัง" : "ยกเลิกคำขอลงเวลาย้อนหลัง",
+      organizationId: ctx.organizationId, storeId: ctx.storeId, actorUserId: user.id,
+      context: { requestId, employee: result.data?.employeeName ?? null, date: result.data?.date ?? null, error: result.rawError ?? result.error },
+    });
+    if (result.error) return { error: result.error };
+    if (action === "approve") revalidateAttendancePayrollPaths();
+    else revalidatePath("/attendance", "page");
     return { error: null };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };

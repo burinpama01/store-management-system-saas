@@ -15,7 +15,8 @@ import {
 } from "./repository";
 import { renderNotificationTemplate } from "./templates";
 import { buildLinePushMessageRequest } from "./line";
-import { parseServiceAccount, sendFcmToDevice } from "./push";
+import { parseServiceAccount, sendFcmToDevice, supportsInsistentOrderAlert } from "./push";
+import { logSystemEvent } from "@/modules/system/event-log";
 
 export interface NotificationResult {
   ok: boolean;
@@ -322,8 +323,10 @@ async function dispatchPushNotification(input: NotificationPayload): Promise<Not
   }
 
   // ส่งเฉพาะอุปกรณ์ที่สิทธิ์ครอบสาขาของอีเวนต์นี้ (org-wide หรือผูกสาขาเดียวกัน)
-  // — เครื่องพนักงานสาขาอื่นต้องไม่เด้งออเดอร์ข้ามสาขา
-  const tokensResult = await listStorePushTokens(input.organizationId, input.storeId);
+  // — เครื่องพนักงานสาขาอื่นต้องไม่เด้งออเดอร์ข้ามสาขา และกรองตาม role:
+  // อีเวนต์หน้าร้าน (ออเดอร์/เรียกพนักงาน) ถึงแคชเชียร์/สตาฟด้วย ส่วนอีเวนต์
+  // เชิงธุรกิจ/HR เฉพาะผู้บริหาร (ดู STAFF_PUSH_NOTIFICATION_TYPES)
+  const tokensResult = await listStorePushTokens(input.organizationId, input.storeId, input.type);
   if (tokensResult.error) {
     return { ok: true, skipped: true, message: tokensResult.error.userMessage };
   }
@@ -335,7 +338,7 @@ async function dispatchPushNotification(input: NotificationPayload): Promise<Not
   const outcomes = await Promise.all(
     tokens.map(async (device) => ({
       token: device.token,
-      outcome: await sendFcmToDevice(account, device.token, input),
+      outcome: await sendFcmToDevice(account, device, input),
     })),
   );
 
@@ -347,6 +350,25 @@ async function dispatchPushNotification(input: NotificationPayload): Promise<Not
   }
 
   const sentCount = outcomes.filter((o) => o.outcome === "sent").length;
+  // เดิมไม่มี log ของ push เลย — ไล่ "แจ้งเตือนไม่มา/ไม่ดังวน" ไม่ได้ว่าส่งถึงกี่เครื่อง รูปแบบไหน
+  await logSystemEvent({
+    level: sentCount === 0 ? "warn" : "info",
+    source: "notifications.push",
+    action: "dispatchPush",
+    message: `Push ${input.type}: ส่งถึง ${sentCount}/${tokens.length} เครื่อง`,
+    organizationId: input.organizationId ?? null,
+    storeId: input.storeId ?? null,
+    context: {
+      type: input.type,
+      devices: tokens.length,
+      sent: sentCount,
+      unregistered: unregistered.length,
+      failed: outcomes.filter((o) => o.outcome === "failed").length,
+      // เครื่องที่ได้รูปแบบ data-only (เสียงวน) — 0 ทั้งที่มี Android = แอปยังไม่ได้ลงทะเบียนรุ่น 1.0.3
+      insistentCapable: tokens.filter(supportsInsistentOrderAlert).length,
+      appVersions: tokens.map((device) => `${device.platform}:${device.appVersion ?? "?"}`),
+    },
+  });
   if (sentCount === 0) {
     return { ok: false, skipped: false, message: "ส่ง Push ไม่สำเร็จ: ไม่มีอุปกรณ์ที่ส่งถึงได้" };
   }
@@ -488,6 +510,11 @@ async function renderOwnerNotification(input: NotificationPayload): Promise<Noti
 async function runOwnerNotificationDeliveries(input: NotificationPayload): Promise<boolean> {
   // เตรียมข้อความ (ชื่อร้าน/template) พร้อมกันกับการ fan-out ช่องทาง เพื่อไม่ให้
   // การ resolve ข้อความไปหน่วงการส่งแบบขนานของแต่ละช่องทาง
+  //
+  // หมายเหตุ destination: LINE/Telegram ส่งถึง target ระดับองค์กรของ owner
+  // เสมอ ส่วน push fan-out ตาม role ของประเภทแจ้งเตือน (อีเวนต์หน้าร้าน
+  // เช่น ออเดอร์เข้า ถึงแคชเชียร์/สตาฟด้วย — ดู STAFF_PUSH_NOTIFICATION_TYPES)
+  // ค่า destination จึงไม่ได้ถูกใช้ตัดสิน routing จริงของ push
   const renderedPromise = renderOwnerNotification(input);
   const channels = input.channel ? [input.channel] : NOTIFICATION_CHANNELS;
 

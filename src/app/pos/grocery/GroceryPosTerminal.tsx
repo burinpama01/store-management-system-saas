@@ -8,6 +8,7 @@ import type { Cart, Order } from "@/modules/pos/types";
 import type { Printer, ReceiptSettings } from "@/modules/stores/types";
 import { buildReceiptData } from "@/modules/printing/types";
 import { printReceiptWithFallback, type ReceiptPrintResult } from "@/modules/printing/receipt-printer";
+import { describePrintError } from "@/modules/printing/launcher-direct-print";
 import { emptyCart, updateQuantity, removeFromCart, applyOrderDiscount, repriceCartForTier } from "@/modules/pos/cart";
 import { PRICE_TIER_LABELS, PRICE_TIERS, resolveTierBasePrice, resolveUnitTierPrice, type PriceTier } from "@/modules/pos/pricing";
 import { addBarcodeMatchToGroceryCart, type GroceryBarcodeMatch } from "@/modules/grocery-pos/cart-adapter";
@@ -708,7 +709,7 @@ export function GroceryPosTerminal({
       });
       setCheckoutMessage(printSuccessMessage("พิมพ์ใบเสร็จแล้ว", result, printerLoadError));
     } catch (error) {
-      setCheckoutMessage(error instanceof Error ? error.message : "พิมพ์ใบเสร็จไม่สำเร็จ");
+      setCheckoutMessage(describePrintError(error, "พิมพ์ใบเสร็จไม่สำเร็จ"));
     } finally {
       setIsPrintingReceipt(false);
     }

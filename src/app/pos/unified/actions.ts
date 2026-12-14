@@ -31,6 +31,7 @@ import { fetchTableBillForTable } from "@/modules/unified-pos/bill-repository";
 import {
   reprintUnifiedPosReceipt,
   resolveSettlementPrintIntent,
+  type UnifiedLocalPrint,
 } from "@/modules/unified-pos/print-intent";
 import {
   settleOrdersGoverned,
@@ -162,6 +163,8 @@ export interface UnifiedPosSettleReceiptView {
   readonly stationJobIds: readonly string[];
   readonly receiptNotice: string | null;
   readonly stationNotice: string | null;
+  /** ร้านโหมดพิมพ์ตรง: ไบต์ให้เครื่องนี้พิมพ์เอง (R3) */
+  readonly localPrint?: UnifiedLocalPrint;
 }
 
 export type UnifiedPosSettleBillResult =
@@ -249,6 +252,7 @@ export async function settleUnifiedPosBillAction(
         stationJobIds: intent.stationJobIds,
         receiptNotice: intent.receiptNotice,
         stationNotice: intent.stationNotice,
+        ...(intent.localPrint ? { localPrint: intent.localPrint } : {}),
       },
     };
   } catch (e) {

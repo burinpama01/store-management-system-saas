@@ -21,6 +21,7 @@ import {
 } from "./actions";
 import type { UnifiedPosBillOrderView, UnifiedPosTableBillView } from "./bill-types";
 import type { UnifiedTableSummary } from "./types";
+import { printUnifiedLocal, type UnifiedLocalPrintOutcome } from "@/modules/unified-pos/local-print-client";
 
 type Notice = { tone: "error" | "info"; message: string } | null;
 type SettleMethod = "cash" | "qr_promptpay" | "other";
@@ -50,6 +51,8 @@ export function BillsPanel({ selectedTable }: BillsPanelProps) {
   const [qrConfirmed, setQrConfirmed] = useState(false);
   const [pending, setPending] = useState(false);
   const [settleResult, setSettleResult] = useState<Extract<UnifiedPosSettleBillResult, { ok: true }> | null>(null);
+  /** ผลพิมพ์จากเครื่องนี้ (ร้านโหมดพิมพ์ตรง) */
+  const [localPrint, setLocalPrint] = useState<UnifiedLocalPrintOutcome | null>(null);
   const [reprintJobId, setReprintJobId] = useState<string | null>(null);
   const [reprintPending, setReprintPending] = useState(false);
 
@@ -88,6 +91,7 @@ export function BillsPanel({ selectedTable }: BillsPanelProps) {
     setRenderedTableId(tableId);
     setBill(null);
     setSettleResult(null);
+    setLocalPrint(null);
     setReprintJobId(null);
     setNotice(null);
     setQrConfirmed(false);
@@ -167,6 +171,17 @@ export function BillsPanel({ selectedTable }: BillsPanelProps) {
           return;
         }
         setSettleResult(result);
+        setLocalPrint(null);
+        // ร้านโหมดพิมพ์ตรง: พิมพ์จากเครื่องนี้ (ไม่บล็อกการชำระ — เงินเข้าแล้ว การพิมพ์เป็นงานต่อท้าย)
+        if (result.receipt.localPrint) {
+          const localPrintData = result.receipt.localPrint;
+          setLocalPrint({ message: "กำลังพิมพ์…", needsAttention: false });
+          void printUnifiedLocal(localPrintData, result.receipt.reference)
+            .then((outcome) => setLocalPrint(outcome))
+            .catch((e: unknown) =>
+              setLocalPrint({ message: `พิมพ์ไม่สำเร็จ: ${e instanceof Error ? e.message : "ไม่ทราบสาเหตุ"}`, needsAttention: true }),
+            );
+        }
         setReprintJobId(null);
         setQrConfirmed(false);
         attemptKeyRef.current = null; // คำขอสำเร็จ — การชำระถัดไปเป็นคำขอใหม่
@@ -408,6 +423,18 @@ export function BillsPanel({ selectedTable }: BillsPanelProps) {
               )}
               {settleResult.receipt.stationNotice && (
                 <p className="text-xs text-gray-500">{settleResult.receipt.stationNotice}</p>
+              )}
+              {localPrint?.message && (
+                <p
+                  role={localPrint.needsAttention ? "alert" : "status"}
+                  data-testid="local-print-status"
+                  className={`text-xs ${localPrint.needsAttention ? "font-semibold text-amber-700" : "text-gray-600"}`}
+                >
+                  {localPrint.message}
+                </p>
+              )}
+              {settleResult.receipt.localPrint && !settleResult.receipt.receiptJobId && (
+                <p className="text-xs text-gray-500">พิมพ์ซ้ำ: ใช้ปุ่มพิมพ์ซ้ำในหน้าขายหลัก (ร้านโหมดพิมพ์ตรงไม่มีคิวพิมพ์ซ้ำ)</p>
               )}
               {settleResult.receipt.receiptJobId && (
                 <div className="mt-2">

@@ -19,6 +19,9 @@ import {
   type VoiceSpeechAdapter,
   type VoiceSpeechSession,
 } from "@/modules/voice-pos/speech-adapter";
+import { claimMicOwnership, releaseMicOwnership } from "@/modules/voice-pos/mic-ownership";
+import { routeWakeToLive, wakeRouteTelemetry } from "@/modules/voice-pos/wake-routing";
+import { emitLiveTelemetry } from "@/modules/ai-assistant/ui/live-telemetry";
 import { createBrowserVoiceFeedback, type VoiceFeedback } from "@/modules/voice-pos/feedback";
 import {
   readVoiceFeedbackPreference,
@@ -66,6 +69,9 @@ export interface VoiceResultContext {
   readonly origin: VoiceActivationOrigin;
   readonly sessionId: string | null;
 }
+
+/** PR3-Live (ADR-008) — โหมดเสียงสด (AI Live) ถือไมค์อยู่ = ปุ่มเสียงเดิมต้องงดจับ ไม่แย่งกัน */
+const LIVE_MIC_BUSY_MESSAGE = "โหมดเสียงสด (AI Live) กำลังใช้ไมค์อยู่ — แตะปุ่ม AI Live เพื่อปิดก่อนใช้ไมค์เดิม";
 
 export interface VoiceResultResponse {
   readonly message: string;
@@ -210,6 +216,7 @@ export function VoiceCommandButton({
       sessionRef.current?.cancel();
       sessionRef.current = null;
       setInterim("");
+      releaseMicOwnership("voice-pos");
       if (messageTimerRef.current) clearTimeout(messageTimerRef.current);
     };
   }, []);
@@ -247,6 +254,14 @@ export function VoiceCommandButton({
   );
 
   const startListening = useCallback((options?: { keepMessage?: boolean }) => {
+    // ADR-008 — ไมค์ผู้เดียวต่อหน้าจอ: โหมดเสียงสดถือไมค์อยู่ = งดจับทันที (fail closed ไม่แย่ง)
+    // voice-pos claim ซ้ำได้เสมอ (idempotent) เส้นทางเดิมทั้งหมดจึงเหมือนเดิมทุกอย่าง
+    if (!claimMicOwnership("voice-pos")) {
+      showMessage(LIVE_MIC_BUSY_MESSAGE);
+      player.cue("error");
+      endStandbySession("tap_required");
+      return;
+    }
     // เปิดไมค์ต่อเองต้องไม่ลบข้อความที่เพิ่งบอกไป — มันคือคำสั่งที่ผู้ใช้กำลังจะทำตาม
     // (เช่น "ยังต้องเลือก ระดับการคั่ว") ส่วนการกดปุ่มเองคือเริ่มคำสั่งใหม่ จึงล้างได้
     if (!options?.keepMessage) showMessage("");
@@ -262,6 +277,7 @@ export function VoiceCommandButton({
         if (next === "idle" || next === "error") {
           sessionRef.current = null;
           setInterim("");
+          releaseMicOwnership("voice-pos");
         }
       },
       onInterim: (text) => {
@@ -271,6 +287,8 @@ export function VoiceCommandButton({
         // final ซ้ำของการกดเดียวกันต้องถูกทิ้ง (ไม่สั่งงานสองครั้ง)
         if (settledRef.current) return;
         settledRef.current = true;
+        // รอบจับไมค์จบที่ final — คืนไมค์ทันที (resolving ไม่ได้จับเสียงแล้ว)
+        releaseMicOwnership("voice-pos");
         const result = parseVoiceCommand(transcript, { recognitionConfidence: confidence });
         // ล้าง transcript ทันทีหลัง parse — ห้ามค้างใน state หรือ ref
         setInterim("");
@@ -339,6 +357,7 @@ export function VoiceCommandButton({
     setInterim("");
     setState("idle");
     player.stop();
+    releaseMicOwnership("voice-pos");
     endStandbySession("aborted");
     showMessage("ยกเลิกการฟังแล้ว");
   }, [endStandbySession, player, showMessage]);
@@ -390,6 +409,32 @@ export function VoiceCommandButton({
         return;
       }
       if (event.kind !== "start-listening") return;
+
+      // PR3-Live — ร้านที่เปิดโหมดเสียงสดไว้ ให้คำปลุกเปิด "AI Live" แทนการฟังคำสั่งรอบเดียว
+      // (เป้าหมายของฟีเจอร์คือลดการกดจอ คำปลุกจึงต้องไปถึงช่องทางที่คุยต่อเนื่องได้)
+      // คืนไมค์ให้ native ทันทีเพราะ watchdog ของเครื่องให้เวลารอบละไม่เกิน 20 วินาที
+      // ขณะที่เซสชันเสียงสดยาวเป็นนาที — ไมค์ของเบราว์เซอร์ถูกถือโดย AI Live ต่อเอง (ADR-008)
+      // ปุ่มเสียงเดิมกำลังฟังอยู่ = ไม่ส่งให้ Live (Live จะ claim ไมค์ไม่ได้อยู่ดี — ปล่อยให้
+      // เส้นทางเดิมตอบ tap_required ตามปกติ ไม่งั้นจะได้เสียงตอบรับที่ไม่ตรงกับสิ่งที่เกิดขึ้น)
+      // timeline ของคำปลุกต้องเห็นได้ว่า "ได้ยินแล้วไปไหนต่อ" — ไม่เก็บเสียงหรือข้อความที่ได้ยิน
+      emitLiveTelemetry({
+        event: "wake.detected",
+        stage: "wake",
+        result: "success",
+        metadata: { wakePhraseId: event.phraseId, source: "windows_standby" },
+      });
+      if (!standbyPaused && !disabled && !sessionRef.current?.isActive()) {
+        emitLiveTelemetry({ event: "wake.route_started", stage: "wake", result: "started" });
+        const routed = routeWakeToLive();
+        emitLiveTelemetry(wakeRouteTelemetry(routed));
+        if (routed !== "unavailable") {
+          standbySessionRef.current = null;
+          standbyHost.commandEnded(event.sessionId, routed === "started" ? "ai_live" : "ai_live_busy");
+          // ตอบรับด้วยเสียงเฉพาะตอนที่เปิดเซสชันให้จริง — "busy" คือเซสชันเดิมยังคุยอยู่
+          if (routed === "started") player.cue("wake");
+          return;
+        }
+      }
 
       // พักอยู่ / ปุ่มถูกปิด (เช่นกำลังชำระเงิน) — คืนไมค์ทันที อย่าให้ Launcher รอจนหมดเวลา
       if (standbyPaused || disabled || supported !== true || sessionRef.current?.isActive()) {

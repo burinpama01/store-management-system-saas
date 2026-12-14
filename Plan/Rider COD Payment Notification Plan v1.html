@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แผน: แจ้งเตือนเมื่อไรเดอร์รับเงินเก็บปลายทาง v1</title>
+<style>
+  body{font-family:"Sarabun","Noto Sans Thai",system-ui,sans-serif;background:#f6f7f9;color:#1f2937;margin:0;line-height:1.65}
+  main{max-width:880px;margin:0 auto;padding:32px 20px 64px}
+  h1{font-size:26px;margin:0 0 4px}
+  .meta{color:#6b7280;font-size:14px;margin-bottom:24px}
+  .badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700}
+  .b-wait{background:#fef3c7;color:#92400e}
+  section{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:20px 22px;margin:16px 0}
+  h2{font-size:18px;margin:0 0 10px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{border-bottom:1px solid #eef0f3;padding:8px 6px;text-align:left;vertical-align:top}
+  th{color:#6b7280;font-weight:600}
+  code{background:#f3f4f6;padding:1px 6px;border-radius:6px;font-size:13px}
+  .mock{display:flex;gap:16px;flex-wrap:wrap}
+  .phone{width:300px;background:#111827;border-radius:18px;padding:14px;color:#fff;font-size:13px}
+  .push{background:#1f2937;border-radius:12px;padding:10px 12px}
+  .push b{display:block}
+  .pos{flex:1;min-width:300px;background:#f9fafb;border:1px dashed #cbd5e1;border-radius:12px;padding:14px;position:relative;min-height:120px}
+  .pill{display:inline-block;background:#059669;color:#fff;border-radius:999px;padding:8px 16px;font-weight:700;font-size:13px;box-shadow:0 6px 18px rgba(5,150,105,.35)}
+  .pill.orange{background:#ea580c}
+  ol li,ul li{margin:4px 0}
+  .warn{background:#fff7ed;border-color:#fed7aa}
+</style>
+</head>
+<body>
+<main>
+  <h1>แจ้งเตือนเมื่อไรเดอร์รับเงินเก็บปลายทาง</h1>
+  <div class="meta">v1 · 2026-12-13 · branch <code>feat/rider-payment-notify</code> · สถานะ <span class="badge b-wait">กำลังทำ — ผู้ใช้อนุมัติค่าเริ่มต้น 1–4 แล้ว</span></div>
+
+  <section>
+    <h2>ปัญหา</h2>
+    <p>ลูกค้าจ่ายเงินกับไรเดอร์ (เงินสด / โอน / Beam QR บนมือถือไรเดอร์) แล้วระบบไม่แจ้งใครเลย มีแค่ log <code>codCollect</code> ใน <code>/system/logs</code> ร้านไม่รู้ว่าเงินเข้าแล้ว หรือมีเงินสดค้างอยู่ที่ไรเดอร์</p>
+  </section>
+
+  <section>
+    <h2>สิ่งที่จะทำ (ค่าเริ่มต้นที่ผู้ใช้อนุมัติ)</h2>
+    <table>
+      <tr><th>#</th><th>รายการ</th><th>รายละเอียด</th></tr>
+      <tr><td>1</td><td>แจ้งเจ้าของ/ผู้จัดการ ทุกครั้งที่ไรเดอร์รับเงิน</td><td>ชนิดแจ้งเตือนใหม่ <code>cod_collected</code> ส่งผ่านหน้าตั้งค่าแจ้งเตือน (LINE / Telegram / Push) push ถึงเฉพาะผู้บริหารร้าน (owner/admin/manager) ไม่ใช่เสียงออเดอร์ดังวน</td></tr>
+      <tr><td>2</td><td>แถบเตือนบนหน้า POS เมื่อมีเงินสดค้างที่ไรเดอร์</td><td>ขยาย <code>pendingOnlineOrdersAction</code> (ถามทุก 15 วิอยู่แล้ว) ให้คืนรายการเงินสดค้าง → แถบสีเขียว "💵 เงินสดค้างที่คนส่ง A ฿350 — แตะเพื่อรับเงินคืน" แตะแล้วเปิดตั๋วที่มีปุ่มรับเงินคืนเดิม</td></tr>
+      <tr><td>3</td><td>ยังไม่ส่ง SMS / ใบเสร็จให้ลูกค้า</td><td>ไว้เฟสถัดไป (SMS มีค่าใช้จ่ายต่อข้อความ)</td></tr>
+      <tr><td>4</td><td>log ทุกจุด</td><td><code>codCollectedNotify</code> ใน system_event_logs ทั้งตอนส่งและตอนข้าม</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>หน้าตาที่คาดไว้</h2>
+    <div class="mock">
+      <div class="phone">
+        <div class="push"><b>💵 ไรเดอร์รับเงินแล้ว ฿350</b>สมชาย เก็บปลายทาง ON-1234 · เงินสด (ค้างที่คนส่ง ต้องรับเงินคืน)</div>
+      </div>
+      <div class="pos">
+        <div style="color:#6b7280;font-size:12px;margin-bottom:10px">หน้า POS (บนสุด กลางจอ)</div>
+        <span class="pill orange">🌐 ออเดอร์ออนไลน์ใหม่ ON-1240 — แตะเพื่อเปิด</span><br><br>
+        <span class="pill">💵 เงินสดค้างที่คนส่ง สมชาย ฿350 (+1) — แตะเพื่อรับเงินคืน</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>จุดที่แก้</h2>
+    <ul>
+      <li><code>src/modules/notifications/types.ts</code> — เพิ่ม <code>cod_collected</code> ใน union + NOTIFICATION_TYPES (ไม่อยู่ใน STAFF_PUSH)</li>
+      <li><code>src/modules/notifications/templates.ts</code> — ข้อความตั้งต้น + ตัวแปร store, rider, orderNumber, amount, method</li>
+      <li><code>settings/notifications/page.tsx</code>, <code>NotificationCenter.tsx</code> — ป้ายหัวข้อ</li>
+      <li><code>src/modules/online-orders/notify.ts</code> — <code>notifyCodCollected()</code></li>
+      <li><code>src/modules/online-orders/transition-service.ts</code> — เรียกหลังเปลี่ยนสถานะเป็นสำเร็จ (COD) สำเร็จแล้วเท่านั้น (CAS from→to ทำให้ไม่ส่งซ้ำ) ครอบคลุม เงินสด/โอน/Beam ทั้งจากหน้าไรเดอร์และหน้าร้าน</li>
+      <li><code>repository.ts</code> — <code>listCodCashHeld(storeId)</code></li>
+      <li><code>website/orders/actions.ts</code> — <code>pendingOnlineOrdersAction</code> คืน <code>cashHeld</code></li>
+      <li><code>src/app/pos/OnlineOrderTickets.tsx</code>, <code>PosTerminal.tsx</code> — แถบเงินสดค้าง</li>
+      <li>migration ใหม่ — เปิด <code>cod_collected</code> ใน check constraint ของ notification_settings / notification_templates (ใส่ชนิดเดิมครบ)</li>
+      <li>tests — unit test ตามแบบ notify-new-feature-topics</li>
+    </ul>
+  </section>
+
+  <section class="warn">
+    <h2>ความเสี่ยง / ลำดับ deploy</h2>
+    <ul>
+      <li><b>migration ต้อง apply ก่อน deploy</b> ไม่งั้นการบันทึกตั้งค่าแจ้งเตือนชนิดใหม่จะล้ม (ตัวส่งแจ้งเตือนเองไม่ล้ม — ไม่มีแถวตั้งค่า = ใช้ค่าเริ่มต้น)</li>
+      <li>ต้องขออนุมัติผู้ใช้ก่อน apply migration และก่อน merge/deploy</li>
+      <li>แพ็กที่ไม่มี lineNotify: dispatcher อาจไม่ส่ง — แถบบน POS ยังเตือนเงินสดค้างได้</li>
+      <li>แคชเชียร์ไม่ได้ push (ข้อมูลยอดเงิน) แต่เห็นแถบเงินสดค้างบน POS</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Verify</h2>
+    <ol>
+      <li>vitest เฉพาะไฟล์ที่เกี่ยว + เทสต์ notification/migration ทั้งชุด</li>
+      <li><code>tsc --noEmit</code>, eslint ไฟล์ที่แก้</li>
+      <li>code_reviewer review diff</li>
+      <li>ทดสอบจริงหลัง deploy: ส่งสำเร็จแบบเงินสด → เจ้าของได้แจ้งเตือน + POS ขึ้นแถบเขียว → กดรับเงินคืน แถบหาย</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>

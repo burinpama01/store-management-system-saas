@@ -1,4 +1,4 @@
-import type { Product, ProductUnit, ProductVariant, ModifierOption } from "@/modules/catalog/types";
+import { availablePoolUnits, availableVariantStock, type Product, type ProductUnit, type ProductVariant, type ModifierOption } from "@/modules/catalog/types";
 import type { Cart, CartItem, DiscountType, SelectedModifier } from "./types";
 import { buildCartItemKey } from "./types";
 import { resolveTierBasePrice, resolveUnitTierPrice, type PriceTier } from "./pricing";
@@ -148,7 +148,7 @@ function sameItemDiscount(a: CartItem, b: CartItem): boolean {
   );
 }
 
-function resolveVariant(
+export function resolveVariant(
   product: Product,
   variantId: string | undefined,
 ): ProductVariant | null {
@@ -159,7 +159,10 @@ function resolveVariant(
   if (!variantId) throw new CartValidationError("กรุณาเลือกขนาดสินค้า");
   const variant = product.variants.find((item) => item.id === variantId);
   if (!variant || !variant.isActive) {
-    throw new CartValidationError("ตัวเลือกสินค้าไม่พร้อมใช้งาน");
+    // ตัวเลือกถูกลบ/เปลี่ยนหลังหยิบใส่ตะกร้า (เช่น แก้ที่หน้าสต็อก/เมนู) — บอกชื่อสินค้าให้แคชเชียร์ลบแล้วเพิ่มใหม่
+    throw new CartValidationError(
+      `ตัวเลือกของ “${product.name}” ถูกเปลี่ยนแล้ว — ลบรายการนี้ออกจากตะกร้าแล้วเพิ่มใหม่`,
+    );
   }
   return variant;
 }
@@ -189,7 +192,7 @@ function addVariantStockDemand(
   if (pool) {
     const current = requestedStockByVariant.get(`pool:${pool.poolId}`) ?? {
       requested: 0,
-      available: pool.quantity,
+      available: availablePoolUnits(pool),
     };
     current.requested += quantity * pool.consumptionQuantity;
     requestedStockByVariant.set(`pool:${pool.poolId}`, current);
@@ -199,13 +202,15 @@ function addVariantStockDemand(
     return;
   }
 
-  if (!variant.trackStock || typeof variant.stockQuantity !== "number") {
+  const available = availableVariantStock(variant);
+  if (available === undefined) {
     return;
   }
 
+  // ยอดที่จองให้ออเดอร์ QR (ครัวยังไม่รับ) ขายซ้ำที่ POS ไม่ได้
   const current = requestedStockByVariant.get(variant.id) ?? {
     requested: 0,
-    available: variant.stockQuantity,
+    available,
   };
   current.requested += quantity;
   requestedStockByVariant.set(variant.id, current);
@@ -214,7 +219,7 @@ function addVariantStockDemand(
   }
 }
 
-function resolveModifiers(product: Product, optionIds: string[]): SelectedModifier[] {
+export function resolveModifiers(product: Product, optionIds: string[]): SelectedModifier[] {
   const uniqueIds = new Set(optionIds);
   if (uniqueIds.size !== optionIds.length) {
     throw new CartValidationError("ตัวเลือกซ้ำในรายการสินค้า");

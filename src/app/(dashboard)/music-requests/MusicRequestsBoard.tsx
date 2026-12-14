@@ -8,10 +8,15 @@ import {
   type MusicDecisionAction,
 } from "@/modules/music-requests/types";
 import { listMusicRequestsAction, decideMusicRequestAction } from "./actions";
+import { StoreMusicQrCard } from "./StoreMusicQrCard";
 
 interface Props {
   initialRequests: MusicRequest[];
   musicEnabled: boolean;
+  storeSlug: string;
+  storeName: string;
+  /** ลิงก์ QR ขอเพลงของร้าน (ไม่ผูกโต๊ะ) */
+  storeMusicUrl: string;
 }
 
 const STATUS_STYLE: Record<MusicRequest["status"], string> = {
@@ -32,7 +37,7 @@ function fmt(iso: string): string {
   });
 }
 
-export function MusicRequestsBoard({ initialRequests, musicEnabled }: Props) {
+export function MusicRequestsBoard({ initialRequests, musicEnabled, storeSlug, storeName, storeMusicUrl }: Props) {
   const [requests, setRequests] = useState<MusicRequest[]>(initialRequests);
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -78,14 +83,28 @@ export function MusicRequestsBoard({ initialRequests, musicEnabled }: Props) {
             <p className="text-xs text-amber-600">การขอเพลงถูกปิดอยู่ ลูกค้าจะส่งคำขอใหม่ไม่ได้</p>
           )}
         </div>
-        <Button variant="secondary" onClick={refresh} className="min-h-9 text-sm">
-          รีเฟรช
-        </Button>
+        <div className="flex items-center gap-2">
+          {/* ทางเข้าเครื่องเล่นสำหรับคนที่จัดการคิวเพลงได้ (รวมแคชเชียร์) — เดิมมีแค่ในหน้าตั้งค่า
+              ที่เห็นเฉพาะเจ้าของ/แอดมิน ทั้งที่หน้าเครื่องเล่นใช้สิทธิ์เดียวกับหน้านี้ */}
+          <a
+            href={`/player/${storeSlug}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-primary min-h-9 text-sm"
+          >
+            เปิดเครื่องเล่นเพลง
+          </a>
+          <Button variant="secondary" onClick={refresh} className="min-h-9 text-sm">
+            รีเฟรช
+          </Button>
+        </div>
       </div>
 
       {error && (
         <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>
       )}
+
+      <StoreMusicQrCard url={storeMusicUrl} storeName={storeName} />
 
       <section className="mb-6">
         <h2 className="mb-2 text-sm font-semibold text-gray-500">รอคิว ({pending.length})</h2>

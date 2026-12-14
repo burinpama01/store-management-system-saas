@@ -22,6 +22,9 @@ import type { SubscriptionQr } from "@/modules/billing/promptpay-provider";
 import { ModalDialog, ProgressBar, QrCode } from "@/shared/components/ui";
 import { uploadWithProgress } from "@/shared/services/upload";
 import { claimFreeTrialAction, getPaymentQrAction } from "./actions";
+import { BeamPackagePayment } from "./BeamPackagePayment";
+import { EnterpriseRenewalDialog } from "./EnterpriseRenewalDialog";
+import type { BillingOrderView } from "@/modules/billing/beam-billing-types";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
@@ -31,14 +34,15 @@ function formatDate(iso: string | null): string {
     : d.toLocaleDateString("th-TH", { year: "numeric", month: "short", day: "numeric" });
 }
 
-const TIER_DESC: Record<PaidTier | "business", string> = {
+const TIER_DESC: Record<PaidTier | "business" | "enterprise", string> = {
+  enterprise: "ต่ออายุตามข้อตกลงที่ผู้ดูแลแพลตฟอร์มกำหนดให้บัญชีนี้",
   starter: "1 สาขา / 3 สมาชิก · Basic POS, catalog, receipt",
   standard: "3 สาขา / 10 สมาชิก · + buffet, stock, advanced printing, advanced reports",
   premium: "5 สาขา / 50 สมาชิก · + QR Ordering, LINE Notify, GPS attendance, advanced permissions",
   business: "เลือกจำนวนที่นั่ง/สาขา และเปิดเฉพาะฟีเจอร์ที่ใช้ · จ่ายตามที่เลือกจริง",
 };
 
-type SelectablePlan = PaidTier | "business";
+type SelectablePlan = PaidTier | "business" | "enterprise";
 
 interface PaymentQuoteView {
   plan: SelectablePlan;
@@ -66,8 +70,13 @@ export function BillingManager({
   freeTrialAvailable,
   freeTrialEndsAt = null,
   enterpriseRequest = null,
+  enterpriseOffer = null,
   promoTrial = false,
   expires = true,
+  beamEnabled = false,
+  beamFallbackEnabled = false,
+  beamOrder = null,
+  lastPaymentFailed = null,
 }: {
   orgName: string;
   plan: BillingPlan;
@@ -83,10 +92,17 @@ export function BillingManager({
   freeTrialAvailable: boolean;
   freeTrialEndsAt?: string | null;
   enterpriseRequest?: { status: "new" | "contacted" | "closed"; createdAt: string } | null;
+  /** ข้อเสนอต่ออายุ Enterprise รายบัญชีที่ซุปเปอร์แอดมินตั้งไว้ */
+  enterpriseOffer?: { amount: number; summary: string; note: string | null } | null;
   /** true = สิทธิ์ชุดนี้มาจากโปรทดลองฟรี (subscriptions.promo_trial_code) */
   promoTrial?: boolean;
   /** ผลของ isExpiringState() ฝั่งเซิร์ฟเวอร์ — false = สัญญาไม่มีวันหมดอายุ */
   expires?: boolean;
+  beamEnabled?: boolean;
+  beamFallbackEnabled?: boolean;
+  beamOrder?: BillingOrderView | null;
+  /** รายการชำระล่าสุดไม่สำเร็จ — ไดอาล็อกต่ออายุแจ้งก่อนให้เลือก */
+  lastPaymentFailed?: { planLabel: string; amount: number } | null;
 }) {
   // ตรรกะการแสดงสถานะอยู่ใน modules/billing/status-display.ts (ทดสอบแยกได้)
   const display = describeSubscriptionDisplay({ plan, isActive, promoTrial, expires, currentPeriodEnd });
@@ -97,8 +113,18 @@ export function BillingManager({
   const searchParams = useSearchParams();
   const expired = searchParams.get("expired") === "1";
 
-  const [selectedPlan, setSelectedPlan] = useState<SelectablePlan>(
-    plan === "business" ? "business" : "starter",
+  // ค่าเริ่มต้นคือแพ็กเกจเดิมของร้าน — เดิมตั้ง starter เสมอ ร้าน Enterprise ที่หมดอายุ
+  // กด "ชำระแพ็กเกจ" ด้านล่างทันทีจะกลายเป็นซื้อ Starter โดยไม่ตั้งใจ
+  const [selectedPlan, setSelectedPlan] = useState<SelectablePlan>(() =>
+    plan === "enterprise" && enterpriseOffer
+      ? "enterprise"
+      : plan === "business" || (PAID_TIERS as readonly string[]).includes(plan)
+        ? (plan as SelectablePlan)
+        : "starter",
+  );
+  // หมดอายุ + มีข้อเสนอต่ออายุ + ชำระผ่าน Beam ได้ = เด้งไดอาล็อกถามทันที
+  const [renewDialogOpen, setRenewDialogOpen] = useState(
+    () => canManage && !isActive && !isEnterpriseContract && Boolean(enterpriseOffer) && beamEnabled,
   );
   const [duration, setDuration] = useState<BillingDuration>("30d");
   const [seats, setSeats] = useState(currentBusiness?.seats ?? 3);
@@ -119,13 +145,16 @@ export function BillingManager({
   const [uploadPercent, setUploadPercent] = useState(0);
 
   const isBusinessSelected = selectedPlan === "business";
+  const isEnterpriseSelected = selectedPlan === "enterprise";
   const businessConfig = useMemo<BusinessPlanConfig>(
     () => ({ seats, stores, features: businessFeatures }),
     [seats, stores, businessFeatures],
   );
-  const price = isBusinessSelected
-    ? computeBusinessPrice(businessConfig, businessPrices, duration)
-    : prices[selectedPlan][duration];
+  const price = isEnterpriseSelected
+    ? (enterpriseOffer?.amount ?? 0)
+    : isBusinessSelected
+      ? computeBusinessPrice(businessConfig, businessPrices, duration)
+      : prices[selectedPlan][duration];
   const displayAmount = paymentQuote?.amount ?? price;
 
   function toggleBusinessFeature(key: FeatureKey) {
@@ -133,6 +162,16 @@ export function BillingManager({
       prev.includes(key) ? prev.filter((f) => f !== key) : [...prev, key],
     );
     resetGeneratedPayment();
+  }
+
+  function chooseOtherPackage() {
+    setRenewDialogOpen(false);
+    setSelectedPlan((current) => (current === "enterprise" ? "starter" : current));
+    resetGeneratedPayment();
+    // รอให้ไดอาล็อกปิดก่อน แล้วค่อยเลื่อนไปส่วนเลือกแพ็กเกจ
+    window.requestAnimationFrame(() =>
+      document.getElementById("billing-package-picker")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
   }
 
   function resetGeneratedPayment() {
@@ -273,7 +312,7 @@ export function BillingManager({
       <div className="page-header">
         <div>
           <h1 className="page-title">การเรียกเก็บเงิน & แพ็กเกจ</h1>
-          <p className="page-kicker">{orgName} · ชำระผ่าน PromptPay ยืนยันอัตโนมัติด้วย slip2go</p>
+          <p className="page-kicker">{orgName} · {beamEnabled ? "ชำระผ่าน Beam ยืนยันเงินเข้าอัตโนมัติ" : "ชำระผ่าน PromptPay ยืนยันอัตโนมัติด้วย slip2go"}</p>
         </div>
         <span className={`badge ${enterpriseActive || isTrial ? "badge-brand" : isActive ? "badge-success" : "badge-warning"}`}>
           {enterpriseActive ? "Enterprise contract" : subscriptionStatusLabel(display)}
@@ -307,6 +346,33 @@ export function BillingManager({
         </p>
       )}
 
+      {/* ไว้บนสุดใต้แถบหมดอายุ: ปิดไดอาล็อกไปแล้วต้องกดเปิดกลับได้ทันที ไม่ต้องเลื่อนหา */}
+      {!isEnterpriseContract && canManage && enterpriseOffer && (
+        <section className="panel max-w-3xl border-[var(--tenant-primary)] bg-[var(--tenant-primary-soft)] p-5">
+          <h2 className="panel-title mb-1">ต่อ Enterprise ตามข้อตกลง</h2>
+          <p className="text-sm text-[var(--ink-2)]">{enterpriseOffer.summary}</p>
+          {enterpriseOffer.note && (
+            <p className="mt-1 text-xs text-[var(--muted)]">{enterpriseOffer.note}</p>
+          )}
+          <button
+            type="button"
+            disabled={busy || !paymentConfigured}
+            onClick={() => {
+              setSelectedPlan("enterprise");
+              resetGeneratedPayment();
+              // Beam ยืนยันเงินเข้าเองได้ = จ่ายในไดอาล็อกเลย; PromptPay+สลิป ใช้ฟอร์มด้านล่างเหมือนเดิม
+              if (beamEnabled) setRenewDialogOpen(true);
+            }}
+            className="btn-primary mt-3 min-h-11 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {beamEnabled ? `ต่ออายุ Enterprise ${enterpriseOffer.amount.toLocaleString("th-TH")} บาท` : isEnterpriseSelected ? "เลือกต่อ Enterprise แล้ว" : "เลือกต่อ Enterprise"}
+          </button>
+          <p className="mt-2 text-xs text-[var(--muted)]">
+            ไม่ต้องการต่อ Enterprise? เลือกแพ็กเกจอื่นในส่วนด้านล่างได้ตามปกติ
+          </p>
+        </section>
+      )}
+
       <section className="panel max-w-3xl p-5">
         <h2 className="panel-title mb-3">แพ็กเกจปัจจุบัน</h2>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -319,7 +385,8 @@ export function BillingManager({
         </div>
       </section>
 
-      {!enterpriseActive && <EnterpriseRequestCard request={enterpriseRequest} />}
+      {/* มีข้อเสนอต่ออายุอยู่แล้ว การ์ด "ขอใช้งาน Enterprise" ทำให้ร้านเข้าใจผิดว่าต้องขอใหม่ */}
+      {!enterpriseActive && !(canManage && enterpriseOffer) && <EnterpriseRequestCard request={enterpriseRequest} />}
 
       {(result?.status === "verified" || result?.status === "claimed") && (
         <p className="rounded-[var(--radius-md)] border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
@@ -362,12 +429,13 @@ export function BillingManager({
         </p>
       )}
 
+
       {!isEnterpriseContract && canManage && (paymentConfigured || trialAvailable) && (
-        <section className="panel p-5">
+        <section id="billing-package-picker" className="panel scroll-mt-4 p-5">
           <h2 className="panel-title mb-3">ต่ออายุ / เปลี่ยนแพ็กเกจ</h2>
 
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            {([...PAID_TIERS, "business"] as SelectablePlan[]).map((t) => (
+            {([...PAID_TIERS, "business", ...(enterpriseOffer ? ["enterprise"] : [])] as SelectablePlan[]).map((t) => (
               <button
                 key={t}
                 type="button"
@@ -382,9 +450,11 @@ export function BillingManager({
                 <p className="text-sm font-extrabold text-[var(--ink)]">{PLAN_LABELS[t]}</p>
                 <p className="mt-1 text-xs text-[var(--muted)]">{TIER_DESC[t]}</p>
               <p className="mt-2 text-xs text-[var(--ink-2)]">
-                {t === "business"
-                  ? `เริ่มต้น ${computeBusinessPrice({ seats: 1, stores: 1, features: [] }, businessPrices, "30d").toLocaleString()} / เดือน`
-                  : `${prices[t]["30d"].toLocaleString()} / เดือน`}
+                {t === "enterprise"
+                  ? `${(enterpriseOffer?.amount ?? 0).toLocaleString()} บาท ตามข้อตกลง`
+                  : t === "business"
+                    ? `เริ่มต้น ${computeBusinessPrice({ seats: 1, stores: 1, features: [] }, businessPrices, "30d").toLocaleString()} / เดือน`
+                    : `${prices[t]["30d"].toLocaleString()} / เดือน`}
               </p>
               </button>
             ))}
@@ -478,7 +548,7 @@ export function BillingManager({
           )}
 
           <div className="mt-4 flex flex-wrap items-center gap-2">
-            {(["30d", "1y"] as BillingDuration[]).map((d) => (
+            {(isEnterpriseSelected ? [] : (["30d", "1y"] as BillingDuration[])).map((d) => (
               <button
                 key={d}
                 type="button"
@@ -491,6 +561,9 @@ export function BillingManager({
                 {DURATION_LABELS[d]}
               </button>
             ))}
+            {isEnterpriseSelected && (
+              <p className="text-sm text-[var(--ink-2)]">{enterpriseOffer?.summary}</p>
+            )}
             <div className="ml-auto text-right">
               <p className="text-xs font-bold uppercase tracking-wide text-[var(--muted)]">
                 {paymentQuote ? "ยอดที่ต้องโอน" : "ราคาแพ็กเกจ"}
@@ -501,7 +574,7 @@ export function BillingManager({
             </div>
           </div>
 
-          <div className="mt-4">
+          {!isEnterpriseSelected && <div className="mt-4">
             <label htmlFor="billing-discount-code" className="field-label">
               โค้ดส่วนลด (ถ้ามี)
             </label>
@@ -518,7 +591,7 @@ export function BillingManager({
             <p className="mt-1 text-[11px] text-[var(--muted)]">
               ส่วนลดจะถูกตรวจสอบและหักออกจากยอดเมื่อกดสร้าง QR
             </p>
-          </div>
+          </div>}
 
           {paymentQuote && (
             <div className="mt-3 rounded-md border border-[var(--border)] bg-white p-3 text-sm">
@@ -559,16 +632,18 @@ export function BillingManager({
             </p>
           )}
 
-          <button
+          {/* ไดอาล็อกต่ออายุเปิดอยู่ = ตัวนั้นติดตามรายการเอง ไม่ต้อง poll ซ้ำสองที่ */}
+          {beamEnabled && !renewDialogOpen && <BeamPackagePayment plan={selectedPlan} duration={duration} businessConfigJson={isBusinessSelected ? JSON.stringify(businessConfig) : undefined} discountCode={isEnterpriseSelected ? undefined : discountCode} fallbackEnabled={beamFallbackEnabled} initialOrder={beamOrder} />}
+          {!beamEnabled && <button
             type="button"
             onClick={generateQr}
             disabled={busy || !paymentConfigured}
             className="btn-primary mt-4 disabled:opacity-40"
           >
             {busy ? "กำลังสร้าง..." : "สร้าง QR ชำระเงิน"}
-          </button>
+          </button>}
 
-          {qr && (
+          {!beamEnabled && qr && (
             <div className="mt-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-4">
               <p className="mb-2 text-sm font-bold text-[var(--ink)]">
                 โอน {amount?.toLocaleString()} บาท ไปยัง {recipientName ?? "บัญชีผู้รับ"}
@@ -626,6 +701,18 @@ export function BillingManager({
             </div>
           )}
         </section>
+      )}
+
+      {renewDialogOpen && enterpriseOffer && (
+        <EnterpriseRenewalDialog
+          amount={enterpriseOffer.amount}
+          summary={enterpriseOffer.summary}
+          fallbackEnabled={beamFallbackEnabled}
+          initialOrder={beamOrder}
+          lastPaymentFailed={lastPaymentFailed}
+          onChangePackage={chooseOtherPackage}
+          onClose={() => setRenewDialogOpen(false)}
+        />
       )}
 
       {feedbackDialog && (

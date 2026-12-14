@@ -8,11 +8,14 @@ import { normalizeNetworkPrinterEndpoint } from "@/modules/printing/network-prin
 import { validateHubBluetoothPort, validateHubUsbPrinterName } from "@/modules/printing/print-hub";
 import { RECEIPT_MESSAGE_MAX_LENGTH } from "@/modules/settings/receipt-limits";
 import { upsertReceiptSettings } from "@/modules/settings/repository";
+import { clearKitchenFailoverCache } from "@/modules/printing/direct-print-repository";
 import {
   upsertHubBluetoothPrinter,
   upsertHubUsbPrinter,
+  updatePrinterLayout,
   upsertNetworkPrinter,
 } from "@/modules/stores/printer-admin-repository";
+import { MAX_FEED_LINES, MAX_TICKET_COPIES } from "@/modules/printing/printer-layout";
 
 /** Accepts only http(s) image URLs within a sane length (Supabase public URL or pasted link). */
 function isValidImageUrl(value: string): boolean {
@@ -40,7 +43,7 @@ export async function upsertReceiptSettingsAction(
 ): Promise<{ error: string | null }> {
   try {
     await requirePermission("settings.manage_store");
-    const { ctx } = await getStoreContext();
+    const { user, ctx } = await getStoreContext();
 
     const storeName = (formData.get("storeName") as string | null)?.trim() ?? "";
     const address = (formData.get("address") as string | null)?.trim() || undefined;
@@ -57,6 +60,8 @@ export async function upsertReceiptSettingsAction(
     const hideFooterImageWithSystemQr = formData.get("hideFooterImageWithSystemQr") === "on";
     const autoPrintReceipt = formData.get("autoPrintReceipt") === "1";
     const autoPrintStationTickets = formData.get("autoPrintStationTickets") === "1";
+    const kitchenFailoverRaw = formData.get("kitchenFailover");
+    const kitchenFailover = kitchenFailoverRaw === "on" ? true : kitchenFailoverRaw === "off" ? false : null;
     const paperWidth = formData.get("paperWidth") as "58mm" | "80mm" | null;
     const printCopiesRaw = formData.get("printCopies") as string | null;
     const showVatBreakdown = formData.get("showVatBreakdown") === "1";
@@ -100,6 +105,7 @@ export async function upsertReceiptSettingsAction(
       hideFooterImageWithSystemQr,
       autoPrintReceipt,
       autoPrintStationTickets,
+      kitchenFailover,
       paperWidth,
       printCopies,
       showVatBreakdown,
@@ -108,6 +114,18 @@ export async function upsertReceiptSettingsAction(
 
     if (result.error) return { error: result.error.userMessage };
 
+    clearKitchenFailoverCache(ctx.storeId);
+    // ครัวสำรอง (R3b) — log ทุกครั้งที่บันทึก ให้ผู้ดูแลเห็นว่าร้านตั้งเปิด/ปิดเมื่อไร
+    void logSystemEvent({
+      level: "info",
+      source: "printing.direct",
+      action: "kitchen_failover_saved",
+      message: `ตั้งค่าครัวสำรอง: ${kitchenFailover === null ? "อัตโนมัติ" : kitchenFailover ? "เปิด" : "ปิด"}`,
+      organizationId: ctx.organizationId,
+      storeId: ctx.storeId,
+      actorUserId: user.id,
+      context: { kitchenFailover },
+    });
     revalidatePath("/settings/receipt");
     return { error: null };
   } catch (e) {
@@ -153,6 +171,7 @@ export async function saveNetworkPrinterAction(
     });
     if (result.error) return { error: result.error.userMessage };
 
+    clearKitchenFailoverCache(ctx.storeId); // เครื่องหลักอาจเปลี่ยน
     revalidatePath("/settings/receipt");
     return { error: null, saved: true };
   } catch (e) {
@@ -263,6 +282,59 @@ export async function saveHubBluetoothPrinterAction(
     });
     if (result.error) return { error: result.error.userMessage };
 
+    clearKitchenFailoverCache(ctx.storeId); // เครื่องหลักอาจเปลี่ยน
+    revalidatePath("/settings/receipt");
+    return { error: null, saved: true };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };
+  }
+}
+
+/**
+ * R3d — ตั้งค่าต่อเครื่องพิมพ์: บรรทัดว่างเพิ่มก่อนตัด (0–10) และจำนวนสำเนาตั๋วครัว (1–5)
+ * ค่าว่าง = ค่าเริ่มต้น (ไม่เพิ่มบรรทัด / 1 ใบ)
+ */
+export async function savePrinterLayoutAction(
+  _prev: { error: string | null; saved?: boolean },
+  formData: FormData,
+): Promise<{ error: string | null; saved?: boolean }> {
+  try {
+    await requirePermission("settings.manage_printer");
+    const { user, ctx } = await getStoreContext();
+
+    const printerId = (formData.get("printerId") as string | null)?.trim() ?? "";
+    if (!printerId) return { error: "ไม่พบเครื่องพิมพ์" };
+    const parse = (key: string, min: number, max: number, label: string): number | null | string => {
+      const raw = (formData.get(key) as string | null)?.trim() ?? "";
+      if (!raw) return null;
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < min || n > max) return `${label}ต้องเป็นตัวเลข ${min}–${max}`;
+      return n;
+    };
+    const feedLines = parse("feedLines", 0, MAX_FEED_LINES, "บรรทัดว่าง");
+    if (typeof feedLines === "string") return { error: feedLines };
+    const ticketCopies = parse("ticketCopies", 1, MAX_TICKET_COPIES, "จำนวนสำเนาตั๋วครัว");
+    if (typeof ticketCopies === "string") return { error: ticketCopies };
+
+    const result = await updatePrinterLayout(ctx.storeId, ctx.organizationId, {
+      printerId,
+      feedLines: feedLines === 0 ? null : feedLines,
+      ticketCopies: ticketCopies === 1 ? null : ticketCopies,
+    });
+    if (result.error) return { error: result.error.userMessage };
+    if (!result.data) return { error: "ไม่พบเครื่องพิมพ์ของร้านนี้" };
+
+    clearKitchenFailoverCache(ctx.storeId); // เครื่องหลักที่แคชไว้มีค่าบรรทัดว่าง/สำเนาเก่า
+    void logSystemEvent({
+      level: "info",
+      source: "printing.settings",
+      action: "printer_layout_saved",
+      message: `ตั้งค่าเครื่องพิมพ์ "${result.data.name}": บรรทัดว่าง +${feedLines ?? 0} · สำเนาตั๋วครัว ${ticketCopies ?? 1}`,
+      organizationId: ctx.organizationId,
+      storeId: ctx.storeId,
+      actorUserId: user.id,
+      context: { printerId, feedLines, ticketCopies },
+    });
     revalidatePath("/settings/receipt");
     return { error: null, saved: true };
   } catch (e) {

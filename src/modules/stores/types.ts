@@ -34,6 +34,10 @@ export interface Store {
   voiceAiFallbackEnabled?: boolean;
   /** อ่านออกเสียงแจ้งเตือน (TTS ไทย) แทน beep — ค่าเริ่มต้นของร้าน แต่ละเครื่องปรับทับได้ */
   notificationVoiceEnabled?: boolean;
+  /** ให้ร้านนี้อยู่ในอีเมลสรุปยอดรายวันที่ส่งถึงเจ้าขององค์กร (ค่าเริ่มต้นเปิด) */
+  dailySummaryEmailEnabled?: boolean;
+  /** เวลาปิดร้าน "HH:MM" (เวลาสาขา) — เลยไป 1 ชม. ยังไม่มีสรุปยอด ระบบส่งให้เอง; ไม่ตั้ง = ไม่ใช้ */
+  closingTime?: string;
   qrOrderingMode: QrOrderingMode;
   tableOpenPolicy: TableOpenPolicy;
   serviceButtons: ServiceButtonConfig[];
@@ -44,6 +48,8 @@ export interface Store {
   dineInDurationMinutes: number;
   /** เปิดโต๊ะแบบไม่จับเวลาโดยดีฟอลต์ */
   dineInNoExpiry: boolean;
+  /** เปิดโต๊ะที่ POS แล้วเปิดตั๋วของโต๊ะรอไว้ (ออเดอร์ QR แสดงในตั๋ว) */
+  tableOpenAutoTicket: boolean;
   themePresetId: string;
   themePrimaryColor: string;
   themePrimaryStrongColor: string;
@@ -136,6 +142,10 @@ export interface Printer {
   hubUsbBindingPolicy?: "auto_single" | "confirm_multi" | "manual";
   /** identity ที่เสถียรของเครื่องที่เคยพิมพ์สำเร็จ (ใช้ reconnect เมื่อชื่อคิว/พอร์ตเปลี่ยน) */
   hubUsbIdentityQueueName?: string;
+  /** บรรทัดว่างเพิ่มก่อนตัดกระดาษ 0–10 (ไม่ตั้ง = ไม่เพิ่ม) — R3d */
+  feedLines?: number | null;
+  /** จำนวนสำเนาตั๋วครัวที่เครื่องนี้พิมพ์ 1–5 (ไม่ตั้ง = 1) — R3d */
+  ticketCopies?: number | null;
   paperWidth: "58mm" | "80mm";
   createdAt: string;
   updatedAt: string;

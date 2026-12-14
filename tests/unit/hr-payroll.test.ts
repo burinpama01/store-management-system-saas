@@ -44,6 +44,7 @@ function profile(over: Partial<EmployeeProfile> = {}): EmployeeProfile {
     absentPenaltyAmount: 0,
     workingDays: [1, 2, 3, 4, 5],
     otEligible: true,
+    employmentType: "permanent",
     createdAt: "",
     updatedAt: "",
     ...over,
@@ -103,6 +104,24 @@ function adj(over: Partial<PayrollAdjustment> = {}): PayrollAdjustment {
 }
 
 describe("computeBasePay", () => {
+  it("pays calendar days including Wednesdays in a partial monthly period", () => {
+    expect(computeBasePay(profile({ monthlySalary: 7000 }), summary({
+      periodStart: "2026-09-20", periodEnd: "2026-09-30", totalDays: 9,
+    }))).toBe(2566.67);
+  });
+  it.each([
+    ["2026-02-01", "2026-02-28", 7000],
+    ["2026-07-01", "2026-07-31", 7000],
+    ["2026-01-06", "2026-02-05", 7000],
+    ["2026-09-23", "2026-09-23", 233.33],
+    ["2026-09-01", "2026-10-31", 14000],
+    ["2028-02-01", "2028-02-29", 7000],
+    ["2026-01-31", "2026-02-27", 7000],
+    ["2026-01-31", "2026-03-30", 14000],
+    ["2026-09-20", "2026-09-19", 0],
+  ])("monthly calendar period %s to %s pays %s", (periodStart, periodEnd, expected) => {
+    expect(computeBasePay(profile({ monthlySalary: 7000 }), summary({ periodStart, periodEnd }))).toBe(expected);
+  });
   it("monthly = fixed salary regardless of days", () => {
     expect(computeBasePay(profile({ payType: "monthly", monthlySalary: 15000 }), summary({ totalDays: 5 }))).toBe(15000);
   });
@@ -118,6 +137,36 @@ describe("computeBasePay", () => {
 });
 
 describe("computePayrollLines", () => {
+  it("pays both Wednesday days off when the nine scheduled days are worked", () => {
+    const dates = Array.from({ length: 11 }, (_, i) => `2026-09-${20 + i}`)
+      .filter((date) => new Date(`${date}T12:00:00Z`).getUTCDay() !== 3);
+    const records = dates.map((date) => ({
+      id: date, storeId: "s1", organizationId: "o1", userId: "u1", employeeName: "Alice", date,
+      clockInAt: `${date}T01:00:00Z`, clockOutAt: `${date}T09:00:00Z`,
+      status: "completed" as const, createdAt: "", updatedAt: "",
+    }));
+    const line = lines({ summaries: [summary({ totalDays: 9, totalHours: 72 })], records,
+      profiles: [profile({ monthlySalary: 7000, workingDays: [0, 1, 2, 4, 5, 6], otEligible: false })],
+      periodStart: "2026-09-20", periodEnd: "2026-09-30", today: "2026-09-30" })[0];
+    expect(line.totalDays).toBe(9);
+    expect(line.days.filter((day) => day.status === "off").map((day) => day.date)).toEqual(["2026-09-23", "2026-09-30"]);
+    expect(line.absentDays).toBe(0);
+    expect(line.netPay).toBe(2566.67);
+  });
+  it("prorates a profile without attendance and scales absence to that period", () => {
+    const line = lines({ profiles: [profile({ monthlySalary: 7000, workingDays: [0, 1, 2, 4, 5, 6] })],
+      periodStart: "2026-09-20", periodEnd: "2026-09-30", today: "2026-09-30" })[0];
+    expect(line.basePay).toBe(2566.67);
+    expect(line.absentDays).toBe(9);
+    expect(line.absentPenalty).toBe(2566.67);
+    expect(line.netPay).toBe(0);
+  });
+  it("uses selected dates rather than a stale attendance summary period", () => {
+    const line = lines({ summaries: [summary()], profiles: [profile({ monthlySalary: 7000, workingDays: [] })],
+      periodStart: "2026-09-20", periodEnd: "2026-09-30" })[0];
+    expect(line.basePay).toBe(2566.67);
+    expect(line.netPay).toBe(2566.67);
+  });
   it("combines base pay, bonuses and deductions into net pay", () => {
     const result = lines({
       summaries: [summary({ totalDays: 10, totalHours: 80 })],
@@ -167,6 +216,42 @@ describe("computePayrollLines", () => {
     });
     expect(result[0].otHours).toBe(2);
     expect(result[0].otPay).toBe(180);
+    // ISSUE-20261105-PAY-001: ชั่วโมง OT ต้องไม่ถูกจ่ายซ้ำในค่าแรงปกติ
+    // 11 ชม. = OT 2 ชม. (ติดเพดาน) + ปกติ 9 ชม. × ฿60 = 540; สุทธิ 540 + 180 = 720
+    expect(result[0].regularHours).toBe(9);
+    expect(result[0].basePay).toBe(540);
+    expect(result[0].netPay).toBe(720);
+  });
+
+  it("รายชั่วโมงที่มี record แต่ไม่มี summary: ไม่จ่ายค่าแรงปกติเกิน (basePay/regularHours = 0)", () => {
+    const rec: AttendanceRecord = {
+      id: "r1", storeId: "s1", organizationId: "o1", userId: "u1", employeeName: "Alice",
+      date: "2026-06-02", clockInAt: "2026-06-02T01:00:00Z", clockOutAt: "2026-06-02T12:00:00Z",
+      status: "completed", createdAt: "", updatedAt: "",
+    };
+    const result = lines({
+      records: [rec],
+      profiles: [profile({ payType: "hourly", hourlyRate: 60 })],
+      settings: settings({ regularHoursPerDay: 8, otDailyCapHours: 2, otMultiplier: 1.5 }),
+    });
+    expect(result[0].basePay).toBe(0);
+    expect(result[0].regularHours).toBe(0);
+  });
+
+  it("รายชั่วโมงไม่มีสิทธิ์ OT: ค่าแรงปกติคิดทุกชั่วโมงเหมือนเดิม", () => {
+    const rec: AttendanceRecord = {
+      id: "r1", storeId: "s1", organizationId: "o1", userId: "u1", employeeName: "Alice",
+      date: "2026-06-02", clockInAt: "2026-06-02T01:00:00Z", clockOutAt: "2026-06-02T12:00:00Z",
+      status: "completed", createdAt: "", updatedAt: "",
+    };
+    const result = lines({
+      summaries: [summary({ totalDays: 1, totalHours: 11 })],
+      records: [rec],
+      profiles: [profile({ payType: "hourly", hourlyRate: 60, otEligible: false })],
+      settings: settings({ regularHoursPerDay: 8, otDailyCapHours: 2, otMultiplier: 1.5 }),
+    });
+    expect(result[0].otPay).toBe(0);
+    expect(result[0].basePay).toBe(660);
   });
 
   it("auto-computes absent penalty for scheduled working days with no record", () => {
@@ -394,16 +479,20 @@ describe("HR payroll migration + repository wiring", () => {
     expect(attActions).toContain("deleteAttendanceAction");
   });
 
-  it("self backdated clock enforces monthly rights + past-date only", () => {
+  it("self backdated clock = คำขอรออนุมัติ (สิทธิต่อเดือน + วันที่ผ่านมา + ไม่ซ้อนแถวลืมกดออก)", () => {
     const att = read("src/app/(dashboard)/attendance/actions.ts");
     expect(att).toContain("selfBackdatedClockAction");
-    expect(att).toContain("countSelfBackdated");
-    expect(att).toContain("backdatedRightsPerMonth");
-    expect(att).toContain("date >= today"); // past-date guard
-    const repo = read("src/modules/attendance/repository.ts");
-    expect(repo).toContain("countSelfBackdated");
-    expect(repo).toContain('.eq("adjusted_by_user_id", userId)');
-    expect(repo).toContain('.eq("status", "backdated")');
+    expect(att).toContain("submitBackdateRequest");
+    expect(att).toContain("decideBackdateRequestAction");
+    expect(att).toContain("date >= getStoreLocalDate"); // past-date guard
+    expect(att).not.toContain("countSelfBackdated");
+    const migration = read("supabase/migrations/20261209120000_attendance_backdate_requests.sql");
+    expect(migration).toContain("backdated_rights_per_month");
+    expect(migration).toContain("status in ('pending', 'approved')");
+    expect(migration).toContain("ขอเวลาออกย้อนหลังได้เฉพาะวันที่ผ่านมาแล้วที่ลืมกดออกงาน");
+    expect(migration).toContain("attendance.manage");
+    const repo = read("src/modules/attendance/backdate-requests.ts");
+    expect(repo).toContain('.in("status", ["pending", "approved"])');
   });
 
   it("payslip route + PDF export links exist", () => {

@@ -12,6 +12,11 @@ import { getAiUsageSummary } from "@/modules/ai/quota";
 import { listCreditPacks, listTopupHistory } from "@/modules/ai/credits";
 import { BillingManager } from "./BillingManager";
 import { AiUsagePanel } from "./AiUsagePanel";
+import { getPlatformBeamPublicSettings } from "@/modules/billing/beam-settings";
+import { getLatestPlatformBillingOrder, getPendingPlatformBillingOrder } from "@/modules/billing/beam-billing";
+import { PLAN_LABELS } from "@/modules/billing/types";
+import { getPayableEnterpriseOffer } from "@/modules/billing/enterprise-offer-repository";
+import { describeOffer } from "@/modules/billing/enterprise-offer";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +33,12 @@ export default async function BillingSettingsPage() {
   const billingState =
     (await getOrganizationBillingState(ctx.organizationId)) ?? DEFAULT_BILLING_STATE;
   const settings = await getPlatformSettings();
+  const beam = settings.billingProvider === "beam" ? await getPlatformBeamPublicSettings() : null;
+  const beamOrder = resolved.can("billing.manage") ? await getPendingPlatformBillingOrder(ctx.organizationId) : null;
+  // รายการล่าสุดล้ม = ร้านเคยพยายามจ่ายแล้วไม่สำเร็จ ต้องบอกก่อนให้เลือกใหม่
+  const latestOrder = resolved.can("billing.manage") && !beamOrder
+    ? await getLatestPlatformBillingOrder(ctx.organizationId)
+    : null;
   const prices = await listBillingPrices();
   const businessPrices = await getBusinessPriceMap();
   const freeTrial = await getFreeTrialEligibility(ctx.organizationId, user.id);
@@ -35,6 +46,11 @@ export default async function BillingSettingsPage() {
   const latestEnterpriseRequest = enterpriseRequests[0] ?? null;
 
   const active = hasBillingAccess(billingState);
+
+  // ข้อเสนอต่ออายุ Enterprise ที่ซุปเปอร์แอดมินตั้งไว้ให้บัญชีนี้ (ส่วนใหญ่ไม่มี = null)
+  const offer = resolved.can("billing.manage")
+    ? await getPayableEnterpriseOffer(ctx.organizationId)
+    : null;
 
   const [aiSummary, aiPacks, aiHistory] = await Promise.all([
     getAiUsageSummary({ organizationId: ctx.organizationId }),
@@ -53,13 +69,30 @@ export default async function BillingSettingsPage() {
       businessPrices={businessPrices}
       currentBusiness={billingState.business ?? null}
       canManage={resolved.can("billing.manage")}
-      paymentConfigured={Boolean(settings.promptpayId || settings.promptpayStaticPayload)}
+      paymentConfigured={Boolean(beamOrder || beam?.configured || settings.promptpayId || settings.promptpayStaticPayload)}
+      beamEnabled={Boolean(beam?.enabled || beamOrder)}
+      beamFallbackEnabled={Boolean(beam?.fallbackEnabled && beam.environment === "live")}
+      beamOrder={beamOrder}
+      lastPaymentFailed={
+        latestOrder?.status === "failed"
+          ? { planLabel: PLAN_LABELS[latestOrder.plan], amount: Number(latestOrder.amount) }
+          : null
+      }
       recipientName={settings.promptpayName}
       slipVerificationReady={isSlip2goConfigured()}
       promoTrial={billingState.promoTrial === true}
       expires={isExpiringState(billingState)}
       freeTrialAvailable={freeTrial.available}
       freeTrialEndsAt={freeTrial.campaignEndsAt}
+      enterpriseOffer={
+        offer
+          ? {
+              amount: offer.amount,
+              summary: describeOffer(offer, billingState.currentPeriodEnd || null),
+              note: null,
+            }
+          : null
+      }
       enterpriseRequest={
         latestEnterpriseRequest
           ? { status: latestEnterpriseRequest.status, createdAt: latestEnterpriseRequest.createdAt }

@@ -256,6 +256,7 @@ describe("customer member portal behavior", () => {
         musicLicenseStatus: "not_requested",
         dineInDurationMinutes: 90,
         dineInNoExpiry: false,
+        tableOpenAutoTicket: true,
         themePresetId: "default",
         themePrimaryColor: "#c45d32",
         themePrimaryStrongColor: "#964323",
@@ -269,6 +270,9 @@ describe("customer member portal behavior", () => {
       customer: { id: "customer-1", name: "Member One", pointsBalance: 0 },
       rewards: [],
       redemptions: [],
+      memberCodeEnabled: false,
+      memberPrivileges: false,
+      passesOnly: false,
       error: null,
     });
     vi.spyOn(loyalty, "redeemRewardForCurrentCustomer").mockResolvedValue({

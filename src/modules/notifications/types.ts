@@ -1,3 +1,5 @@
+import type { Role } from "@/modules/tenants/types";
+
 export type NotificationChannel = "line" | "telegram" | "push";
 
 export type NotificationType =
@@ -6,6 +8,7 @@ export type NotificationType =
   | "new_pos_order"
   | "new_qr_order"
   | "new_buffet_order"
+  | "new_delivery_order"
   | "kitchen_order"
   | "buffet_expiring"
   | "stock_alert"
@@ -16,7 +19,14 @@ export type NotificationType =
   | "service_request"
   | "test"
   | "activation_nudge"
-  | "subscription_expiring";
+  | "subscription_expiring"
+  | "daily_summary"
+  | "ops_checklist"
+  | "new_online_order"
+  | "salary_advance_request"
+  | "pass_purchase"
+  | "ad_order"
+  | "cod_collected";
 
 export interface NotificationPayload {
   type: NotificationType;
@@ -37,6 +47,7 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   "new_pos_order",
   "new_qr_order",
   "new_buffet_order",
+  "new_delivery_order",
   "buffet_expiring",
   "stock_alert",
   "order_cancelled",
@@ -47,6 +58,36 @@ export const NOTIFICATION_TYPES: NotificationType[] = [
   "test",
   "activation_nudge",
   "subscription_expiring",
+  "daily_summary",
+  "ops_checklist",
+  "new_online_order",
+  "salary_advance_request",
+  "pass_purchase",
+  "ad_order",
+  "cod_collected",
 ];
 
 export const NOTIFICATION_CHANNELS: NotificationChannel[] = ["line", "telegram", "push"];
+
+/**
+ * ประเภทแจ้งเตือนเชิงปฏิบัติการหน้าร้าน (ออเดอร์เข้า/ยกเลิก/เรียกพนักงาน) ที่ push
+ * ต้องถึงมือทุก role ของสาขา รวมแคชเชียร์/สตาฟ — ประเภทอื่น (ยอดขาย, สรุปยอด,
+ * ลงเวลา, สต็อก, billing) ส่งเฉพาะผู้บริหารร้าน เพื่อไม่ให้ข้อมูลธุรกิจรั่วไปมือถือพนักงาน
+ */
+export const STAFF_PUSH_NOTIFICATION_TYPES: ReadonlySet<NotificationType> = new Set([
+  "new_pos_order",
+  "new_qr_order",
+  "new_buffet_order",
+  "new_online_order",
+  "order_cancelled",
+  "buffet_expiring",
+  "service_request",
+  "test",
+]);
+
+const MANAGEMENT_PUSH_ROLES: readonly Role[] = ["super_admin", "owner", "admin", "manager"];
+
+export function isPushRecipientRole(type: NotificationType, role: Role): boolean {
+  if (STAFF_PUSH_NOTIFICATION_TYPES.has(type)) return true;
+  return MANAGEMENT_PUSH_ROLES.includes(role);
+}

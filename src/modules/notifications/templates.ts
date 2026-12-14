@@ -16,6 +16,7 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: Record<
   new_pos_order: { title: "มีออเดอร์ POS ใหม่", message: "ออเดอร์ {orderNumber} ยอด {total}" },
   new_qr_order: { title: "มีออเดอร์ QR ใหม่", message: "ออเดอร์ {orderNumber} ยอด {total}" },
   new_buffet_order: { title: "มีออเดอร์บุฟเฟต์ใหม่", message: "ออเดอร์ {orderNumber} ยอด {total}" },
+  new_delivery_order: { title: "มีออเดอร์เดลิเวอรีใหม่", message: "{platform} ออเดอร์ {orderNumber} ยอด {total}" },
   kitchen_order: { title: "มีออเดอร์เข้าครัว", message: "ออเดอร์ {orderNumber} เข้าครัวแล้ว" },
   buffet_expiring: {
     title: "บุฟเฟต์ใกล้หมดเวลา",
@@ -38,6 +39,34 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: Record<
     title: "แพ็กเกจใกล้หมดอายุ",
     message: "แพ็กเกจเหลืออีก {daysLeft} วัน — ต่ออายุได้ที่ ตั้งค่า > แพ็กเกจ",
   },
+  daily_summary: {
+    title: "สรุปยอดประจำวัน",
+    message: "ปิดร้านแล้ว — ยอดขายวันนี้ {revenue} จาก {orderCount} บิล ({trigger})",
+  },
+  ops_checklist: {
+    title: "เช็กลิสต์หน้าร้าน",
+    message: "{templateName}: {itemLabel} (โดย {employeeName})",
+  },
+  new_online_order: {
+    title: "มีออเดอร์ออนไลน์ใหม่ (จ่ายแล้ว)",
+    message: "{fulfillment} {orderNumber} ยอด {total}",
+  },
+  salary_advance_request: {
+    title: "{employeeName} ขอเบิกเงิน {amount}",
+    message: "รับเป็น{payMethod} · ค่าแรงที่มาแล้ว {earned} · เบิกได้อีก {remaining} · อนุมัติได้ที่หน้าพนักงาน แท็บเงินเดือน",
+  },
+  pass_purchase: {
+    title: "ลูกค้าซื้อแพ็กล่วงหน้า",
+    message: "{planName} ยอด {amount} (จ่ายออนไลน์แล้ว)",
+  },
+  ad_order: {
+    title: "มีคนลงโฆษณาบนจอร้าน",
+    message: "{advertiser} ลง {packageName} ยอด {amount} — {statusText}",
+  },
+  cod_collected: {
+    title: "ไรเดอร์รับเงินแล้ว {amount}",
+    message: "{rider} เก็บปลายทาง {orderNumber} · {method}",
+  },
   test: { title: "ข้อความทดสอบ", message: "[TEST] notification พร้อมใช้งาน" },
 };
 
@@ -51,6 +80,7 @@ export const NOTIFICATION_TEMPLATE_VARS: Record<NotificationType, string[]> = {
   new_pos_order: ["store", "orderNumber", "total"],
   new_qr_order: ["store", "orderNumber", "total"],
   new_buffet_order: ["store", "orderNumber", "total"],
+  new_delivery_order: ["store", "platform", "orderNumber", "total"],
   kitchen_order: ["store", "orderNumber"],
   buffet_expiring: ["store", "tableLabel", "minutesLeft"],
   stock_alert: ["store", "productName", "stockQuantity"],
@@ -61,6 +91,13 @@ export const NOTIFICATION_TEMPLATE_VARS: Record<NotificationType, string[]> = {
   service_request: ["store", "tableLabel", "reason"],
   activation_nudge: ["store", "step"],
   subscription_expiring: ["store", "daysLeft", "plan"],
+  daily_summary: ["store", "date", "orderCount", "revenue", "employeeName", "trigger"],
+  ops_checklist: ["store", "templateName", "itemLabel", "employeeName", "shiftDate"],
+  new_online_order: ["store", "fulfillment", "orderNumber", "total"],
+  salary_advance_request: ["store", "employeeName", "amount", "payMethod", "reason", "earned", "remaining"],
+  pass_purchase: ["store", "planName", "amount", "credits"],
+  ad_order: ["store", "advertiser", "packageName", "amount", "statusText"],
+  cod_collected: ["store", "rider", "orderNumber", "amount", "method"],
   test: ["store"],
 };
 

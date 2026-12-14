@@ -36,6 +36,8 @@ export interface ReceiptSettings {
   hideFooterImageWithSystemQr: boolean;
   autoPrintReceipt: boolean;
   autoPrintStationTickets: boolean;
+  /** ครัวสำรอง (R3b): null = อัตโนมัติ (เปิดเมื่อมีสถานีครัว ≤ 1), true/false = ร้านเลือกเอง */
+  kitchenFailover: boolean | null;
   paperWidth: "58mm" | "80mm";
   printCopies: number;
   showVatBreakdown: boolean;
@@ -64,6 +66,7 @@ function mapReceiptSettings(row: ReceiptSettingsRow): ReceiptSettings {
     hideFooterImageWithSystemQr: row.footer_image_hide_with_system_qr ?? true,
     autoPrintReceipt: row.auto_print_receipt,
     autoPrintStationTickets: row.auto_print_station_tickets,
+    kitchenFailover: row.kitchen_failover ?? null,
     paperWidth: row.paper_width,
     printCopies: row.print_copies,
     showVatBreakdown: row.show_vat_breakdown,
@@ -103,8 +106,13 @@ export async function getReceiptSettings(storeId: string, organizationId: string
   return { data: data ? mapReceiptSettings(data) : null, error: null };
 }
 
-export async function getCustomerDisplaySettings(storeId: string, organizationId: string) {
-  const supabase = await createSupabaseServerClient();
+export async function getCustomerDisplaySettings(
+  storeId: string,
+  organizationId: string,
+  /** หน้าสาธารณะ (ลงโฆษณา) ไม่มี session → ส่ง service client มา */
+  client?: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+) {
+  const supabase = client ?? (await createSupabaseServerClient());
   const { data, error } = await supabase
     .from("customer_display_settings")
     .select("*")
@@ -133,6 +141,7 @@ export interface ReceiptSettingsInput {
   hideFooterImageWithSystemQr?: boolean;
   autoPrintReceipt?: boolean;
   autoPrintStationTickets?: boolean;
+  kitchenFailover?: boolean | null;
   paperWidth: "58mm" | "80mm";
   printCopies: number;
   showVatBreakdown?: boolean;
@@ -164,6 +173,7 @@ export async function upsertReceiptSettings(
       footer_image_hide_with_system_qr: input.hideFooterImageWithSystemQr ?? true,
       auto_print_receipt: input.autoPrintReceipt ?? false,
       auto_print_station_tickets: input.autoPrintStationTickets ?? false,
+      kitchen_failover: input.kitchenFailover ?? null,
       paper_width: input.paperWidth,
       print_copies: input.printCopies,
       show_vat_breakdown: input.showVatBreakdown ?? false,

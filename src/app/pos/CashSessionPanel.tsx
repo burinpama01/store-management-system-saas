@@ -7,6 +7,8 @@ import type { CashSession } from "@/modules/cashflow/types";
 import { openCashSessionAction, closeCashSessionAction } from "./cash-actions";
 import { Button } from "@/shared/components/ui";
 import { signOut } from "../(dashboard)/actions";
+import { ConsignmentCloseStep } from "./ConsignmentCloseStep";
+import { CodCashCloseStep } from "./CodCashCloseStep";
 
 interface Props {
   session: CashSession | null;
@@ -36,6 +38,8 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CashSession | null>(null);
+  /** มีเงินสดค้างที่คนส่ง + ร้านตั้ง "บล็อก" → ปุ่มปิดรอบใช้ไม่ได้ (server ตรวจซ้ำ) */
+  const [codBlocked, setCodBlocked] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   // เงินที่ควรมี = เงินเปิดร้าน + เงินสดเข้า-ออกจริง (รวมรายรับ/จ่ายเงินสดมือ ไม่ใช่แค่ยอดขาย POS)
@@ -54,6 +58,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
     setCountInput("");
     setNote("");
     setResult(null);
+    setCodBlocked(false);
   }
 
   function handleOpen() {
@@ -224,6 +229,8 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
                   )}
                   <Row label="เงินที่ควรมี" value={formatMoney(expectedCash, currency)} />
                 </dl>
+                <ConsignmentCloseStep onSettled={() => router.refresh()} />
+                <CodCashCloseStep onSettled={() => router.refresh()} onBlockedChange={setCodBlocked} />
                 <label className="mt-4 block text-sm font-medium text-gray-700">
                   เงินที่นับได้จริง
                   <input
@@ -267,7 +274,15 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
                   <button onClick={() => close()} disabled={isPending} className="btn-secondary min-h-11 flex-1 text-sm">
                     ยกเลิก
                   </button>
-                  <Button variant="primary" loading={isPending} loadingText="กำลังปิด..." onClick={handleClose} className="min-h-11 flex-1 text-sm">
+                  <Button
+                    variant="primary"
+                    loading={isPending}
+                    loadingText="กำลังปิด..."
+                    onClick={handleClose}
+                    disabled={codBlocked}
+                    title={codBlocked ? "รับเงินสดคืนจากคนส่งให้ครบก่อน" : undefined}
+                    className="min-h-11 flex-1 text-sm"
+                  >
                     ปิดรอบ
                   </Button>
                 </div>

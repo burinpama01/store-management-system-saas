@@ -4,6 +4,170 @@ export interface Database {
   public: {
 
     Tables: {
+      ai_assistant_proposals: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          user_id: string;
+          session_id: string;
+          tool: string;
+          args: Json;
+          draft_fingerprint: string;
+          created_at: string;
+          expires_at: string;
+          consumed_at: string | null;
+        };
+        Insert: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          user_id: string;
+          session_id: string;
+          tool: string;
+          args: Json;
+          draft_fingerprint: string;
+          created_at?: string;
+          expires_at: string;
+          consumed_at?: string | null;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          user_id?: string;
+          session_id?: string;
+          tool?: string;
+          args?: Json;
+          draft_fingerprint?: string;
+          created_at?: string;
+          expires_at?: string;
+          consumed_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ai_assistant_proposals_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ];
+      };
+      ai_assistant_sessions: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          user_id: string;
+          device_id: string;
+          session_id: string;
+          bound_cart_id: string | null;
+          last_cart_version: number;
+          created_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          store_id: string;
+          user_id: string;
+          device_id: string;
+          session_id: string;
+          bound_cart_id?: string | null;
+          last_cart_version?: number;
+          created_at?: string;
+          expires_at: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          user_id?: string;
+          device_id?: string;
+          session_id?: string;
+          bound_cart_id?: string | null;
+          last_cart_version?: number;
+          created_at?: string;
+          expires_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ai_assistant_sessions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_assistant_sessions_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ];
+      };
+      ai_assistant_actions: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          user_id: string;
+          session_id: string;
+          idempotency_key: string;
+          tool: string;
+          fingerprint: string;
+          status: "pending" | "completed" | "failed";
+          result: Json | null;
+          created_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          store_id: string;
+          user_id: string;
+          session_id: string;
+          idempotency_key: string;
+          tool: string;
+          fingerprint: string;
+          status?: "pending" | "completed" | "failed";
+          result?: Json | null;
+          created_at?: string;
+          expires_at: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          user_id?: string;
+          session_id?: string;
+          idempotency_key?: string;
+          tool?: string;
+          fingerprint?: string;
+          status?: "pending" | "completed" | "failed";
+          result?: Json | null;
+          created_at?: string;
+          expires_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "ai_assistant_actions_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_assistant_actions_store_id_fkey"
+            columns: ["store_id"]
+            isOneToOne: false
+            referencedRelation: "stores"
+            referencedColumns: ["id"]
+          },
+        ];
+      };
         ai_credit_balances: {
           Row: {
             organization_id: string;
@@ -238,6 +402,248 @@ export interface Database {
         };
         Relationships: [];
       };
+
+      payment_provider_configs: {
+        Row: {
+          id: string
+          organization_id: string
+          store_id: string
+          provider_key: string
+          mode: string
+          environment: string
+          display_name: string | null
+          is_enabled: boolean
+          is_default: boolean
+          disabled_at: string | null
+          credentials_encrypted: string | null
+          encryption_key_version: number
+          public_config: Json
+          created_by: string | null
+          updated_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          store_id: string
+          provider_key: string
+          mode: string
+          environment?: string
+          display_name?: string | null
+          is_enabled?: boolean
+          is_default?: boolean
+          disabled_at?: string | null
+          credentials_encrypted?: string | null
+          encryption_key_version?: number
+          public_config?: Json
+          created_by?: string | null
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          store_id?: string
+          provider_key?: string
+          mode?: string
+          environment?: string
+          display_name?: string | null
+          is_enabled?: boolean
+          is_default?: boolean
+          disabled_at?: string | null
+          credentials_encrypted?: string | null
+          encryption_key_version?: number
+          public_config?: Json
+          created_by?: string | null
+          updated_by?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      gateway_payments: {
+        Row: {
+          id: string
+          organization_id: string
+          store_id: string
+          order_id: string | null
+          music_request_id: string | null
+          prepaid_pass_purchase_id: string | null
+          online_order_id: string | null
+          ad_order_id: string | null
+          provider_config_id: string
+          provider_key: string
+          mode: string
+          amount: number
+          currency: string
+          status: string
+          storeos_reference: string
+          provider_payment_id: string | null
+          injected_emv_payload: string | null
+          verification_source: string | null
+          confirmed_by: string | null
+          confirmed_at: string | null
+          confirm_reason: string | null
+          pos_payment_id: string | null
+          failure_code: string | null
+          failure_message: string | null
+          metadata: Json
+          paid_at: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          store_id: string
+          order_id?: string | null
+          music_request_id?: string | null
+          prepaid_pass_purchase_id?: string | null
+          online_order_id?: string | null
+          ad_order_id?: string | null
+          provider_config_id: string
+          provider_key: string
+          mode: string
+          amount: number
+          currency?: string
+          status?: string
+          storeos_reference: string
+          provider_payment_id?: string | null
+          injected_emv_payload?: string | null
+          verification_source?: string | null
+          confirmed_by?: string | null
+          confirmed_at?: string | null
+          confirm_reason?: string | null
+          pos_payment_id?: string | null
+          failure_code?: string | null
+          failure_message?: string | null
+          metadata?: Json
+          paid_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          store_id?: string
+          order_id?: string | null
+          music_request_id?: string | null
+          prepaid_pass_purchase_id?: string | null
+          online_order_id?: string | null
+          ad_order_id?: string | null
+          provider_config_id?: string
+          provider_key?: string
+          mode?: string
+          amount?: number
+          currency?: string
+          status?: string
+          storeos_reference?: string
+          provider_payment_id?: string | null
+          injected_emv_payload?: string | null
+          verification_source?: string | null
+          confirmed_by?: string | null
+          confirmed_at?: string | null
+          confirm_reason?: string | null
+          pos_payment_id?: string | null
+          failure_code?: string | null
+          failure_message?: string | null
+          metadata?: Json
+          paid_at?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      gateway_payment_attempts: {
+        Row: {
+          id: string
+          gateway_payment_id: string
+          organization_id: string
+          store_id: string
+          attempt_number: number
+          status: string
+          injected_emv_payload: string | null
+          provider_payment_id: string | null
+          metadata: Json
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          gateway_payment_id: string
+          organization_id: string
+          store_id: string
+          attempt_number: number
+          status?: string
+          injected_emv_payload?: string | null
+          provider_payment_id?: string | null
+          metadata?: Json
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          gateway_payment_id?: string
+          organization_id?: string
+          store_id?: string
+          attempt_number?: number
+          status?: string
+          injected_emv_payload?: string | null
+          provider_payment_id?: string | null
+          metadata?: Json
+          created_at?: string
+        }
+        Relationships: []
+      }
+
+      gateway_payment_webhook_events: {
+        Row: {
+          id: string
+          organization_id: string | null
+          store_id: string | null
+          provider_key: string
+          provider_event_id: string
+          event_type: string | null
+          processing_status: string
+          gateway_payment_id: string | null
+          amount_major: number | null
+          payload_redacted: Json
+          failure_message: string | null
+          created_at: string
+          processed_at: string | null
+        }
+        Insert: {
+          id?: string
+          organization_id?: string | null
+          store_id?: string | null
+          provider_key: string
+          provider_event_id: string
+          event_type?: string | null
+          processing_status?: string
+          gateway_payment_id?: string | null
+          amount_major?: number | null
+          payload_redacted?: Json
+          failure_message?: string | null
+          created_at?: string
+          processed_at?: string | null
+        }
+        Update: {
+          id?: string
+          organization_id?: string | null
+          store_id?: string | null
+          provider_key?: string
+          provider_event_id?: string
+          event_type?: string | null
+          processing_status?: string
+          gateway_payment_id?: string | null
+          amount_major?: number | null
+          payload_redacted?: Json
+          failure_message?: string | null
+          created_at?: string
+          processed_at?: string | null
+        }
+        Relationships: []
+      }
       connect_channel_links: {
         Row: {
           id: string;
@@ -415,10 +821,20 @@ export interface Database {
         };
         Relationships: [];
       };
+      platform_billing_orders: {
+        Row: import("@/modules/billing/beam-billing-types").PlatformBillingOrder;
+        Insert: Omit<import("@/modules/billing/beam-billing-types").PlatformBillingOrder, "created_at" | "paid_at" | "new_expiry"> & { created_at?: string; paid_at?: string | null; new_expiry?: string | null };
+        Update: Partial<import("@/modules/billing/beam-billing-types").PlatformBillingOrder>;
+        Relationships: [];
+      };
       platform_settings: {
         Row: {
           id: string;
-          billing_provider: "promptpay" | "stripe";
+          billing_provider: "promptpay" | "stripe" | "beam";
+          beam_environment: "test" | "live";
+          beam_credentials_encrypted: string | null;
+          beam_fallback_enabled: boolean;
+          beam_fallback_account: string | null;
           promptpay_id: string | null;
           promptpay_name: string | null;
           promptpay_static_payload: string | null;
@@ -435,7 +851,11 @@ export interface Database {
         };
         Insert: {
           id?: string;
-          billing_provider?: "promptpay" | "stripe";
+          billing_provider?: "promptpay" | "stripe" | "beam";
+          beam_environment?: "test" | "live";
+          beam_credentials_encrypted?: string | null;
+          beam_fallback_enabled?: boolean;
+          beam_fallback_account?: string | null;
           promptpay_id?: string | null;
           promptpay_name?: string | null;
           promptpay_static_payload?: string | null;
@@ -452,7 +872,11 @@ export interface Database {
         };
         Update: {
           id?: string;
-          billing_provider?: "promptpay" | "stripe";
+          billing_provider?: "promptpay" | "stripe" | "beam";
+          beam_environment?: "test" | "live";
+          beam_credentials_encrypted?: string | null;
+          beam_fallback_enabled?: boolean;
+          beam_fallback_account?: string | null;
           promptpay_id?: string | null;
           promptpay_name?: string | null;
           promptpay_static_payload?: string | null;
@@ -1017,6 +1441,8 @@ export interface Database {
           voice_command_enabled: boolean;
           voice_ai_fallback_enabled: boolean;
           notification_voice_enabled: boolean;
+          daily_summary_email_enabled: boolean;
+          closing_time: string | null;
           dine_in_duration_minutes: number;
           theme_preset_id: string;
           theme_primary_color: string;
@@ -1031,6 +1457,7 @@ export interface Database {
           music_license_note: string | null;
           qr_service_buttons: Json;
           dine_in_no_expiry: boolean;
+          table_open_auto_ticket: boolean;
           setup_profile: Json;
           print_hub_token_hash: string | null;
           print_hub_last_seen: string | null;
@@ -1058,6 +1485,8 @@ export interface Database {
           voice_command_enabled?: boolean;
           voice_ai_fallback_enabled?: boolean;
           notification_voice_enabled?: boolean;
+          daily_summary_email_enabled?: boolean;
+          closing_time?: string | null;
           dine_in_duration_minutes?: number;
           theme_preset_id?: string;
           theme_primary_color?: string;
@@ -1072,6 +1501,7 @@ export interface Database {
           music_license_note?: string | null;
           qr_service_buttons?: Json;
           dine_in_no_expiry?: boolean;
+          table_open_auto_ticket?: boolean;
           setup_profile?: Json;
           print_hub_token_hash?: string | null;
           print_hub_last_seen?: string | null;
@@ -1099,6 +1529,8 @@ export interface Database {
           voice_command_enabled?: boolean;
           voice_ai_fallback_enabled?: boolean;
           notification_voice_enabled?: boolean;
+          daily_summary_email_enabled?: boolean;
+          closing_time?: string | null;
           dine_in_duration_minutes?: number;
           theme_preset_id?: string;
           theme_primary_color?: string;
@@ -1113,6 +1545,7 @@ export interface Database {
           music_license_note?: string | null;
           qr_service_buttons?: Json;
           dine_in_no_expiry?: boolean;
+          table_open_auto_ticket?: boolean;
           setup_profile?: Json;
           print_hub_token_hash?: string | null;
           print_hub_last_seen?: string | null;
@@ -1441,6 +1874,7 @@ export interface Database {
           delivery_price: number | null;
           delivery_out_of_stock: boolean;
           out_of_stock: boolean;
+          online_enabled: boolean;
           unit_label: string | null;
           price_wholesale: number | null;
           price_agent: number | null;
@@ -1468,6 +1902,7 @@ export interface Database {
           delivery_price?: number | null;
           delivery_out_of_stock?: boolean;
           out_of_stock?: boolean;
+          online_enabled?: boolean;
           unit_label?: string | null;
           price_wholesale?: number | null;
           price_agent?: number | null;
@@ -1495,6 +1930,7 @@ export interface Database {
           delivery_price?: number | null;
           delivery_out_of_stock?: boolean;
           out_of_stock?: boolean;
+          online_enabled?: boolean;
           unit_label?: string | null;
           price_wholesale?: number | null;
           price_agent?: number | null;
@@ -1683,6 +2119,7 @@ export interface Database {
           price_adjustment: number;
           sku: string | null;
           stock_quantity: number | null;
+          reserved_quantity: number;
           track_stock: boolean;
           is_active: boolean;
           sort_order: number;
@@ -1696,6 +2133,7 @@ export interface Database {
           price_adjustment?: number;
           sku?: string | null;
           stock_quantity?: number | null;
+          reserved_quantity?: number;
           track_stock?: boolean;
           is_active?: boolean;
           sort_order?: number;
@@ -1709,6 +2147,7 @@ export interface Database {
           price_adjustment?: number;
           sku?: string | null;
           stock_quantity?: number | null;
+          reserved_quantity?: number;
           track_stock?: boolean;
           is_active?: boolean;
           sort_order?: number;
@@ -1723,6 +2162,7 @@ export interface Database {
           name: string;
           unit_label: string;
           quantity: number;
+          reserved_units: number;
           low_stock_threshold: number;
           is_active: boolean;
           created_at: string;
@@ -1735,6 +2175,7 @@ export interface Database {
           name: string;
           unit_label: string;
           quantity?: number;
+          reserved_units?: number;
           low_stock_threshold?: number;
           is_active?: boolean;
           created_at?: string;
@@ -1747,6 +2188,7 @@ export interface Database {
           name?: string;
           unit_label?: string;
           quantity?: number;
+          reserved_units?: number;
           low_stock_threshold?: number;
           is_active?: boolean;
           created_at?: string;
@@ -2082,6 +2524,7 @@ export interface Database {
           customer_name: string | null;
           note: string | null;
           buffet_session_id: string | null;
+          ticket_source: string;
           created_by_user_id: string;
           updated_by_user_id: string;
           created_at: string;
@@ -2099,6 +2542,7 @@ export interface Database {
           customer_name?: string | null;
           note?: string | null;
           buffet_session_id?: string | null;
+          ticket_source?: string;
           created_by_user_id: string;
           updated_by_user_id: string;
           created_at?: string;
@@ -2116,6 +2560,7 @@ export interface Database {
           customer_name?: string | null;
           note?: string | null;
           buffet_session_id?: string | null;
+          ticket_source?: string;
           created_by_user_id?: string;
           updated_by_user_id?: string;
           created_at?: string;
@@ -2295,6 +2740,7 @@ export interface Database {
           expires_at: string;
           consumed_at: string | null;
           created_at: string;
+          delivery_channel: "campaigns" | "otp_v2";
         };
         Insert: {
           id?: string;
@@ -2311,6 +2757,7 @@ export interface Database {
           expires_at: string;
           consumed_at?: string | null;
           created_at?: string;
+          delivery_channel?: "campaigns" | "otp_v2";
         };
         Update: {
           id?: string;
@@ -2327,6 +2774,7 @@ export interface Database {
           expires_at?: string;
           consumed_at?: string | null;
           created_at?: string;
+          delivery_channel?: "campaigns" | "otp_v2";
         };
         Relationships: [];
       };
@@ -2380,6 +2828,8 @@ export interface Database {
           max_redemptions_per_customer: number | null;
           customer_ids: string[];
           stackable_with_manual_discount: boolean;
+          allow_online: boolean;
+          applies_to: "items" | "delivery";
           is_active: boolean;
           created_at: string;
           updated_at: string;
@@ -2400,6 +2850,8 @@ export interface Database {
           max_redemptions_per_customer?: number | null;
           customer_ids?: string[];
           stackable_with_manual_discount?: boolean;
+          allow_online?: boolean;
+          applies_to?: "items" | "delivery";
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -2420,6 +2872,8 @@ export interface Database {
           max_redemptions_per_customer?: number | null;
           customer_ids?: string[];
           stackable_with_manual_discount?: boolean;
+          allow_online?: boolean;
+          applies_to?: "items" | "delivery";
           is_active?: boolean;
           created_at?: string;
           updated_at?: string;
@@ -2743,6 +3197,9 @@ export interface Database {
           total: number;
           note: string | null;
           qr_order_source: boolean;
+          stock_state: "reserved" | "committed" | "released" | null;
+          merged_into_order_id: string | null;
+          table_bill_key: string | null;
           prep_status: "new" | "preparing" | "ready" | "served" | "done";
           revision: number;
           created_at: string;
@@ -2774,6 +3231,9 @@ export interface Database {
           total?: number;
           note?: string | null;
           qr_order_source?: boolean;
+          stock_state?: "reserved" | "committed" | "released" | null;
+          merged_into_order_id?: string | null;
+          table_bill_key?: string | null;
           prep_status?: "new" | "preparing" | "ready" | "served" | "done";
           revision?: number;
           created_at?: string;
@@ -2805,6 +3265,9 @@ export interface Database {
           total?: number;
           note?: string | null;
           qr_order_source?: boolean;
+          stock_state?: "reserved" | "committed" | "released" | null;
+          merged_into_order_id?: string | null;
+          table_bill_key?: string | null;
           prep_status?: "new" | "preparing" | "ready" | "served" | "done";
           revision?: number;
           created_at?: string;
@@ -2879,6 +3342,306 @@ export interface Database {
             referencedColumns: ["id"];
           },
         ];
+      };
+      store_cost_settings: {
+        Row: {
+          store_id: string;
+          organization_id: string;
+          open_days_per_month: number;
+          target_profit_monthly: number;
+          target_food_cost_pct: number;
+          other_variable_pct: number;
+          price_rounding: "none" | "ceil_1" | "ceil_5" | "ceil_10";
+          cash_reserve: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          store_id: string;
+          organization_id: string;
+          open_days_per_month?: number;
+          target_profit_monthly?: number;
+          target_food_cost_pct?: number;
+          other_variable_pct?: number;
+          price_rounding?: "none" | "ceil_1" | "ceil_5" | "ceil_10";
+          cash_reserve?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          store_id?: string;
+          organization_id?: string;
+          open_days_per_month?: number;
+          target_profit_monthly?: number;
+          target_food_cost_pct?: number;
+          other_variable_pct?: number;
+          price_rounding?: "none" | "ceil_1" | "ceil_5" | "ceil_10";
+          cash_reserve?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      store_cost_budgets: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          kind: "monthly" | "startup";
+          cost_type: string;
+          name: string;
+          amount: number;
+          useful_life_months: number | null;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          store_id: string;
+          kind?: "monthly" | "startup";
+          cost_type: string;
+          name: string;
+          amount: number;
+          useful_life_months?: number | null;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          kind?: "monthly" | "startup";
+          cost_type?: string;
+          name?: string;
+          amount?: number;
+          useful_life_months?: number | null;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      ingredients: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          name: string;
+          purchase_unit: string;
+          usage_unit: string;
+          usage_per_purchase: number;
+          purchase_price: number;
+          yield_pct: number;
+          category: string | null;
+          stock_pool_id: string | null;
+          is_active: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          store_id: string;
+          name: string;
+          purchase_unit: string;
+          usage_unit: string;
+          usage_per_purchase: number;
+          purchase_price: number;
+          yield_pct?: number;
+          category?: string | null;
+          stock_pool_id?: string | null;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          name?: string;
+          purchase_unit?: string;
+          usage_unit?: string;
+          usage_per_purchase?: number;
+          purchase_price?: number;
+          yield_pct?: number;
+          category?: string | null;
+          stock_pool_id?: string | null;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      ingredient_price_history: {
+        Row: {
+          id: string;
+          ingredient_id: string;
+          purchase_price: number;
+          recorded_by: string | null;
+          recorded_at: string;
+        };
+        Insert: {
+          id?: string;
+          ingredient_id: string;
+          purchase_price: number;
+          recorded_by?: string | null;
+          recorded_at?: string;
+        };
+        Update: {
+          id?: string;
+          ingredient_id?: string;
+          purchase_price?: number;
+          recorded_by?: string | null;
+          recorded_at?: string;
+        };
+        Relationships: [];
+      };
+      recipe_lines: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          product_id: string;
+          variant_id: string | null;
+          modifier_option_id: string | null;
+          ingredient_id: string;
+          quantity: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          store_id: string;
+          product_id: string;
+          variant_id?: string | null;
+          modifier_option_id?: string | null;
+          ingredient_id: string;
+          quantity: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          product_id?: string;
+          variant_id?: string | null;
+          modifier_option_id?: string | null;
+          ingredient_id?: string;
+          quantity?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      product_cost_settings: {
+        Row: {
+          product_id: string;
+          organization_id: string;
+          store_id: string;
+          packaging_cost: number;
+          target_food_cost_pct: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          product_id: string;
+          organization_id: string;
+          store_id: string;
+          packaging_cost?: number;
+          target_food_cost_pct?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          product_id?: string;
+          organization_id?: string;
+          store_id?: string;
+          packaging_cost?: number;
+          target_food_cost_pct?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      cost_allocation_templates: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          product_id: string | null;
+          ingredient_pct: number;
+          packaging_pct: number;
+          labor_pct: number;
+          overhead_pct: number;
+          profit_pct: number;
+          effective_from: string;
+          created_by: string | null;
+          created_at: string;
+          use_store_default: boolean;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          store_id: string;
+          product_id?: string | null;
+          ingredient_pct: number;
+          packaging_pct: number;
+          labor_pct: number;
+          overhead_pct: number;
+          profit_pct: number;
+          effective_from?: string;
+          created_by?: string | null;
+          created_at?: string;
+          use_store_default?: boolean;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          product_id?: string | null;
+          use_store_default?: boolean;
+          ingredient_pct?: number;
+          packaging_pct?: number;
+          labor_pct?: number;
+          overhead_pct?: number;
+          profit_pct?: number;
+          effective_from?: string;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      order_item_costs: {
+        Row: {
+          order_item_id: string;
+          order_id: string;
+          organization_id: string;
+          store_id: string;
+          product_id: string | null;
+          variant_id: string | null;
+          unit_cost: number | null;
+          packaging_cost: number | null;
+          snapshot_at: string;
+        };
+        Insert: {
+          order_item_id: string;
+          order_id: string;
+          organization_id: string;
+          store_id: string;
+          product_id?: string | null;
+          variant_id?: string | null;
+          unit_cost?: number | null;
+          packaging_cost?: number | null;
+          snapshot_at?: string;
+        };
+        Update: {
+          order_item_id?: string;
+          order_id?: string;
+          organization_id?: string;
+          store_id?: string;
+          product_id?: string | null;
+          variant_id?: string | null;
+          unit_cost?: number | null;
+          packaging_cost?: number | null;
+          snapshot_at?: string;
+        };
+        Relationships: [];
       };
       order_items: {
         Row: {
@@ -3035,6 +3798,7 @@ export interface Database {
           organization_id: string;
           store_id: string;
           name: string;
+          cost_type: string | null;
           type: "income" | "expense" | "cash_adjustment";
           is_default: boolean;
           sort_order: number;
@@ -3046,6 +3810,7 @@ export interface Database {
           organization_id: string;
           store_id: string;
           name: string;
+          cost_type?: string | null;
           type: "income" | "expense" | "cash_adjustment";
           is_default?: boolean;
           sort_order?: number;
@@ -3057,6 +3822,7 @@ export interface Database {
           organization_id?: string;
           store_id?: string;
           name?: string;
+          cost_type?: string | null;
           type?: "income" | "expense" | "cash_adjustment";
           is_default?: boolean;
           sort_order?: number;
@@ -3264,6 +4030,7 @@ export interface Database {
           session_id: string | null;
           requester_label: string | null;
           song_title: string;
+          bump_of_request_id: string | null;
           artist_name: string | null;
           note: string | null;
           status: "pending" | "approved" | "played" | "rejected" | "skipped" | "expired";
@@ -3292,6 +4059,7 @@ export interface Database {
           session_id?: string | null;
           requester_label?: string | null;
           song_title: string;
+          bump_of_request_id: string | null;
           artist_name?: string | null;
           note?: string | null;
           status?: "pending" | "approved" | "played" | "rejected" | "skipped" | "expired";
@@ -3325,6 +4093,7 @@ export interface Database {
           donation_slip_url?: string | null;
           donation_ref?: string | null;
           donation_play_now?: boolean;
+          bump_of_request_id?: string | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -3364,6 +4133,8 @@ export interface Database {
           donation_enabled: boolean;
           min_donation: number;
           play_now_price: number;
+          interrupt_base_on_request: boolean;
+          customer_screen_enabled: boolean;
           max_duration_seconds: number;
           base_playlist: Json;
           licensing_acknowledged_at: string | null;
@@ -3377,6 +4148,8 @@ export interface Database {
           donation_enabled?: boolean;
           min_donation?: number;
           play_now_price?: number;
+          interrupt_base_on_request?: boolean;
+          customer_screen_enabled?: boolean;
           max_duration_seconds?: number;
           base_playlist?: Json;
           licensing_acknowledged_at?: string | null;
@@ -3388,6 +4161,8 @@ export interface Database {
           donation_enabled?: boolean;
           min_donation?: number;
           play_now_price?: number;
+          interrupt_base_on_request?: boolean;
+          customer_screen_enabled?: boolean;
           max_duration_seconds?: number;
           base_playlist?: Json;
           licensing_acknowledged_at?: string | null;
@@ -3399,29 +4174,44 @@ export interface Database {
         Row: {
           store_id: string;
           music_request_id: string | null;
+          playback_state: string;
+          position_at: string | null;
+          position_seconds: number | null;
           source: "request" | "base";
           youtube_video_id: string | null;
           title: string | null;
           duration_seconds: number | null;
+          resume_base_video_id: string | null;
+          resume_base_title: string | null;
           started_at: string;
           updated_at: string;
         };
         Insert: {
           store_id: string;
           music_request_id?: string | null;
+          playback_state?: string;
+          position_at?: string | null;
+          position_seconds?: number | null;
           source?: "request" | "base";
           youtube_video_id?: string | null;
           title?: string | null;
           duration_seconds?: number | null;
+          resume_base_video_id?: string | null;
+          resume_base_title?: string | null;
           started_at?: string;
           updated_at?: string;
         };
         Update: {
           music_request_id?: string | null;
+          playback_state?: string;
+          position_at?: string | null;
+          position_seconds?: number | null;
           source?: "request" | "base";
           youtube_video_id?: string | null;
           title?: string | null;
           duration_seconds?: number | null;
+          resume_base_video_id?: string | null;
+          resume_base_title?: string | null;
           started_at?: string;
           updated_at?: string;
         };
@@ -3451,6 +4241,102 @@ export interface Database {
         };
         Relationships: [];
       };
+      employee_self_info_requests: {
+        Row: {
+          id: string
+          organization_id: string
+          store_id: string
+          user_id: string
+          changes: Json
+          status: string
+          review_note: string | null
+          reviewed_by: string | null
+          reviewed_at: string | null
+          created_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          store_id: string
+          user_id: string
+          changes: Json
+          status?: string
+          review_note?: string | null
+          reviewed_by?: string | null
+          reviewed_at?: string | null
+          created_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          store_id?: string
+          user_id?: string
+          changes?: Json
+          status?: string
+          review_note?: string | null
+          reviewed_by?: string | null
+          reviewed_at?: string | null
+          created_at?: string
+        }
+        Relationships: []
+      }
+      employee_self_info: {
+        Row: {
+          id: string
+          organization_id: string
+          store_id: string
+          user_id: string
+          full_name: string | null
+          bank_name: string | null
+          bank_account_no: string | null
+          bank_account_name: string | null
+          nickname: string | null
+          phone: string | null
+          birth_date: string | null
+          address: string | null
+          emergency_contact_name: string | null
+          emergency_contact_phone: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          organization_id: string
+          store_id: string
+          user_id: string
+          full_name?: string | null
+          bank_name?: string | null
+          bank_account_no?: string | null
+          bank_account_name?: string | null
+          nickname?: string | null
+          phone?: string | null
+          birth_date?: string | null
+          address?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          organization_id?: string
+          store_id?: string
+          user_id?: string
+          full_name?: string | null
+          bank_name?: string | null
+          bank_account_no?: string | null
+          bank_account_name?: string | null
+          nickname?: string | null
+          phone?: string | null
+          birth_date?: string | null
+          address?: string | null
+          emergency_contact_name?: string | null
+          emergency_contact_phone?: string | null
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       employee_profiles: {
         Row: {
           id: string;
@@ -3468,6 +4354,19 @@ export interface Database {
           absent_penalty_amount: number;
           working_days: number[];
           ot_eligible: boolean;
+          employee_code: string | null;
+          full_name: string | null;
+          position: string | null;
+          employment_type: "permanent" | "daily" | "part_time" | "temporary";
+          permanent_since: string | null;
+          seniority_start_date: string | null;
+          employment_end_date: string | null;
+          bank_name: string | null;
+          bank_account_no: string | null;
+          bank_account_name: string | null;
+          sso_enabled: boolean;
+          withholding_tax_rate: number;
+          pay_frequency: string;
           created_at: string;
           updated_at: string;
         };
@@ -3487,6 +4386,19 @@ export interface Database {
           absent_penalty_amount?: number;
           working_days?: number[];
           ot_eligible?: boolean;
+          employee_code?: string | null;
+          full_name?: string | null;
+          position?: string | null;
+          employment_type?: "permanent" | "daily" | "part_time" | "temporary";
+          permanent_since?: string | null;
+          seniority_start_date?: string | null;
+          employment_end_date?: string | null;
+          bank_name?: string | null;
+          bank_account_no?: string | null;
+          bank_account_name?: string | null;
+          sso_enabled?: boolean;
+          withholding_tax_rate?: number;
+          pay_frequency?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -3502,6 +4414,19 @@ export interface Database {
           absent_penalty_amount?: number;
           working_days?: number[];
           ot_eligible?: boolean;
+          employee_code?: string | null;
+          full_name?: string | null;
+          position?: string | null;
+          employment_type?: "permanent" | "daily" | "part_time" | "temporary";
+          permanent_since?: string | null;
+          seniority_start_date?: string | null;
+          employment_end_date?: string | null;
+          bank_name?: string | null;
+          bank_account_no?: string | null;
+          bank_account_name?: string | null;
+          sso_enabled?: boolean;
+          withholding_tax_rate?: number;
+          pay_frequency?: string;
           updated_at?: string;
         };
         Relationships: [];
@@ -3518,7 +4443,35 @@ export interface Database {
           late_penalty_max_per_day: number;
           absent_penalty_per_day: number;
           backdated_rights_per_month: number;
+          payslip_legal_name: string | null;
+          payslip_address: string | null;
+          payslip_tax_id: string | null;
+          feat_sales_target_bar: boolean;
+          feat_sales_bonus: boolean;
+          feat_skill_pay: boolean;
+          feat_seniority_pay: boolean;
+          feat_social_security: boolean;
+          feat_withholding_tax: boolean;
+          feat_pay_cycle: boolean;
+          feat_my_payslip: boolean;
+          feat_payroll_notifications: boolean;
+          pay_cycle_start_day: number;
+          pay_day: number;
+          skill_tiers: Json;
+          seniority_tiers: Json;
+          sales_bonus_tiers: Json;
+          sales_bonus_channels: string[];
+          sales_bonus_late_max_minutes: number | null;
+          sales_record_bonus: number;
+          sales_record_mode: "replace" | "stack";
+          sales_record_baseline: number;
+          sso_rate: number;
+          sso_wage_floor: number;
+          sso_wage_ceiling: number;
+          wht_mode: "manual" | "percent";
           working_days: number[];
+          ot_mode: "daily" | "scheduled";
+          ot_overflow_pay: "regular" | "none";
           created_at: string;
           updated_at: string;
         };
@@ -3533,7 +4486,35 @@ export interface Database {
           late_penalty_max_per_day?: number;
           absent_penalty_per_day?: number;
           backdated_rights_per_month?: number;
+          payslip_legal_name?: string | null;
+          payslip_address?: string | null;
+          payslip_tax_id?: string | null;
+          feat_sales_target_bar?: boolean;
+          feat_sales_bonus?: boolean;
+          feat_skill_pay?: boolean;
+          feat_seniority_pay?: boolean;
+          feat_social_security?: boolean;
+          feat_withholding_tax?: boolean;
+          feat_pay_cycle?: boolean;
+          feat_my_payslip?: boolean;
+          feat_payroll_notifications?: boolean;
+          pay_cycle_start_day?: number;
+          pay_day?: number;
+          skill_tiers?: Json;
+          seniority_tiers?: Json;
+          sales_bonus_tiers?: Json;
+          sales_bonus_channels?: string[];
+          sales_bonus_late_max_minutes?: number | null;
+          sales_record_bonus?: number;
+          sales_record_mode?: "replace" | "stack";
+          sales_record_baseline?: number;
+          sso_rate?: number;
+          sso_wage_floor?: number;
+          sso_wage_ceiling?: number;
+          wht_mode?: "manual" | "percent";
           working_days?: number[];
+          ot_mode?: "daily" | "scheduled";
+          ot_overflow_pay?: "regular" | "none";
           created_at?: string;
           updated_at?: string;
         };
@@ -3546,7 +4527,72 @@ export interface Database {
           late_penalty_max_per_day?: number;
           absent_penalty_per_day?: number;
           backdated_rights_per_month?: number;
+          payslip_legal_name?: string | null;
+          payslip_address?: string | null;
+          payslip_tax_id?: string | null;
+          feat_sales_target_bar?: boolean;
+          feat_sales_bonus?: boolean;
+          feat_skill_pay?: boolean;
+          feat_seniority_pay?: boolean;
+          feat_social_security?: boolean;
+          feat_withholding_tax?: boolean;
+          feat_pay_cycle?: boolean;
+          feat_my_payslip?: boolean;
+          feat_payroll_notifications?: boolean;
+          pay_cycle_start_day?: number;
+          pay_day?: number;
+          skill_tiers?: Json;
+          seniority_tiers?: Json;
+          sales_bonus_tiers?: Json;
+          sales_bonus_channels?: string[];
+          sales_bonus_late_max_minutes?: number | null;
+          sales_record_bonus?: number;
+          sales_record_mode?: "replace" | "stack";
+          sales_record_baseline?: number;
+          sso_rate?: number;
+          sso_wage_floor?: number;
+          sso_wage_ceiling?: number;
+          wht_mode?: "manual" | "percent";
           working_days?: number[];
+          ot_mode?: "daily" | "scheduled";
+          ot_overflow_pay?: "regular" | "none";
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      store_ot_days: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          date: string;
+          cap_hours: number;
+          multiplier: number | null;
+          user_ids: string[];
+          note: string | null;
+          updated_by_user_id: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          store_id: string;
+          date: string;
+          cap_hours: number;
+          multiplier?: number | null;
+          user_ids: string[];
+          note?: string | null;
+          updated_by_user_id: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          cap_hours?: number;
+          multiplier?: number | null;
+          user_ids?: string[];
+          note?: string | null;
+          updated_by_user_id?: string;
           updated_at?: string;
         };
         Relationships: [];
@@ -3583,11 +4629,12 @@ export interface Database {
           user_id: string;
           employee_name: string;
           date: string;
-          type: "penalty" | "bonus" | "leave" | "absent" | "late";
+          type: "penalty" | "bonus" | "leave" | "absent" | "late" | "withholding_tax" | "delivery_pay";
           amount: number;
           note: string | null;
           created_by_user_id: string;
           created_at: string;
+          online_order_id: string | null;
         };
         Insert: {
           id?: string;
@@ -3596,13 +4643,71 @@ export interface Database {
           user_id: string;
           employee_name: string;
           date: string;
-          type: "penalty" | "bonus" | "leave" | "absent" | "late";
+          type: "penalty" | "bonus" | "leave" | "absent" | "late" | "withholding_tax" | "delivery_pay";
           amount: number;
           note?: string | null;
           created_by_user_id: string;
           created_at?: string;
+          online_order_id?: string | null;
         };
         Update: never;
+        Relationships: [];
+      };
+      attendance_backdate_requests: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          user_id: string;
+          employee_name: string;
+          attendance_record_id: string | null;
+          date: string;
+          clock_in_at: string;
+          clock_out_at: string;
+          note: string | null;
+          status: "pending" | "approved" | "rejected" | "cancelled";
+          decided_by_user_id: string | null;
+          decided_at: string | null;
+          decision_note: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          user_id?: string;
+          employee_name?: string;
+          attendance_record_id?: string | null;
+          date?: string;
+          clock_in_at?: string;
+          clock_out_at?: string;
+          note?: string | null;
+          status?: "pending" | "approved" | "rejected" | "cancelled";
+          decided_by_user_id?: string | null;
+          decided_at?: string | null;
+          decision_note?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          user_id?: string;
+          employee_name?: string;
+          attendance_record_id?: string | null;
+          date?: string;
+          clock_in_at?: string;
+          clock_out_at?: string;
+          note?: string | null;
+          status?: "pending" | "approved" | "rejected" | "cancelled";
+          decided_by_user_id?: string | null;
+          decided_at?: string | null;
+          decision_note?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
         Relationships: [];
       };
       attendance_records: {
@@ -3621,7 +4726,7 @@ export interface Database {
           clock_out_lat: number | null;
           clock_out_lng: number | null;
           clock_out_location_label: string | null;
-          status: "active" | "completed" | "backdated" | "adjusted";
+          status: "active" | "completed" | "backdated" | "adjusted" | "abandoned";
           note: string | null;
           adjusted_by_user_id: string | null;
           created_at: string;
@@ -3642,7 +4747,7 @@ export interface Database {
           clock_out_lat?: number | null;
           clock_out_lng?: number | null;
           clock_out_location_label?: string | null;
-          status?: "active" | "completed" | "backdated" | "adjusted";
+          status?: "active" | "completed" | "backdated" | "adjusted" | "abandoned";
           note?: string | null;
           adjusted_by_user_id?: string | null;
           created_at?: string;
@@ -3663,7 +4768,7 @@ export interface Database {
           clock_out_lat?: number | null;
           clock_out_lng?: number | null;
           clock_out_location_label?: string | null;
-          status?: "active" | "completed" | "backdated" | "adjusted";
+          status?: "active" | "completed" | "backdated" | "adjusted" | "abandoned";
           note?: string | null;
           adjusted_by_user_id?: string | null;
           created_at?: string;
@@ -3777,6 +4882,7 @@ export interface Database {
           footer_image_hide_with_system_qr: boolean;
           auto_print_receipt: boolean;
           auto_print_station_tickets: boolean;
+          kitchen_failover: boolean | null;
           paper_width: "58mm" | "80mm";
           print_copies: number;
           show_vat_breakdown: boolean;
@@ -3802,6 +4908,7 @@ export interface Database {
           footer_image_hide_with_system_qr?: boolean;
           auto_print_receipt?: boolean;
           auto_print_station_tickets?: boolean;
+          kitchen_failover?: boolean | null;
           paper_width?: "58mm" | "80mm";
           print_copies?: number;
           show_vat_breakdown?: boolean;
@@ -3827,6 +4934,7 @@ export interface Database {
           footer_image_hide_with_system_qr?: boolean;
           auto_print_receipt?: boolean;
           auto_print_station_tickets?: boolean;
+          kitchen_failover?: boolean | null;
           paper_width?: "58mm" | "80mm";
           print_copies?: number;
           show_vat_breakdown?: boolean;
@@ -4020,6 +5128,7 @@ export interface Database {
           store_id: string | null;
           platform: "android" | "ios";
           token: string;
+          app_version: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -4030,6 +5139,7 @@ export interface Database {
           store_id?: string | null;
           platform: "android" | "ios";
           token: string;
+          app_version?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -4040,6 +5150,7 @@ export interface Database {
           store_id?: string | null;
           platform?: "android" | "ios";
           token?: string;
+          app_version?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -4130,6 +5241,8 @@ export interface Database {
           hub_bluetooth_port: string | null;
           hub_usb_enabled: boolean;
           hub_usb_name: string | null;
+          feed_lines: number | null;
+          ticket_copies: number | null;
           /** v3 — identity ที่เสถียรของเครื่องพิมพ์ USB ที่เคยพิมพ์สำเร็จ */
           hub_usb_identity: Json | null;
           hub_usb_binding_policy: "auto_single" | "confirm_multi" | "manual";
@@ -4152,6 +5265,8 @@ export interface Database {
           hub_bluetooth_port?: string | null;
           hub_usb_enabled?: boolean;
           hub_usb_name?: string | null;
+          feed_lines?: number | null;
+          ticket_copies?: number | null;
           hub_usb_identity?: Json | null;
           hub_usb_binding_policy?: "auto_single" | "confirm_multi" | "manual";
           paper_width?: "58mm" | "80mm";
@@ -4173,6 +5288,8 @@ export interface Database {
           hub_bluetooth_port?: string | null;
           hub_usb_enabled?: boolean;
           hub_usb_name?: string | null;
+          feed_lines?: number | null;
+          ticket_copies?: number | null;
           hub_usb_identity?: Json | null;
           hub_usb_binding_policy?: "auto_single" | "confirm_multi" | "manual";
           paper_width?: "58mm" | "80mm";
@@ -4365,6 +5482,58 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      request_attendance_backdate: {
+        Args: {
+          p_store_id: string;
+          p_record_id: string | null;
+          p_date: string | null;
+          p_clock_in_at: string | null;
+          p_clock_out_at: string;
+          p_note: string | null;
+        };
+        Returns: string;
+      };
+      decide_attendance_backdate: {
+        Args: { p_request_id: string; p_action: string; p_note: string | null };
+        Returns: Database["public"]["Tables"]["attendance_backdate_requests"]["Row"];
+      };
+      settle_platform_billing_order: {
+        Args: { p_order_id: string; p_method: string; p_ref: string; p_amount: number };
+        Returns: Json;
+      };
+      reject_qr_order: {
+        Args: { p_store_id: string; p_order_id: string; p_reason?: string | null };
+        Returns: number;
+      };
+      ensure_table_auto_ticket: {
+        Args: {
+          p_ticket_id: string;
+          p_organization_id: string;
+          p_store_id: string;
+          p_table_id: string;
+          p_ticket_number: string;
+          p_label: string;
+          p_table_number: string;
+          p_cart: Json;
+        };
+        Returns: Database["public"]["Tables"]["pos_saved_tickets"]["Row"][];
+      };
+      consolidate_table_bill: {
+        Args: {
+          p_store_id: string;
+          p_table_id: string;
+          p_table_bill_key: string;
+          p_order_number: string;
+          p_pos_order_id?: string | null;
+          p_ticket_id?: string | null;
+          p_ticket_updated_at?: string | null;
+        };
+        Returns: string;
+      };
+      qr_menu_pool_availability: {
+        Args: { p_store_id: string };
+        Returns: { variant_id: string; sellable_units: number }[];
+      };
 
       /** v3 — เคลมงานพิมพ์แบบ atomic (FOR UPDATE SKIP LOCKED) */
       claim_print_jobs: {
@@ -4454,6 +5623,18 @@ export interface Database {
           p_consumption_quantity: number;
         };
         Returns: Database["public"]["Tables"]["variant_stock_links"]["Row"];
+      };
+      link_variant_to_source_variant: {
+        Args: {
+          p_target_variant_id: string;
+          p_source_variant_id: string;
+          p_consumption_quantity: number;
+        };
+        Returns: string;
+      };
+      remove_variant_from_stock: {
+        Args: { p_variant_id: string };
+        Returns: undefined;
       };
       adjust_customer_loyalty_points: {
         Args: {
@@ -4664,6 +5845,35 @@ export interface Database {
         };
         Returns: string;
       };
+      submit_employee_self_info_request: {
+        Args: { p_store_id: string; p_changes: Json }
+        Returns: string
+      }
+      cancel_employee_self_info_request: {
+        Args: { p_request_id: string }
+        Returns: undefined
+      }
+      review_employee_self_info_request: {
+        Args: { p_request_id: string; p_approve: boolean; p_note?: string | null }
+        Returns: undefined
+      }
+      costing_save_menu: {
+        Args: {
+          p_product_id: string;
+          p_lines: Json;
+          p_packaging_cost: number;
+          p_target_food_cost_pct: number | null;
+        };
+        Returns: undefined;
+      };
+      costing_save_option_lines: {
+        Args: {
+          p_option_id: string;
+          p_lines: Json;
+          p_apply_same_name: boolean;
+        };
+        Returns: number;
+      };
       redeem_loyalty_reward: {
         Args: {
           p_organization_id: string;
@@ -4860,6 +6070,14 @@ export interface Database {
           pos_revenue: number;
           delivery_revenue: number;
         }[];
+      };
+      get_sales_insights: {
+        Args: {
+          p_store_id: string;
+          p_date_from: string;
+          p_date_to: string;
+        };
+        Returns: Json;
       };
       get_report_daily_sales: {
         Args: {

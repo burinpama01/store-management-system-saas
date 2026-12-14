@@ -5,6 +5,10 @@ import {
 import { mapError } from "@/shared/utils/error";
 import type { Database, Json } from "@/server/integrations/supabase/database.types";
 import type { NotificationChannel, NotificationType } from "./types";
+import { isPushRecipientRole } from "./types";
+import type { Role } from "@/modules/tenants/types";
+import { listResignedUserIds } from "@/modules/hr/employment-status";
+import { logSystemEvent } from "@/modules/system/event-log";
 
 type NotificationSettingRow = Database["public"]["Tables"]["notification_settings"]["Row"];
 type NotificationTargetRow = Database["public"]["Tables"]["notification_targets"]["Row"];
@@ -184,6 +188,8 @@ export interface DevicePushToken {
   storeId: string | null;
   platform: "android" | "ios";
   token: string;
+  /** รุ่นแอปจาก User-Agent ตอนลงทะเบียน (null = แอปรุ่นเก่าที่ไม่ส่งเลขรุ่น) */
+  appVersion: string | null;
 }
 
 export async function upsertDevicePushToken(input: {
@@ -192,8 +198,12 @@ export async function upsertDevicePushToken(input: {
   storeId: string | null;
   platform: "android" | "ios";
   token: string;
+  appVersion: string | null;
 }) {
-  const supabase = await createSupabaseServerClient();
+  // service client: ผู้เรียก (registerPushTokenAction) ยืนยันตัวตนแล้ว — ถ้าใช้ RLS แถว token
+  // ที่เจ้าของเดิมเป็นคนอื่น (เครื่องร้านเดียวกันสลับบัญชี) จะ update ไม่ได้ token จึงค้างอยู่กับ
+  // บัญชีเก่า/รุ่นแอปเก่าตลอด; token = เครื่องนี้ ต้องผูกกับคนที่ใช้เครื่องอยู่ตอนนี้
+  const supabase = await createSupabaseServiceClient();
   const { error } = await supabase.from("device_push_tokens").upsert(
     {
       user_id: input.userId,
@@ -201,6 +211,7 @@ export async function upsertDevicePushToken(input: {
       store_id: input.storeId,
       platform: input.platform,
       token: input.token,
+      app_version: input.appVersion,
       updated_at: new Date().toISOString(),
     },
     { onConflict: "token" },
@@ -226,34 +237,76 @@ export async function listOrganizationPushTokens(organizationId: string) {
       storeId: row.store_id,
       platform: row.platform,
       token: row.token,
+      appVersion: row.app_version,
     })),
     error: null,
   };
 }
 
 /**
+ * user_id ของ membership แถวที่ครอบสาขาของอีเวนต์ (org-wide หรือผูกสาขาเดียวกัน)
+ * และผ่านเกณฑ์ role ของประเภทแจ้งเตือน — user ที่มีหลาย membership คนละสาขา
+ * จะได้รับตาม role ของแถวที่ครอบสาขานั้นเท่านั้น (รวมเป็นเซตเดียว)
+ *
+ * Precondition: rows ต้องกรอง membership ที่ยังไม่ join (joined_at เป็น null)
+ * ออกแล้วที่ฝั่ง query — ฟังก์ชันนี้ไม่ตรวจ joined_at เอง
+ */
+export function filterPushEligibleUserIds(
+  rows: readonly { user_id: string; store_id: string | null; role: Role }[],
+  storeId: string,
+  type: NotificationType,
+  /** คนที่ลาออกจากสาขานี้แล้ว (เลยวันออกงาน) — ไม่ได้รับแจ้งเตือนของร้านอีก (เจ้าของไม่ถูกตัด) */
+  resigned: ReadonlySet<string> = new Set(),
+): Set<string> {
+  return new Set(
+    rows
+      .filter(
+        (m) =>
+          (m.store_id === null || m.store_id === storeId) &&
+          isPushRecipientRole(type, m.role) &&
+          (m.role === "owner" || !resigned.has(m.user_id)),
+      )
+      .map((m) => m.user_id),
+  );
+}
+
+/**
  * Push tokens ที่ควรได้รับอีเวนต์ของสาขาหนึ่ง: อุปกรณ์ของ user ที่ membership
  * ครอบสาขานั้น (org-wide เช่น owner/admin หรือผูกกับสาขาเดียวกัน) —
  * กันแจ้งเตือนข้ามสาขา (เครื่องพนักงานสาขา A ต้องไม่เด้งออเดอร์ของสาขา B)
+ * และกรองตาม role ของประเภทแจ้งเตือน: อีเวนต์หน้าร้านถึงทุก role ส่วน
+ * อีเวนต์เชิงธุรกิจ/HR (ยอดขาย สรุปยอด ลงเวลา สต็อก billing) เฉพาะผู้บริหารร้าน
  */
-export async function listStorePushTokens(organizationId: string, storeId: string) {
+export async function listStorePushTokens(
+  organizationId: string,
+  storeId: string,
+  type: NotificationType,
+) {
   const supabase = await createSupabaseServiceClient();
   const [tokensRes, memsRes] = await Promise.all([
     supabase.from("device_push_tokens").select("*").eq("organization_id", organizationId),
     supabase
       .from("memberships")
-      .select("user_id, store_id")
+      .select("user_id, store_id, role")
       .eq("organization_id", organizationId)
       .not("joined_at", "is", null),
   ]);
   if (tokensRes.error) return { data: null, error: mapError(tokensRes.error) };
   if (memsRes.error) return { data: null, error: mapError(memsRes.error) };
 
-  const allowedUserIds = new Set(
-    (memsRes.data ?? [])
-      .filter((m) => m.store_id === null || m.store_id === storeId)
-      .map((m) => m.user_id),
-  );
+  // อ่านรายชื่อคนลาออกไม่ได้ = ส่งตามเดิม (ไม่ให้แจ้งเตือนออเดอร์หายทั้งร้าน)
+  const resigned = await listResignedUserIds(storeId).catch(async (e) => {
+    await logSystemEvent({
+      level: "warn",
+      source: "notifications.push",
+      action: "listResignedUserIds",
+      message: `อ่านรายชื่อพนักงานที่ลาออกไม่สำเร็จ — ส่งแจ้งเตือนโดยไม่ตัดใคร: ${e instanceof Error ? e.message : String(e)}`,
+      organizationId,
+      storeId,
+    }).catch(() => undefined);
+    return new Set<string>();
+  });
+  const allowedUserIds = filterPushEligibleUserIds(memsRes.data ?? [], storeId, type, resigned);
   return {
     data: (tokensRes.data ?? [])
       .filter((row) => allowedUserIds.has(row.user_id))
@@ -264,6 +317,7 @@ export async function listStorePushTokens(organizationId: string, storeId: strin
         storeId: row.store_id,
         platform: row.platform,
         token: row.token,
+        appVersion: row.app_version,
       })),
     error: null,
   };

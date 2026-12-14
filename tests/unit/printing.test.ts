@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { buildPromptPayPayload } from "@/modules/printing/promptpay-qr";
 import { buildEscPosReceipt, CMD } from "@/modules/printing/escpos";
 import { renderReceiptRaster } from "@/modules/printing/receipt-raster-client";
-import { buildReceiptLines } from "@/modules/printing/receipt-lines";
+import { buildReceiptLines, ITEM_NAME_SCALE, RECEIPT_COLS } from "@/modules/printing/receipt-lines";
 import { buildTableQrReceiptData } from "@/modules/printing/table-qr-slip";
 import { floydSteinbergMono } from "@/modules/printing/escpos-raster";
 import { browserAdapter } from "@/modules/printing/adapters/browser";
@@ -296,6 +296,85 @@ describe("buildReceiptLines", () => {
     expect(text).not.toContain("รับเงิน");
     expect(text).toContain("เงินทอน");
     expect(text).toContain("55.00");
+  });
+
+  it("วางชื่อเมนูเป็นบรรทัดตัวใหญ่ โดยราคาอยู่ชิดขวาแยกจากชื่อ", () => {
+    const { lines } = buildReceiptLines({
+      storeName: "Test Cafe",
+      orderNumber: "260620-232241",
+      showTaxId: false,
+      items: [
+        {
+          name: "นมริกาโน่",
+          modifierNames: ["ระดับความหวาน: 100%", "ประเภท: เย็น (+5)"],
+          quantity: 1,
+          unitPrice: 45,
+          totalPrice: 45,
+        },
+      ],
+      subtotal: 45,
+      discount: 0,
+      total: 45,
+      payments: [{ method: "cash", amount: 45 }],
+      showQrPayment: false,
+      paperWidth: "80mm",
+      printedAt: "2026-06-20T16:24:00.000Z",
+    });
+
+    const itemLine = lines.find((line) => line.emphasis === "item");
+    expect(itemLine?.text).toBe("นมริกาโน่");
+    expect(itemLine?.right).toBe("x1 45.00");
+    // ชื่อต้องไม่ถูกเติมช่องว่างท้ายอีกต่อไป — ราคาไปอยู่ฝั่งขวาแทน
+    expect(itemLine?.text.endsWith(" ")).toBe(false);
+
+    // ตัวเลือกของรายการยังเป็นบรรทัดปกติ ไม่ถูกขยายตาม
+    const modifierLine = lines.find((line) => line.text.includes("ระดับความหวาน"));
+    expect(modifierLine?.emphasis).toBeUndefined();
+    expect(modifierLine?.right).toBeUndefined();
+  });
+
+  it("ตัดชื่อเมนูที่ยาวเกินตามสัดส่วนฟอนต์ที่ใหญ่ขึ้น ไม่ให้ชนกับราคา", () => {
+    const longName = "ก".repeat(80);
+    const { lines } = buildReceiptLines({
+      storeName: "Test Cafe",
+      orderNumber: "260620-232241",
+      showTaxId: false,
+      items: [{ name: longName, modifierNames: [], quantity: 1, unitPrice: 45, totalPrice: 45 }],
+      subtotal: 45,
+      discount: 0,
+      total: 45,
+      payments: [{ method: "cash", amount: 45 }],
+      showQrPayment: false,
+      paperWidth: "80mm",
+      printedAt: "2026-06-20T16:24:00.000Z",
+    });
+
+    const itemLine = lines.find((line) => line.emphasis === "item");
+    const priceWidth = "x1 45.00".length;
+    // ราคาวาดใหญ่เท่าชื่อ → ที่ของราคาคิด × ITEM_NAME_SCALE ด้วย (ตรงกับ receipt-lines.ts)
+    const maxNameWidth = Math.floor((RECEIPT_COLS["80mm"] - priceWidth * ITEM_NAME_SCALE - 1) / ITEM_NAME_SCALE);
+    expect(itemLine?.text.length).toBeLessThanOrEqual(maxNameWidth);
+    expect(itemLine?.text.endsWith("…")).toBe(true);
+  });
+
+  it("ราคายาวมากบน 58mm ชื่อเมนูยังเหลือ (ไม่หายทั้งบรรทัด) + ยอดสุทธิเป็นบรรทัดใหญ่", () => {
+    const { lines } = buildReceiptLines({
+      storeName: "ร้านทดสอบ",
+      orderNumber: "X-1",
+      items: [{ name: "ชาเขียวมัทฉะลาเต้พิเศษ", quantity: 999, unitPrice: 999.99, totalPrice: 998990.01, modifierNames: [] }],
+      subtotal: 998990.01,
+      discount: 0,
+      total: 998990.01,
+      payments: [{ method: "cash", amount: 998990.01 }],
+      showQrPayment: false,
+      paperWidth: "58mm",
+      printedAt: "2026-06-20T16:24:00.000Z",
+    } as never);
+    const itemLine = lines.find((line) => line.emphasis === "item" && line.text !== "** รวมสุทธิ **");
+    expect(itemLine?.text.length).toBeGreaterThanOrEqual(3);
+    const total = lines.find((line) => line.text === "** รวมสุทธิ **");
+    expect(total).toMatchObject({ emphasis: "item", bold: true });
+    expect(total?.right).toContain("998");
   });
 
   it("places the store logo at the top and the footer image at the very bottom", () => {
@@ -650,7 +729,7 @@ describe("printer adapters", () => {
     expect(adapter).toContain("Web Bluetooth ไม่รองรับ");
     expect(adapter).toContain("ensureBluetoothConnected");
     expect(adapter).toContain("printViaBluetooth");
-    expect(adapter).toContain("buildReceiptPrinterBytes(data, data)");
+    expect(adapter).toContain("buildReceiptPrinterBytes(data, data, { feedLines: printer.feedLines })");
     expect(adapter).not.toContain("service/characteristic");
   });
 
@@ -904,12 +983,12 @@ describe("printer adapters", () => {
     const route = read("src/app/api/print/ip/route.ts");
 
     expect(router).toContain("buildReceiptPrinterBytes");
-    expect(usbAdapter).toContain("buildReceiptPrinterBytes(data, data)");
+    expect(usbAdapter).toContain("buildReceiptPrinterBytes(data, data, { feedLines: printer.feedLines })");
     expect(usbAdapter).not.toContain("buildEscPosReceipt({");
     expect(ipAdapter).toContain("printJobBase64");
-    expect(ipAdapter).toContain("buildReceiptPrinterBytes(data, data)");
+    expect(ipAdapter).toContain("buildReceiptPrinterBytes(data, data, { feedLines: printer.feedLines })");
     expect(escposAdapter).toContain("printJobBase64");
-    expect(escposAdapter).toContain("buildReceiptPrinterBytes(data, data)");
+    expect(escposAdapter).toContain("buildReceiptPrinterBytes(data, data, { feedLines: printer.feedLines })");
     expect(route).toContain("printJobBase64");
   });
 

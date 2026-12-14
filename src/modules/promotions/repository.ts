@@ -22,6 +22,9 @@ export interface CouponSaveInput {
   maxRedemptionsPerCustomer?: number | null;
   customerIds?: string[];
   stackableWithManualDiscount?: boolean;
+  allowOnline?: boolean;
+  /** ลดค่าอาหาร (items) หรือค่าส่ง (delivery — บังคับใช้สั่งออนไลน์ได้) */
+  appliesTo?: "items" | "delivery";
   isActive?: boolean;
 }
 
@@ -43,6 +46,10 @@ function mapCoupon(row: CouponRow, redeemedCount: number, customerRedeemedCount:
     customerRedeemedCount,
     customerIds: row.customer_ids,
     stackableWithManualDiscount: row.stackable_with_manual_discount,
+    // ก่อน migration 20261219120000 ไม่มีคอลัมน์ = ถือว่าใช้ได้ (ค่าเริ่มต้น)
+    allowOnline: row.allow_online ?? true,
+    // ก่อน migration 20261226120000 ไม่มีคอลัมน์ = ลดค่าอาหาร
+    appliesTo: (row as { applies_to?: string | null }).applies_to === "delivery" ? "delivery" : "items",
   };
 }
 
@@ -83,6 +90,8 @@ export async function listCouponsForStore(storeId: string, options: { includeIna
     .from("coupons")
     .select("*")
     .eq("store_id", storeId)
+    // คูปองสิทธิ์ระดับสมาชิกสร้าง/ปิดอัตโนมัติจากหน้า ตั้งค่า › ระดับสมาชิก — ไม่ให้แก้จากหน้าคูปองปกติ
+    .is("member_tier_benefit_id" as never, null)
     .order("updated_at", { ascending: false });
 
   if (!options.includeInactive) query = query.eq("is_active", true);
@@ -143,6 +152,12 @@ export async function saveCoupon(input: CouponSaveInput) {
       .single();
     if (existingRes.error) return { data: null, error: mapError(existingRes.error) };
     existingCoupon = existingRes.data;
+    if ((existingCoupon as { member_tier_benefit_id?: string | null } | null)?.member_tier_benefit_id) {
+      return {
+        data: null,
+        error: mapError({ message: "คูปองสิทธิ์ระดับสมาชิกแก้ได้ที่ ตั้งค่า › ระดับสมาชิก เท่านั้น", code: "tier_coupon_locked" }),
+      };
+    }
   }
 
   const payload = {
@@ -166,6 +181,12 @@ export async function saveCoupon(input: CouponSaveInput) {
     stackable_with_manual_discount:
       input.stackableWithManualDiscount ?? existingCoupon?.stackable_with_manual_discount ?? false,
     is_active: input.isActive ?? existingCoupon?.is_active ?? true,
+    // ส่งเฉพาะตอนแก้จากฟอร์มที่มีช่องนี้ — คูปองใหม่ใช้ค่าเริ่มต้นของ DB (ใช้ออนไลน์ได้)
+    ...(input.allowOnline !== undefined ? { allow_online: input.allowOnline } : {}),
+    // คอลัมน์ใหม่ (20261226120000) — ส่งเฉพาะเมื่อฟอร์มระบุ · คูปองค่าส่งต้องใช้ออนไลน์ได้ (DB check)
+    ...(input.appliesTo !== undefined
+      ? { applies_to: input.appliesTo, ...(input.appliesTo === "delivery" ? { allow_online: true } : {}) }
+      : {}),
     updated_at: new Date().toISOString(),
   };
 

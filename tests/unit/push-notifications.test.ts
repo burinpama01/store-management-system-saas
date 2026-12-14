@@ -4,11 +4,13 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { dispatchNotification } from "@/modules/notifications/dispatcher";
 import {
+  INSISTENT_ORDER_ALERT,
   buildFcmMessage,
   buildServiceAccountJwt,
   parseServiceAccount,
 } from "@/modules/notifications/push";
-import { NOTIFICATION_CHANNELS } from "@/modules/notifications/types";
+import { NOTIFICATION_CHANNELS, NOTIFICATION_TYPES, STAFF_PUSH_NOTIFICATION_TYPES, isPushRecipientRole } from "@/modules/notifications/types";
+import { filterPushEligibleUserIds } from "@/modules/notifications/repository";
 
 const root = process.cwd();
 const readMigrationContaining = (needle: string) => {
@@ -92,10 +94,39 @@ describe("push notification channel", () => {
       storeId: "store-1",
     });
     expect(body.message.token).toBe("device-token-1");
-    expect(body.message.notification.title).toBe("StoreOS");
-    expect(body.message.notification.body).toBe("ออเดอร์ใหม่โต๊ะ 5");
+    expect(body.message.notification?.title).toBe("StoreOS");
+    expect(body.message.notification?.body).toBe("ออเดอร์ใหม่โต๊ะ 5");
     expect(body.message.android.priority).toBe("high");
     expect(body.message.data).toMatchObject({ type: "new_qr_order", storeId: "store-1" });
+  });
+
+  it("Android 1.0.3+ gets new orders as data-only so the app can ring until opened", () => {
+    const order = { type: "new_qr_order" as const, title: "ออเดอร์ใหม่", message: "โต๊ะ 5", storeId: "store-1" };
+    const insistent = buildFcmMessage({ token: "t", platform: "android", appVersion: "1.0.3" }, order);
+    expect(insistent.message.notification).toBeUndefined();
+    expect(insistent.message.android).toEqual({ priority: "high" });
+    expect(insistent.message.data).toMatchObject({
+      type: "new_qr_order",
+      alert: INSISTENT_ORDER_ALERT,
+      title: "ออเดอร์ใหม่",
+      body: "โต๊ะ 5",
+    });
+
+    // รุ่นเก่า / ไม่รู้รุ่น / iOS / แจ้งเตือนที่ไม่ใช่ออเดอร์ ต้องได้ notification block ตามเดิม
+    for (const device of [
+      { token: "t", platform: "android" as const, appVersion: "1.0.2" },
+      { token: "t", platform: "android" as const, appVersion: "0" },
+      { token: "t", platform: "android" as const, appVersion: null },
+      { token: "t", platform: "ios" as const, appVersion: "1.0.3" },
+    ]) {
+      expect(buildFcmMessage(device, order).message.notification).toBeDefined();
+    }
+    const nonOrder = buildFcmMessage(
+      { token: "t", platform: "android", appVersion: "1.0.3" },
+      { type: "service_request", message: "เรียกพนักงาน" },
+    );
+    expect(nonOrder.message.notification).toBeDefined();
+    expect(nonOrder.message.data?.alert).toBeUndefined();
   });
 
   it("skips push delivery when service account is not configured", async () => {
@@ -119,5 +150,76 @@ describe("push notification channel", () => {
     expect(migration).toContain("enable row level security");
     expect(migration).toContain("user_id = auth.uid()");
     expect(migration).toContain("check (channel in ('line', 'telegram', 'push'))");
+  });
+
+  it("pushes operational notifications to cashier/staff devices", () => {
+    for (const type of STAFF_PUSH_NOTIFICATION_TYPES) {
+      expect(isPushRecipientRole(type, "cashier")).toBe(true);
+      expect(isPushRecipientRole(type, "staff")).toBe(true);
+      expect(isPushRecipientRole(type, "owner")).toBe(true);
+    }
+  });
+
+  it("keeps business/HR notifications off cashier/staff devices", () => {
+    const managementOnly = NOTIFICATION_TYPES.filter((type) => !STAFF_PUSH_NOTIFICATION_TYPES.has(type));
+    // ประเภทใหม่ที่ยังไม่ถูกจัดกลุ่มต้อง default เป็น "ผู้บริหารเท่านั้น" ไม่ใช่รั่วไปพนักงาน
+    expect(managementOnly).toEqual([
+      "payment",
+      "new_table",
+      "new_delivery_order",
+      "stock_alert",
+      "attendance_clock_in",
+      "attendance_clock_out",
+      "approval",
+      "activation_nudge",
+      "subscription_expiring",
+      "daily_summary",
+      "ops_checklist",
+      "salary_advance_request",
+      "pass_purchase",
+      "ad_order",
+      "cod_collected",
+    ]);
+    for (const type of managementOnly) {
+      expect(isPushRecipientRole(type, "cashier")).toBe(false);
+      expect(isPushRecipientRole(type, "staff")).toBe(false);
+      expect(isPushRecipientRole(type, "manager")).toBe(true);
+      expect(isPushRecipientRole(type, "admin")).toBe(true);
+      expect(isPushRecipientRole(type, "owner")).toBe(true);
+      expect(isPushRecipientRole(type, "super_admin")).toBe(true);
+    }
+  });
+
+  it("wires role filter into store push token lookup", () => {
+    const repository = readFileSync(join(root, "src/modules/notifications/repository.ts"), "utf8").replace(/\r\n/g, "\n");
+    const dispatcher = readFileSync(join(root, "src/modules/notifications/dispatcher.ts"), "utf8").replace(/\r\n/g, "\n");
+
+    expect(repository).toContain("filterPushEligibleUserIds(memsRes.data ?? [], storeId, type, resigned)");
+    // คนที่ลาออกแล้วไม่ได้รับแจ้งเตือนของร้าน
+    expect(repository).toContain("listResignedUserIds(storeId)");
+    expect(dispatcher).toContain("listStorePushTokens(input.organizationId, input.storeId, input.type)");
+  });
+
+  it("combines store scope and role per membership row for push eligibility", () => {
+    // user เดียวมี 2 membership: cashier ประจำสาขา A + manager ประจำสาขา B
+    const rows = [
+      { user_id: "dual", store_id: "store-a", role: "cashier" as const },
+      { user_id: "dual", store_id: "store-b", role: "manager" as const },
+      { user_id: "org-owner", store_id: null, role: "owner" as const },
+      { user_id: "org-cashier", store_id: null, role: "cashier" as const },
+      { user_id: "other-branch", store_id: "store-c", role: "owner" as const },
+    ];
+
+    // อีเวนต์ธุรกิจ (เช่น daily_summary) ที่สาขา A: dual ไม่ได้ (แถว cashier ไม่ผ่าน role),
+    // ที่สาขา B: dual ได้ผ่านแถว manager — ไม่มีสิทธิ์รั่วข้ามแถว/ข้ามสาขา
+    expect(filterPushEligibleUserIds(rows, "store-a", "daily_summary")).toEqual(new Set(["org-owner"]));
+    expect(filterPushEligibleUserIds(rows, "store-b", "daily_summary")).toEqual(new Set(["dual", "org-owner"]));
+
+    // อีเวนต์หน้าร้าน (เช่น new_qr_order) ถึงทุก role ที่ครอบสาขา รวม org-wide cashier
+    expect(filterPushEligibleUserIds(rows, "store-a", "new_qr_order")).toEqual(
+      new Set(["dual", "org-owner", "org-cashier"]),
+    );
+    // สาขา C ไม่เกี่ยวกับอีเวนต์ของสาขา A แม้เป็น owner ของอีกสาขา
+    expect(filterPushEligibleUserIds(rows, "store-a", "new_qr_order").has("other-branch")).toBe(false);
   });
 });

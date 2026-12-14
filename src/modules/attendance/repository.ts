@@ -2,14 +2,14 @@ import {
   createSupabaseServerClient,
   createSupabaseServiceClient,
 } from "@/server/integrations/supabase/server";
-import { mapError } from "@/shared/utils/error";
+import { mapError, type AppError } from "@/shared/utils/error";
 import type { AttendanceRecord, AttendanceSettings, PayrollSummary } from "./types";
 import type { Database } from "@/server/integrations/supabase/database.types";
 
 type RecordRow = Database["public"]["Tables"]["attendance_records"]["Row"];
 type SettingsRow = Database["public"]["Tables"]["attendance_settings"]["Row"];
 
-function mapRecord(row: RecordRow): AttendanceRecord {
+export function mapRecord(row: RecordRow): AttendanceRecord {
   return {
     id: row.id,
     storeId: row.store_id,
@@ -91,6 +91,38 @@ export async function getActiveRecordToday(
     .limit(1)
     .maybeSingle();
   return data ? mapRecord(data) : null;
+}
+
+/**
+ * ปิดรายการที่ค้างจากวันก่อน ๆ ของพนักงานคนนี้ให้เป็น "ขาดงาน" (ลืมกดออกงาน)
+ *
+ * ระบบไม่มี auto clock-out จังหวะเดียวที่รู้แน่ว่ากะเก่าจบไปแล้วคือตอนคนเดิม
+ * กดเข้างานวันใหม่ — ถ้าไม่ปิดตรงนี้ แถวเก่าจะค้าง active ตลอดกาล และทุกที่ที่ถามว่า
+ * "มีใครอยู่ที่ร้านไหม" จะได้คำตอบผิดไปเรื่อย ๆ
+ *
+ * ปิดเฉพาะ date < today เท่านั้น กะที่กำลังทำงานอยู่จริงวันนี้ห้ามแตะ (กันเคสกดเข้า
+ * งานซ้ำในวันเดียวกัน ซึ่ง clockInAction กันไว้ด้วย getActiveRecordToday อยู่แล้ว)
+ *
+ * ไม่กระทบเงินเดือน: payroll คิดจาก clock_out_at ซึ่งยังเป็น null เหมือนเดิม
+ * วันนั้นจึงยังเป็น in_no_out (นับขาด ไม่จ่าย) เท่าที่เคยเป็น
+ */
+export async function abandonStaleActiveRecords(
+  userId: string,
+  organizationId: string,
+  today: string,
+): Promise<{ count: number; error: AppError | null }> {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("attendance_records")
+    .update({ status: "abandoned", updated_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("organization_id", organizationId)
+    .eq("status", "active")
+    .is("clock_out_at", null)
+    .lt("date", today)
+    .select("id");
+  if (error) return { count: 0, error: mapError(error) };
+  return { count: data?.length ?? 0, error: null };
 }
 
 export async function getAttendanceSettings(storeId: string, organizationId: string) {
@@ -236,6 +268,28 @@ export interface ManualAttendanceInput {
   adjustedByUserId: string;
 }
 
+/** แถวที่ยังไม่มีเวลาออก (ลืมกดออกงาน) ของพนักงานในวันนั้น — ใช้เติมแทนการเพิ่มแถวซ้อน */
+export async function findOpenRecordForDay(
+  organizationId: string,
+  userId: string,
+  date: string,
+): Promise<{ id: string; storeId: string; note: string | null } | null> {
+  // ค้นทั้งองค์กร — พนักงานอาจลงเวลาไว้ที่สาขาอื่นจากที่ผู้จัดการเปิดอยู่
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase
+    .from("attendance_records")
+    .select("id, store_id, note")
+    .eq("organization_id", organizationId)
+    .eq("user_id", userId)
+    .eq("date", date)
+    .is("clock_out_at", null)
+    .in("status", ["abandoned", "active"])
+    .order("clock_in_at", { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  return data ? { id: data.id, storeId: data.store_id, note: data.note } : null;
+}
+
 /** Manager adds a backdated attendance record. */
 export async function addManualAttendance(input: ManualAttendanceInput) {
   const supabase = await createSupabaseServerClient();
@@ -300,6 +354,7 @@ export function nextMonthStart(date: string): string {
 }
 
 /** Count self-service backdated records the user created within a month (rights usage). */
+/** @deprecated ใช้ countBackdateRequestsInMonth (modules/attendance/backdate-requests) — นับจากคำขอ ไม่ใช่แถวบันทึกเวลา */
 export async function countSelfBackdated(
   userId: string,
   storeId: string,
