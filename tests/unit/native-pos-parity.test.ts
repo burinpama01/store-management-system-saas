@@ -138,6 +138,24 @@ describe('native parity operations', () => {
     expect(body.cashHeld[0].amountSatang).toBe(20000);
   });
 
+  it('requires online-order permission for online and COD operations', async () => {
+    const posOnly = { ...scope, can: (p: string) => p === 'pos.use' };
+    for (const [operation, method, body] of [['online-orders', 'GET', undefined], ['online-riders', 'GET', undefined], ['online-status', 'POST', { id: orderId, to: 'preparing' }], ['cod-settle', 'POST', { id: orderId }]] as const) expect((await call(operation, method, body, '', posOnly))?.status).toBe(403);
+    expect(m.onlineList).not.toHaveBeenCalled(); expect(m.riders).not.toHaveBeenCalled(); expect(m.codSettle).not.toHaveBeenCalled();
+  });
+
+  it('validates print claim and result bodies before forwarding', async () => {
+    expect((await call('kitchen-claim', 'POST', { sourceKey: 'x', extra: 1 }))?.status).toBe(400);
+    expect((await call('kitchen-result', 'POST', { sourceKey: 'x', outcome: 'maybe' }))?.status).toBe(400);
+    expect((await call('kitchen-result', 'POST', { sourceKey: 'x', outcome: 'printed', manualRetry: true }))?.status).toBe(400);
+    expect(m.claim).not.toHaveBeenCalled(); expect(m.result).not.toHaveBeenCalled();
+  });
+
+  it('accepts only a 6 digit member code', async () => {
+    for (const code of ['12345', '12a456', '1234567']) expect((await call('member-verify', 'POST', { code }))?.status).toBe(400);
+    expect(m.verify).not.toHaveBeenCalled();
+  });
+
   it('refuses Beam as a COD collection method from the app', async () => {
     expect((await call('online-status', 'POST', { id: orderId, to: 'completed', codMethod: 'beam' }))?.status).toBe(400);
     expect(m.onlineStatus).not.toHaveBeenCalled();

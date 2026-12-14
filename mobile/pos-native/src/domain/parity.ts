@@ -12,7 +12,7 @@ export function checkoutLines(lines: NativeLine[]) {
 
 /** ยอดในเครื่องไม่รวมบรรทัดใช้แพ็ก (ราคาส่วนต่างตัวเลือกคิดที่เซิร์ฟเวอร์ตอนตรวจยอด) */
 export function localTotalSatang(draft: Draft) {
-  totalSatang(draft);
+  totalSatang(draft); // ตรวจความถูกต้องของทุกบรรทัด (โยน error ถ้าข้อมูลบิลเสีย) ก่อนคิดยอด
   return draft.lines.reduce((sum, line) => sum + (line.passId ? 0 : line.quantity * line.unitSatang), 0);
 }
 
@@ -22,6 +22,7 @@ export function setLinePass(draft: Draft, key: string, passId: string | null): D
   if (passId !== null && !UUID.test(passId)) throw new Error('แพ็กไม่ถูกต้อง');
   const line = draft.lines.find(item => item.key === key);
   if (!line) throw new Error('ไม่พบรายการ');
+  // คีย์นี้ใช้ในเครื่องเท่านั้น (กันรวมบรรทัด) ไม่ได้ส่งไปเซิร์ฟเวอร์
   const baseKey = line.key.replace(/^pass:[^|]+\|/, '');
   const nextKey = passId ? `pass:${passId}|${baseKey}` : baseKey;
   if (nextKey !== line.key && draft.lines.some(item => item.key === nextKey)) throw new Error('มีรายการนี้แบบเดียวกันอยู่แล้ว ปรับจำนวนที่รายการเดิมแทน');

@@ -358,10 +358,14 @@ async function log(scope: ParityScope, action: string, message: string, context:
   await logSystemEvent({ level, source: 'native-pos.parity', action, message, organizationId: scope.organizationId, storeId: scope.storeId, actorUserId: scope.userId, context }).catch(() => undefined);
 }
 
+const ONLINE_OPERATIONS = new Set(['online-orders', 'online-pending', 'online-riders', 'online-accept', 'online-status', 'cod-settle', 'cod-settle-rider']);
+
 export async function nativeParity(operation: string, method: string, url: URL, body: unknown, scope: ParityScope): Promise<Result | null> {
   if (!parityOperations.has(operation)) return null;
   if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
   if (!scope.can('pos.use') && !['kitchen-orders', 'kitchen-status', 'kitchen-reject'].includes(operation)) return fail('ไม่มีสิทธิ์ใช้งาน POS', 403);
+  // ออเดอร์ออนไลน์/เงินปลายทาง: ตรวจสิทธิ์เดียวกับหน้าเว็บ (queueGuard) ก่อนถึง action อีกชั้น
+  if (ONLINE_OPERATIONS.has(operation) && !scope.can('orders.manage_qr')) return fail('ไม่มีสิทธิ์จัดการออเดอร์ออนไลน์', 403);
 
   switch (operation) {
     case 'parity-config':
@@ -502,10 +506,21 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       const result = await stationTickets(scope, parsed.data.orderId);
       return 'status' in result ? result : ok(result);
     }
-    case 'kitchen-claim':
-      return forwardPrintRoute(directClaimRoute, '/api/print/direct-claim', body);
-    case 'kitchen-result':
-      return forwardPrintRoute(directResultRoute, '/api/print/direct-result', body);
+    case 'kitchen-claim': {
+      const parsed = z.object({ sourceKey: z.string().max(200) }).strict().safeParse(body);
+      if (!parsed.success) return fail('ตั๋วครัวไม่ถูกต้อง');
+      return forwardPrintRoute(directClaimRoute, '/api/print/direct-claim', parsed.data);
+    }
+    case 'kitchen-result': {
+      const parsed = z.object({
+        sourceKey: z.string().max(200),
+        outcome: z.enum(['printed', 'failed', 'unknown']),
+        error: z.string().max(300).nullable().optional(),
+        failover: z.boolean().optional(),
+      }).strict().safeParse(body);
+      if (!parsed.success) return fail('ผลการพิมพ์ไม่ถูกต้อง');
+      return forwardPrintRoute(directResultRoute, '/api/print/direct-result', parsed.data);
+    }
 
     // N4 — ออเดอร์ออนไลน์ / เดลิเวอรีร้าน / เก็บเงินปลายทาง
     case 'online-orders': {
@@ -567,7 +582,7 @@ export async function nativeParity(operation: string, method: string, url: URL, 
 
     // N5 — รหัสสมาชิก (ระดับ + คูปองตามระดับ) และแพ็กซื้อล่วงหน้า
     case 'member-verify': {
-      const parsed = z.object({ code: z.string().trim().min(4).max(20) }).strict().safeParse(body);
+      const parsed = z.object({ code: z.string().trim().regex(/^\d{6}$/) }).strict().safeParse(body);
       if (!parsed.success) return fail('รหัสสมาชิกต้องเป็นตัวเลข 6 หลัก');
       const result = await verifyPosMemberCodeAction(parsed.data.code);
       if (result.error || !result.customer || !result.verification) return fail(result.error ?? 'ยืนยันรหัสไม่สำเร็จ', 409);

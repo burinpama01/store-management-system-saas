@@ -82,7 +82,7 @@ function PosApp({ onReady }: { onReady: () => void }) {
     // การยืนยันรหัสสมาชิกผูกกับลูกค้าคนเดียว — เปลี่ยน/ล้างลูกค้า = ยกเลิกการยืนยันและแพ็กในบิล
     if(value.memberVerificationId&&(!memberRef.current||value.memberVerificationId!==memberRef.current.verificationId||value.customerId!==memberRef.current.customer.id))value={...value,memberVerificationId:null};
     salesRef.current=value;setSales(value);setQuoted(null);if(selected!==undefined)setCustomer(selected);
-    if(!value.memberVerificationId){setMember(null);memberRef.current=null;const draft=cartRef.current;if(draft?.lines.some(line=>line.passId)&&!draft.parking&&!draft.resuming)void change(clearPasses(draft)).catch(()=>undefined);}
+    if(!value.memberVerificationId){setMember(null);memberRef.current=null;const draft=cartRef.current;if(draft?.lines.some(line=>line.passId)&&!draft.parking&&!draft.resuming)void change(clearPasses(draft)).catch(()=>setMessage('ล้างแพ็กในบิลไม่สำเร็จ กรุณากดเลิกใช้แพ็กหรือลบรายการเอง'));}
   }
   useEffect(()=>{changeSales({},null)},[cart?.storeId,cart?.userId]);
   useEffect(()=>{if(cart && !cart.lines.length && !pending)changeSales({},null)},[cart?.lines.length,pending]);
