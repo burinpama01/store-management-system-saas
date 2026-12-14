@@ -71,3 +71,18 @@ The app UI is in Thai.
 - iPhone 6.9" (1320×2868 หรือ 1290×2796) อย่างน้อย 3 รูป: หน้าขาย, ชำระเงิน, ใบเสร็จ/ประวัติบิล
 - iPad 13" (2064×2752 หรือ 2048×2732) อย่างน้อย 3 รูป
 - ถ่ายจาก build 1.0.0 ด้วยบัญชีรีวิวเท่านั้น
+
+---
+
+## Version 1.1.0 (ภาษาไทย) — ฟีเจอร์เทียบเว็บ v2 (แผน `Plan/StoreOS Native Web Parity v2.html`)
+> ส่วนนี้เพิ่มใหม่สำหรับรุ่น 1.1.0 · ข้อมูล 1.0.0 ด้านบนคงไว้ตามเดิม
+
+**What's New**
+• QR พร้อมเพย์ของร้าน: ลูกค้าสแกนจ่าย แคชเชียร์ตรวจเงินเข้าแล้วกดยืนยัน
+• โต๊ะ: เปิดโต๊ะพร้อม QR สั่งอาหาร สั่งเข้าโต๊ะ ดูบิลโต๊ะ และเก็บเงินทั้งโต๊ะ (เงินสด/พร้อมเพย์)
+• คิวครัวตามสถานี และพิมพ์ตั๋วครัวเข้าเครื่องพิมพ์ WiFi ของแต่ละสถานี
+• ออเดอร์ออนไลน์จากหน้าเว็บร้าน: รับออเดอร์ เลือกคนส่ง เก็บเงินปลายทาง รับเงินคืนจากคนส่ง
+• รหัสสมาชิก: ระดับสมาชิก คูปองตามระดับ และใช้แพ็กซื้อล่วงหน้า
+
+**Notes (English) เพิ่มจาก 1.0.0**
+New in 1.1.0 (all features are part of the merchant's StoreOS back office and appear only when the store enables them; nothing is unlocked remotely in the binary): table service with table QR ordering, a kitchen queue, kitchen ticket printing to the store's own Wi-Fi printers, online-order handling for orders placed on the merchant's website, member codes with membership tiers and prepaid passes (bought on the merchant's website, not in the app). PromptPay QR shows the merchant's own PromptPay account; the cashier confirms receipt manually. (Before submitting: state here which of these features are enabled in the review demo store.)
