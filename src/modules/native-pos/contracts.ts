@@ -10,6 +10,8 @@ export interface NativeLine {
   key: string; productId: string; name: string; quantity: number; unitSatang: number;
   variantId: string | null; optionIds: string[]; note: string;
   choiceLabel?: string;
+  /** บรรทัดใช้แพ็กซื้อล่วงหน้า (เซิร์ฟเวอร์คิดราคาเฉพาะตัวเลือกที่แพ็กไม่ครอบคลุม) */
+  passId?: string | null;
 }
 export interface NativeOrder {
   id: string; number: string; status: string; totalSatang: number;
@@ -31,18 +33,19 @@ export interface NativeBootstrap {
 export interface NativeCheckoutInput {
   operationId: string;
   expectedTotalSatang: number;
-  lines: Pick<NativeLine, 'productId' | 'variantId' | 'optionIds' | 'quantity' | 'note'>[];
-  method: 'cash' | 'bank_transfer' | 'beam';
+  lines: Pick<NativeLine, 'productId' | 'variantId' | 'optionIds' | 'quantity' | 'note' | 'passId'>[];
+  method: 'cash' | 'bank_transfer' | 'beam' | 'qr_promptpay';
   gatewayPaymentId?: string;
   receivedSatang: number;
   customerId?: string | null;
   couponCode?: string | null;
   manualDiscountSatang?: number;
+  memberVerificationId?: string | null;
 }
 export interface NativeCustomer { id: string; name: string; phoneHint: string }
 export type NativeBeamStatus = 'CREATED' | 'PENDING' | 'REQUIRES_ACTION' | 'PROCESSING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'CANCELLED' | 'REFUND_PENDING' | 'REFUND_SUCCEEDED' | 'REFUND_FAILED' | 'LATE_PAID' | 'REVIEW_REQUIRED';
 export interface NativeBeamQr { gatewayPaymentId: string; totalSatang: number; status: NativeBeamStatus; imageUri: string | null; expiresAt: string | null }
-export interface NativeSalesInput { customerId?: string | null; couponCode?: string | null; manualDiscountSatang?: number }
+export interface NativeSalesInput { customerId?: string | null; couponCode?: string | null; manualDiscountSatang?: number; memberVerificationId?: string | null }
 export interface NativeSaleQuote { subtotalSatang: number; manualDiscountSatang: number; couponDiscountSatang: number; totalSatang: number; couponCode: string | null }
 export interface NativeCheckoutResult {
   outcome?: 'paid' | 'closed';

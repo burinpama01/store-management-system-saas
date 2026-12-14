@@ -1,0 +1,59 @@
+{
+  "expo": {
+    "name": "StoreOS POS",
+    "slug": "storeos-pos-native",
+    "version": "1.1.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#ffffff",
+    "ios": {
+      "bundleIdentifier": "com.burin.storeos.pos",
+      "buildNumber": "25",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocalNetworkUsageDescription": "StoreOS ใช้เครือข่ายภายในร้านเพื่อส่งงานไปยังเครื่องพิมพ์ที่คุณเลือก"
+      }
+    },
+    "plugins": [
+      [
+        "react-native-ble-plx",
+        {
+          "bluetoothAlwaysPermission": "StoreOS ใช้ Bluetooth เพื่อค้นหาและส่งใบเสร็จไปยังเครื่องพิมพ์ที่คุณเลือก",
+          "neverForLocation": true
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/storeos-logo.png",
+          "resizeMode": "contain",
+          "imageWidth": 220,
+          "backgroundColor": "#ffffff"
+        }
+      ]
+    ],
+    "web": {
+      "bundler": "metro"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      },
+      "permissions": [
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_CONNECT"
+      ]
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8c1d5042-0356-4ec2-af1d-9499f15645c0"
+      }
+    },
+    "owner": "burinpama01"
+  }
+}

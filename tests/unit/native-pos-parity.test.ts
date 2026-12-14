@@ -1,0 +1,195 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const m = vi.hoisted(() => ({
+  listTables: vi.fn(), openTable: vi.fn(), closeTable: vi.fn(), addItems: vi.fn(), listBills: vi.fn(), settle: vi.fn(), voidItem: vi.fn(),
+  verify: vi.fn(), passes: vi.fn(), prep: vi.fn(), reject: vi.fn(),
+  onlineList: vi.fn(), onlineAccept: vi.fn(), onlineStatus: vi.fn(), onlinePending: vi.fn(), riders: vi.fn(), codSettle: vi.fn(), codRider: vi.fn(),
+  claim: vi.fn(), result: vi.fn(),
+  receipt: vi.fn(), storeTables: vi.fn(), beamOptions: vi.fn(), billing: vi.fn(), memberSwitch: vi.fn(), passAccess: vi.fn(), covered: vi.fn(), onlineEnabled: vi.fn(),
+  printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(),
+}));
+vi.mock('@/app/pos/actions', () => ({ listTablesForOpenAction: m.listTables, openTableAction: m.openTable, closeTableAction: m.closeTable, addItemsToTableAction: m.addItems, listTableBillsAction: m.listBills, settleWholeTableAction: m.settle, voidTableQrItemAction: m.voidItem, verifyPosMemberCodeAction: m.verify, listPosMemberPassesAction: m.passes }));
+vi.mock('@/app/(dashboard)/qr-orders/actions', () => ({ updatePrepStatusAction: m.prep, rejectQrOrderAction: m.reject }));
+vi.mock('@/app/(dashboard)/website/orders/actions', () => ({ listOnlineOrdersAction: m.onlineList, acceptOnlineOrderAction: m.onlineAccept, updateOnlineOrderStatusAction: m.onlineStatus, pendingOnlineOrdersAction: m.onlinePending, listRiderCandidatesAction: m.riders, settleCodCashAction: m.codSettle, settleRiderCodCashAction: m.codRider }));
+vi.mock('@/app/api/print/direct-claim/route', () => ({ POST: m.claim }));
+vi.mock('@/app/api/print/direct-result/route', () => ({ POST: m.result }));
+vi.mock('@/modules/stores/repository', () => ({ getReceiptSettings: m.receipt, listStoreTables: m.storeTables }));
+vi.mock('@/modules/payments/beam-service', () => ({ getBeamPosOptions: m.beamOptions }));
+vi.mock('@/modules/billing/billing-service', () => ({ getOrganizationBillingState: m.billing }));
+vi.mock('@/modules/billing/types', () => ({ DEFAULT_BILLING_STATE: {}, canUseFeature: (_: unknown, feature: string) => feature !== 'nothing' }));
+vi.mock('@/modules/members/access', () => ({ canUseMemberPrivileges: () => true }));
+vi.mock('@/modules/members/repository', () => ({ isMemberCodeEnabled: m.memberSwitch }));
+vi.mock('@/modules/prepaid-passes/grace', () => ({ resolveMemberPassAccess: m.passAccess }));
+vi.mock('@/modules/prepaid-passes/repository', () => ({ getPassCoveredOptions: m.covered }));
+vi.mock('@/modules/online-orders/repository', () => ({ isOnlineOrderingEnabled: m.onlineEnabled }));
+vi.mock('@/modules/printing/direct-print-repository', () => ({ getStorePrintMode: m.printMode }));
+vi.mock('@/modules/qr-ordering/repository', () => ({ listActiveQrOrders: m.activeQr, filterQrOrdersForStations: (orders: Array<{ items: Array<{ kitchenStationId?: string }> }>, ids: string[]) => orders.filter(order => order.items.some(item => item.kitchenStationId && ids.includes(item.kitchenStationId))) }));
+vi.mock('@/modules/qr-ordering/kitchen-stations', () => ({ listKitchenStations: m.stations, resolveKitchenStationScope: m.scope }));
+vi.mock('@/modules/pos/order-repository', () => ({ getOrder: m.order }));
+vi.mock('@/modules/catalog/repository', () => ({ listProducts: m.products }));
+vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log }));
+
+import { applyPassLines, nativeParity } from '@/modules/native-pos/parity';
+
+const storeId = '10000000-0000-4000-8000-000000000001';
+const tableId = '20000000-0000-4000-8000-000000000002';
+const orderId = '30000000-0000-4000-8000-000000000003';
+const passId = '40000000-0000-4000-8000-000000000004';
+const productId = '50000000-0000-4000-8000-000000000005';
+const optionId = '60000000-0000-4000-8000-000000000006';
+const allow = new Set(['pos.use', 'orders.manage_qr']);
+const scope = { storeId, organizationId: 'org', userId: 'user', role: 'cashier', can: (p: string) => allow.has(p) };
+const call = (operation: string, method = 'GET', body?: unknown, query = '', s = scope) => nativeParity(operation, method, new URL(`https://example.test/${query}`), body, s);
+const bill = { tableId, tableNumber: 'A1', qrOrders: [{ id: orderId, orderNumber: 'Q1', prepStatus: 'preparing', total: 120, items: [{ id: 'i1', productName: 'ข้าว', modifiers: [], quantity: 1, totalPrice: 120 }] }], tickets: [], qrTotal: 120, ticketTotal: 0, grandTotal: 120 };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  m.log.mockResolvedValue(undefined);
+  m.billing.mockResolvedValue({});
+  m.receipt.mockResolvedValue({ data: { promptpayId: '0812345678', autoPrintStationTickets: true, paperWidth: '80mm' }, error: null });
+  m.beamOptions.mockResolvedValue({ beamEnabled: false, hidePromptPayQr: false });
+  m.listBills.mockResolvedValue({ bills: [bill], error: null });
+});
+
+describe('native parity operations', () => {
+  it('rejects unknown method and missing POS permission before any action', async () => {
+    expect((await call('tables', 'POST'))?.status).toBe(405);
+    expect((await call('tables', 'GET', undefined, '', { ...scope, can: () => false }))?.status).toBe(403);
+    expect(m.listTables).not.toHaveBeenCalled();
+    expect(await call('not-parity')).toBeNull();
+  });
+
+  it('builds a PromptPay QR only when the store has a PromptPay id and Beam does not hide it', async () => {
+    const result = await call('promptpay-qr', 'POST', { totalSatang: 15500 });
+    expect(result?.status).toBe(200);
+    expect((result?.body as { qr: { imageUri: string; totalSatang: number } }).qr).toMatchObject({ totalSatang: 15500 });
+    expect((result?.body as { qr: { imageUri: string } }).qr.imageUri.startsWith('data:image/png;base64,')).toBe(true);
+    m.beamOptions.mockResolvedValue({ beamEnabled: true, hidePromptPayQr: true });
+    expect((await call('promptpay-qr', 'POST', { totalSatang: 15500 }))?.status).toBe(409);
+    expect((await call('promptpay-qr', 'POST', { totalSatang: 50 }))?.status).toBe(400);
+  });
+
+  it('settles a table only when the total still matches what the cashier saw', async () => {
+    expect((await call('table-settle', 'POST', { tableId, method: 'cash', expectedTotalSatang: 10000, receivedSatang: 20000 }))?.status).toBe(409);
+    expect(m.settle).not.toHaveBeenCalled();
+    expect((await call('table-settle', 'POST', { tableId, method: 'cash', expectedTotalSatang: 12000, receivedSatang: 10000 }))?.status).toBe(400);
+    m.settle.mockResolvedValue({ error: null, settledCount: 1, total: 120, closed: true });
+    const ok = await call('table-settle', 'POST', { tableId, method: 'qr_promptpay', expectedTotalSatang: 12000 });
+    expect(ok).toMatchObject({ status: 200, body: { settledCount: 1, totalSatang: 12000, closed: true } });
+    expect(m.settle).toHaveBeenCalledWith(tableId, 'qr_promptpay', { qrPaymentVerified: true });
+  });
+
+  it('reports orders the kitchen has not accepted so the app blocks payment', async () => {
+    m.listBills.mockResolvedValue({ bills: [{ ...bill, qrOrders: [{ ...bill.qrOrders[0], prepStatus: 'new' }] }], error: null });
+    const result = await call('table-bills');
+    expect((result?.body as { bills: Array<{ waitingKitchen: number; grandTotalSatang: number }> }).bills[0]).toMatchObject({ waitingKitchen: 1, grandTotalSatang: 12000 });
+  });
+
+  it('sends table items with an idempotency key derived from the app operation id', async () => {
+    m.addItems.mockResolvedValue({ orderId, orderNumber: 'Q2', error: null });
+    const operationId = '70000000-0000-4000-8000-000000000007';
+    const result = await call('table-add', 'POST', { tableId, operationId, lines: [{ productId, variantId: null, optionIds: [optionId], quantity: 2, note: ' หวานน้อย ' }] });
+    expect(result).toMatchObject({ status: 200, body: { orderId, orderNumber: 'Q2' } });
+    expect(m.addItems).toHaveBeenCalledWith(tableId, [{ productId, modifierOptionIds: [optionId], quantity: 2, note: 'หวานน้อย' }], `native-${operationId}`);
+  });
+
+  it('hides kitchen queue without permission and filters by assigned station', async () => {
+    expect((await call('kitchen-orders', 'GET', undefined, '', { ...scope, can: (p: string) => p === 'pos.use' }))?.status).toBe(403);
+    m.activeQr.mockResolvedValue({ data: [
+      { id: 'a', orderNumber: '1', prepStatus: 'new', createdAt: 'x', items: [{ id: 'l1', productName: 'ชา', modifiers: [], quantity: 1, kitchenStationId: 'bar' }] },
+      { id: 'b', orderNumber: '2', prepStatus: 'new', createdAt: 'x', items: [{ id: 'l2', productName: 'ข้าว', modifiers: [], quantity: 1, kitchenStationId: 'hot' }] },
+      { id: 'c', orderNumber: '3', prepStatus: 'new', createdAt: 'x', tableBill: true, items: [] },
+    ], error: null });
+    m.scope.mockResolvedValue({ canSeeAll: false, stationIds: ['bar'] });
+    const result = await call('kitchen-orders');
+    expect((result?.body as { orders: Array<{ id: string }>; canChangeWholeOrder: boolean })).toMatchObject({ orders: [{ id: 'a' }], canChangeWholeOrder: false });
+  });
+
+  it('splits station tickets with the shared routing and skips non-direct stores', async () => {
+    m.printMode.mockResolvedValue('direct');
+    m.order.mockResolvedValue({ data: { id: orderId, storeId, organizationId: 'org', orderNumber: 'Q9', tableNumber: 'A1', items: [
+      { productId, productName: 'ชา', variantName: 'เย็น', modifiers: [{ option: { name: 'หวานน้อย' } }], quantity: 2, note: '' },
+      { productId: 'other', productName: 'ขนม', modifiers: [], quantity: 1 },
+    ] }, error: null });
+    m.stations.mockResolvedValue({ data: [{ id: '80000000-0000-4000-8000-000000000008', name: 'บาร์', isActive: true, printerId: 'p1' }], error: null });
+    m.products.mockResolvedValue({ data: [{ id: productId, kitchenStationId: '80000000-0000-4000-8000-000000000008' }], error: null });
+    const result = await call('kitchen-tickets', 'POST', { orderId });
+    expect(result?.status).toBe(200);
+    expect(result?.body).toMatchObject({ mode: 'direct', dots: 576, unrouted: 1, tickets: [{ stationName: 'บาร์', orderNumber: 'Q9', tableLabel: 'A1', sourceKey: `station_ticket:${orderId}:80000000-0000-4000-8000-000000000008`, items: [{ name: 'ชา', detail: 'เย็น · หวานน้อย', quantity: 2 }] }] });
+    m.printMode.mockResolvedValue('hub');
+    expect((await call('kitchen-tickets', 'POST', { orderId }))?.body).toMatchObject({ mode: 'hub', tickets: [] });
+    m.order.mockResolvedValue({ data: { id: orderId, storeId: 'other', organizationId: 'org', items: [] }, error: null });
+    m.printMode.mockResolvedValue('direct');
+    expect((await call('kitchen-tickets', 'POST', { orderId }))?.status).toBe(404);
+  });
+
+  it('marks accepted-but-unclosed Beam orders so the app retries accept first', async () => {
+    m.onlineList.mockResolvedValue({ orders: [
+      { id: 'o1', orderCode: 'A', status: 'accepted', statusLabel: '', fulfillment: 'delivery', paymentMethod: 'beam', orderId: 'b', billClosed: false, items: [], total: 100, codCashPending: null },
+      { id: 'o2', orderCode: 'B', status: 'out_for_delivery', statusLabel: '', fulfillment: 'delivery', paymentMethod: 'cod', orderId: 'c', billClosed: false, items: [], total: 200, codCashPending: 200 },
+      { id: 'o3', orderCode: 'C', status: 'expired', statusLabel: '', fulfillment: 'pickup', paymentMethod: 'beam', orderId: null, billClosed: false, items: [], total: 1, codCashPending: null },
+    ], error: null });
+    m.onlinePending.mockResolvedValue({ orders: [], cashHeld: [{ id: 'o2', orderCode: 'B', riderUserId: null, riderName: 'ต้น', amount: 200 }], error: null });
+    const result = await call('online-orders');
+    const body = result?.body as { orders: Array<{ id: string; next: string[]; codCashPendingSatang: number | null }>; cashHeld: Array<{ amountSatang: number }> };
+    expect(body.orders.map(order => order.id)).toEqual(['o1', 'o2']);
+    expect(body.orders[0].next).toEqual(['accepted']);
+    expect(body.orders[1]).toMatchObject({ next: ['completed', 'delivery_failed'], codCashPendingSatang: 20000 });
+    expect(body.cashHeld[0].amountSatang).toBe(20000);
+  });
+
+  it('requires online-order permission for online and COD operations', async () => {
+    const posOnly = { ...scope, can: (p: string) => p === 'pos.use' };
+    for (const [operation, method, body] of [['online-orders', 'GET', undefined], ['online-riders', 'GET', undefined], ['online-status', 'POST', { id: orderId, to: 'preparing' }], ['cod-settle', 'POST', { id: orderId }]] as const) expect((await call(operation, method, body, '', posOnly))?.status).toBe(403);
+    expect(m.onlineList).not.toHaveBeenCalled(); expect(m.riders).not.toHaveBeenCalled(); expect(m.codSettle).not.toHaveBeenCalled();
+  });
+
+  it('validates print claim and result bodies before forwarding', async () => {
+    expect((await call('kitchen-claim', 'POST', { sourceKey: 'x', extra: 1 }))?.status).toBe(400);
+    expect((await call('kitchen-result', 'POST', { sourceKey: 'x', outcome: 'maybe' }))?.status).toBe(400);
+    expect((await call('kitchen-result', 'POST', { sourceKey: 'x', outcome: 'printed', manualRetry: true }))?.status).toBe(400);
+    expect(m.claim).not.toHaveBeenCalled(); expect(m.result).not.toHaveBeenCalled();
+  });
+
+  it('accepts only a 6 digit member code', async () => {
+    for (const code of ['12345', '12a456', '1234567']) expect((await call('member-verify', 'POST', { code }))?.status).toBe(400);
+    expect(m.verify).not.toHaveBeenCalled();
+  });
+
+  it('refuses Beam as a COD collection method from the app', async () => {
+    expect((await call('online-status', 'POST', { id: orderId, to: 'completed', codMethod: 'beam' }))?.status).toBe(400);
+    expect(m.onlineStatus).not.toHaveBeenCalled();
+  });
+
+  it('masks the member phone and converts tier coupon money to satang', async () => {
+    m.verify.mockResolvedValue({ customer: { id: 'c1', name: 'ก้อย', phone: '0812345678' }, verification: { verificationId: passId, expiresAt: 'x', crossBranch: false, tier: { name: 'Gold', color: '#c90', rank: 2 }, tierCoupons: [{ code: 'GOLD', name: 'ลดสมาชิก', remaining: 2, discountType: 'percentage', discountValue: 10, minSubtotal: 100 }] }, error: null });
+    const result = await call('member-verify', 'POST', { code: '123456' });
+    expect(result?.body).toMatchObject({ customer: { id: 'c1', phoneHint: '••••5678' }, tier: { name: 'Gold' }, tierCoupons: [{ code: 'GOLD', minSubtotalSatang: 10000, label: 'ลด 10%' }] });
+    expect(JSON.stringify(result?.body)).not.toContain('0812345678');
+  });
+});
+
+describe('applyPassLines', () => {
+  const cart = { storeId, items: [
+    { key: 'k1', productId, productName: 'ลาเต้', categoryId: 'c', variant: { id: 'v-large', name: 'ใหญ่', priceAdjustment: 10 }, modifiers: [{ modifierGroupId: 'g', modifierGroupName: 'g', option: { id: optionId, name: 'เพิ่มช็อต', priceAdjustment: 15 } }], quantity: 2, unitPrice: 85, totalPrice: 170, note: '' },
+    { key: 'k2', productId: 'x', productName: 'ขนม', categoryId: 'c', variant: null, modifiers: [], quantity: 1, unitPrice: 40, totalPrice: 40, note: '' },
+  ], subtotal: 210, discount: 0, total: 210 };
+
+  it('keeps the cart unchanged when no line uses a pass', async () => {
+    expect(await applyPassLines(cart, [{}, {}], storeId)).toBe(cart);
+  });
+
+  it('prices pass lines at the uncovered option difference, like the web order core', async () => {
+    m.covered.mockResolvedValue({ data: { variantIds: ['v-large'], optionIds: [] }, error: null });
+    const result = await applyPassLines(cart, [{ passId }, {}], storeId);
+    expect(result.items[0]).toMatchObject({ prepaidPassId: passId, unitPrice: 15, totalPrice: 30 });
+    expect(result.items[1]).toBe(cart.items[1]);
+    expect(result.total).toBe(70);
+  });
+
+  it('fails closed on a malformed pass id or a covered-options error', async () => {
+    await expect(applyPassLines(cart, [{ passId: 'bad' }, {}], storeId)).rejects.toThrow('แพ็กไม่ถูกต้อง');
+    m.covered.mockResolvedValue({ data: null, error: 'แพ็กหมดอายุ' });
+    await expect(applyPassLines(cart, [{ passId }, {}], storeId)).rejects.toThrow('แพ็กหมดอายุ');
+  });
+});
