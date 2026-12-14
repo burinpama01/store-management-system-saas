@@ -1,0 +1,608 @@
+// mobile API ของฟีเจอร์เทียบเว็บ v2 (N1–N5): โต๊ะ, ครัว/ตั๋วครัว, ออนไลน์/COD, พร้อมเพย์ร้าน, สมาชิก/แพ็ก
+// หลักการ: เรียก server action เดิมของเว็บ (ตรวจสิทธิ์/กติกา/ยอดเงินชุดเดียวกัน) แล้วแปลงเป็น DTO สตางค์ให้แอป
+import QRCode from 'qrcode';
+import { NextRequest } from 'next/server';
+import { z } from 'zod';
+import {
+  addItemsToTableAction,
+  closeTableAction,
+  listPosMemberPassesAction,
+  listTableBillsAction,
+  listTablesForOpenAction,
+  openTableAction,
+  settleWholeTableAction,
+  verifyPosMemberCodeAction,
+  voidTableQrItemAction,
+} from '@/app/pos/actions';
+import { rejectQrOrderAction, updatePrepStatusAction } from '@/app/(dashboard)/qr-orders/actions';
+import {
+  acceptOnlineOrderAction,
+  listOnlineOrdersAction,
+  listRiderCandidatesAction,
+  pendingOnlineOrdersAction,
+  settleCodCashAction,
+  settleRiderCodCashAction,
+  updateOnlineOrderStatusAction,
+} from '@/app/(dashboard)/website/orders/actions';
+import { POST as directClaimRoute } from '@/app/api/print/direct-claim/route';
+import { POST as directResultRoute } from '@/app/api/print/direct-result/route';
+import { getReceiptSettings, listStoreTables } from '@/modules/stores/repository';
+import { getBeamPosOptions } from '@/modules/payments/beam-service';
+import { getOrganizationBillingState } from '@/modules/billing/billing-service';
+import { canUseFeature, DEFAULT_BILLING_STATE } from '@/modules/billing/types';
+import { canUseMemberPrivileges } from '@/modules/members/access';
+import { isMemberCodeEnabled } from '@/modules/members/repository';
+import { resolveMemberPassAccess } from '@/modules/prepaid-passes/grace';
+import { getPassCoveredOptions } from '@/modules/prepaid-passes/repository';
+import { passLineExtraPrice } from '@/modules/prepaid-passes/rules';
+import { isOnlineOrderingEnabled } from '@/modules/online-orders/repository';
+import { nextStatuses, type OnlineOrderStatus } from '@/modules/online-orders/core';
+import { buildPromptPayPayload } from '@/modules/printing/promptpay-qr';
+import { buildStationTicketJobs } from '@/modules/printing/station-routing';
+import { getStorePrintMode } from '@/modules/printing/direct-print-repository';
+import { filterQrOrdersForStations, listActiveQrOrders } from '@/modules/qr-ordering/repository';
+import { listKitchenStations, resolveKitchenStationScope } from '@/modules/qr-ordering/kitchen-stations';
+import { getOrder } from '@/modules/pos/order-repository';
+import { listProducts } from '@/modules/catalog/repository';
+import { logSystemEvent } from '@/modules/system/event-log';
+import type { Cart } from '@/modules/pos/types';
+import type { QrOrderView } from '@/modules/qr-ordering/types';
+import { satang } from './catalog';
+import type {
+  NativeCodHeld,
+  NativeKitchenOrder,
+  NativeKitchenQueue,
+  NativeMemberPass,
+  NativeMemberVerification,
+  NativeOnlineOrder,
+  NativeOnlinePending,
+  NativeOnlineQueue,
+  NativeParityConfig,
+  NativePrepStatus,
+  NativePromptPayQr,
+  NativeRider,
+  NativeStationTickets,
+  NativeTable,
+  NativeTableBill,
+  NativeTableOpen,
+  NativeTableSendResult,
+  NativeTableSettleResult,
+} from './parity-contracts';
+
+const id = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const money = z.number().int().min(0).max(10000000000);
+const reason = z.string().trim().max(200).optional();
+const lineSchema = z.object({ productId: id, variantId: id.nullable(), optionIds: z.array(id).max(50), quantity: z.number().int().min(1).max(999), note: z.string().max(500) }).strict();
+
+export interface ParityScope {
+  storeId: string;
+  organizationId: string;
+  userId: string;
+  role: string;
+  can: (permission: string) => boolean;
+}
+type Result = { body: unknown; status: number };
+const ok = (body: unknown): Result => ({ body, status: 200 });
+const fail = (error: string, status = 400): Result => ({ body: { error }, status });
+
+const ROUTES: Record<string, 'GET' | 'POST'> = {
+  'parity-config': 'GET',
+  'promptpay-qr': 'POST',
+  tables: 'GET',
+  'table-open': 'POST',
+  'table-close': 'POST',
+  'table-add': 'POST',
+  'table-bills': 'GET',
+  'table-settle': 'POST',
+  'table-void-item': 'POST',
+  'kitchen-orders': 'GET',
+  'kitchen-status': 'POST',
+  'kitchen-reject': 'POST',
+  'kitchen-tickets': 'POST',
+  'kitchen-claim': 'POST',
+  'kitchen-result': 'POST',
+  'online-orders': 'GET',
+  'online-pending': 'GET',
+  'online-riders': 'GET',
+  'online-accept': 'POST',
+  'online-status': 'POST',
+  'cod-settle': 'POST',
+  'cod-settle-rider': 'POST',
+  'member-verify': 'POST',
+  'member-passes': 'GET',
+};
+export const parityOperations = new Set(Object.keys(ROUTES));
+
+async function qrImage(payload: string): Promise<string> {
+  if (payload.length > 2000) throw new Error('ข้อมูล QR ใหญ่เกินขอบเขต');
+  return QRCode.toDataURL(payload, { errorCorrectionLevel: 'M', width: 400, margin: 4 });
+}
+
+/** เลขพร้อมเพย์ของร้าน (null = ร้านไม่ได้ตั้ง หรือร้านให้ Beam เป็น QR เดียว — เหมือนหน้า POS เว็บ) */
+export async function storePromptPayId(storeId: string, organizationId: string): Promise<string | null> {
+  const settings = await getReceiptSettings(storeId);
+  const promptpayId = settings.data?.promptpayId?.trim();
+  if (!promptpayId) return null;
+  const billing = (await getOrganizationBillingState(organizationId)) ?? DEFAULT_BILLING_STATE;
+  if (canUseFeature(billing, 'byoPaymentGateway')) {
+    const { hidePromptPayQr } = await getBeamPosOptions(storeId);
+    if (hidePromptPayQr) return null;
+  }
+  return promptpayId;
+}
+
+async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
+  const billing = (await getOrganizationBillingState(scope.organizationId)) ?? DEFAULT_BILLING_STATE;
+  const [promptpay, tables, settings, stations, memberSwitch] = await Promise.all([
+    storePromptPayId(scope.storeId, scope.organizationId).catch(() => null),
+    listStoreTables(scope.storeId),
+    getReceiptSettings(scope.storeId),
+    listKitchenStations(scope.storeId),
+    isMemberCodeEnabled(scope.storeId).catch(() => false),
+  ]);
+  const passAccess = memberSwitch ? await resolveMemberPassAccess(scope.organizationId, billing) : { privileges: false, grace: false };
+  const loyalty = canUseFeature(billing, 'loyaltyPoints');
+  const online =
+    scope.can('orders.manage_qr') &&
+    canUseMemberPrivileges(billing) &&
+    canUseFeature(billing, 'byoPaymentGateway') &&
+    (await isOnlineOrderingEnabled(scope.storeId).catch(() => false));
+  return {
+    promptpay: !!promptpay,
+    tables: (tables.data ?? []).some((table) => table.isActive),
+    kitchen: scope.can('orders.manage_qr'),
+    stationTickets: Boolean(settings.data?.autoPrintStationTickets) && (stations.data ?? []).some((station) => station.isActive && station.printerId),
+    online,
+    memberCode: memberSwitch && ((loyalty && passAccess.privileges) || passAccess.grace),
+  };
+}
+
+function tableDto(table: Awaited<ReturnType<typeof listTablesForOpenAction>>['tables'][number]): NativeTable {
+  return {
+    id: table.id,
+    label: table.label ?? table.number,
+    occupied: table.occupied,
+    noExpiry: table.noExpiry,
+    expiresAt: table.expiresAt,
+    unpaidCount: table.unpaidCount,
+    unpaidSatang: satang(table.unpaidTotal),
+  };
+}
+
+const lineDetail = (variantName: string | undefined, modifiers: Array<{ option: { name: string } }>, note?: string) =>
+  [variantName, ...modifiers.map((modifier) => modifier.option.name), note].filter(Boolean).join(' · ');
+
+function billDto(bill: Awaited<ReturnType<typeof listTableBillsAction>>['bills'][number]): NativeTableBill {
+  return {
+    tableId: bill.tableId,
+    label: bill.tableNumber,
+    orders: bill.qrOrders.map((order) => ({
+      id: order.id,
+      number: order.orderNumber,
+      prepStatus: order.prepStatus,
+      totalSatang: satang(order.total),
+      lines: order.items.map((item) => ({
+        id: item.id,
+        name: item.productName,
+        detail: lineDetail(item.variantName, item.modifiers, item.note),
+        quantity: item.quantity,
+        totalSatang: satang(item.totalPrice),
+        voided: item.voided === true,
+      })),
+    })),
+    ticketSatang: satang(bill.ticketTotal),
+    ticketCount: bill.tickets.length,
+    grandTotalSatang: satang(bill.grandTotal),
+    waitingKitchen: bill.qrOrders.filter((order) => order.prepStatus === 'new').length,
+  };
+}
+
+function kitchenDto(order: QrOrderView): NativeKitchenOrder {
+  return {
+    id: order.id,
+    number: order.orderNumber,
+    tableLabel: order.tableNumber ?? null,
+    prepStatus: order.prepStatus as NativePrepStatus,
+    createdAt: order.createdAt,
+    note: order.note ?? null,
+    lines: order.items.map((item) => ({
+      id: item.id,
+      name: item.productName,
+      detail: lineDetail(item.variantName, item.modifiers, item.note),
+      quantity: item.quantity,
+      station: item.kitchenStationName ?? null,
+      voided: item.voided === true,
+    })),
+  };
+}
+
+const codDto = (item: { id: string; orderCode: string; riderUserId: string | null; riderName: string | null; amount: number }): NativeCodHeld => ({
+  id: item.id,
+  code: item.orderCode,
+  riderUserId: item.riderUserId,
+  riderName: item.riderName,
+  amountSatang: satang(item.amount),
+});
+
+/**
+ * ตั๋วครัวตามสถานีของออเดอร์ (ส่งเข้าโต๊ะ/ขายหน้าร้าน) — แบ่งรายการด้วยตัวเดียวกับเว็บ (buildStationTicketJobs)
+ * แอปวาดตั๋วเป็นภาพ จองที่ kitchen-claim แล้วพิมพ์เข้าเครื่องของสถานีทาง LAN เอง (ร้านโหมดพิมพ์ตรง)
+ */
+async function stationTickets(scope: ParityScope, orderId: string): Promise<NativeStationTickets | Result> {
+  const settings = await getReceiptSettings(scope.storeId);
+  const dots = settings.data?.paperWidth === '80mm' ? 576 : 384;
+  if (!settings.data?.autoPrintStationTickets) return { mode: 'off', dots, tickets: [], unrouted: 0 };
+  if ((await getStorePrintMode(scope.storeId)) !== 'direct') return { mode: 'hub', dots, tickets: [], unrouted: 0 };
+  const order = await getOrder(orderId);
+  if (order.error || !order.data) return fail('ไม่พบออเดอร์', 404);
+  if (order.data.storeId !== scope.storeId || order.data.organizationId !== scope.organizationId) return fail('ไม่พบออเดอร์ในร้านนี้', 404);
+  const [stations, products] = await Promise.all([
+    listKitchenStations(scope.storeId),
+    listProducts(scope.storeId, { productIds: [...new Set(order.data.items.map((item) => item.productId))] }),
+  ]);
+  if (stations.error || products.error) return fail('โหลดสถานีครัวไม่สำเร็จ', 502);
+  const stationOf = new Map((products.data ?? []).map((product) => [product.id, product.kitchenStationId]));
+  const printedAt = new Date().toISOString();
+  const { jobs, unroutedItemCount } = buildStationTicketJobs({
+    orderId: order.data.id,
+    orderNumber: order.data.orderNumber,
+    tableNumber: order.data.tableNumber ?? undefined,
+    paperWidth: dots === 576 ? '80mm' : '58mm',
+    printedAt,
+    items: order.data.items.map((item) => ({
+      name: item.productName,
+      variantName: item.variantName,
+      modifierNames: item.modifiers.map((modifier) => modifier.option.name),
+      quantity: item.quantity,
+      note: item.note,
+      kitchenStationId: stationOf.get(item.productId),
+    })),
+    stations: (stations.data ?? []).filter((station) => station.isActive).map((station) => ({ id: station.id, name: station.name, printerId: station.printerId })),
+  });
+  return {
+    mode: 'direct',
+    dots,
+    unrouted: unroutedItemCount,
+    tickets: jobs.flatMap((job) =>
+      job.sourceKey
+        ? [{
+            sourceKey: job.sourceKey,
+            stationName: job.stationName,
+            orderNumber: order.data!.orderNumber,
+            tableLabel: order.data!.tableNumber ?? null,
+            printedAt,
+            items: job.receipt.items.map((item) => ({
+              name: item.name,
+              detail: [item.variantName, ...(item.modifierNames ?? [])].filter(Boolean).join(' · '),
+              quantity: item.quantity,
+              note: item.note ?? '',
+            })),
+          }]
+        : [],
+    ),
+  };
+}
+
+/** ส่งต่อไป route พิมพ์ตรงเดิมของเว็บ (ตรวจออเดอร์/สถานี/เครื่องพิมพ์ และจองกันซ้ำชุดเดียวกัน) */
+async function forwardPrintRoute(route: (req: NextRequest) => Promise<Response>, path: string, body: unknown): Promise<Result> {
+  const response = await route(new NextRequest(`http://native.local${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }));
+  return { body: await response.json().catch(() => ({ error: 'ตอบกลับไม่ถูกต้อง' })), status: response.status };
+}
+
+function onlineDto(order: Awaited<ReturnType<typeof listOnlineOrdersAction>>['orders'][number]): NativeOnlineOrder {
+  const next = nextStatuses(order.status, order.fulfillment, order.paymentMethod);
+  return {
+    id: order.id,
+    code: order.orderCode,
+    status: order.status,
+    statusLabel: order.statusLabel,
+    fulfillment: order.fulfillment,
+    paymentMethod: order.paymentMethod,
+    customerName: order.customerName,
+    customerPhone: order.customerPhone,
+    address: order.address,
+    addressNote: order.addressNote,
+    mapUrl: order.mapUrl,
+    pickupAt: order.pickupAt,
+    note: order.note,
+    items: order.items.map((item) => ({ name: item.name, detail: item.detail, quantity: item.quantity, totalSatang: satang(item.totalPrice) })),
+    totalSatang: satang(order.total),
+    billClosed: order.billClosed,
+    riderName: order.riderName,
+    codCashPendingSatang: order.codCashPending === null ? null : satang(order.codCashPending),
+    createdAt: order.createdAt,
+    // รับแล้วแต่บิลยังไม่ปิด (ขั้นปิดบิลค้าง) — ให้กดรับซ้ำเพื่อทำขั้นที่ค้างต่อ ก่อนเลื่อนสถานะอื่น
+    next: order.status === 'accepted' && order.orderId !== null && !order.billClosed && order.paymentMethod === 'beam' ? ['accepted'] : next,
+  };
+}
+
+/**
+ * บรรทัดใช้แพ็ก: ราคา = ส่วนต่างตัวเลือก/ขนาดที่แพ็กไม่ครอบคลุม (สูตรเดียวกับ createPosOrderCore ฝั่งเว็บ)
+ * ต้องคิดตรงกันทุกจุด ไม่งั้นยอดที่แอปตรวจไม่ตรงกับยอดที่สร้างบิลจริง
+ */
+export async function applyPassLines(cart: Cart, lines: Array<{ passId?: string | null }>, storeId: string): Promise<Cart> {
+  if (!lines.some((line) => line.passId)) return cart;
+  const covered = new Map<string, { optionIds: string[]; variantIds: string[] }>();
+  const items = [];
+  for (const [index, item] of cart.items.entries()) {
+    const passId = lines[index]?.passId;
+    if (!passId) { items.push(item); continue; }
+    if (!id.safeParse(passId).success) throw new Error('แพ็กไม่ถูกต้อง');
+    const coverKey = `${passId}|${item.productId}`;
+    let cover = covered.get(coverKey);
+    if (!cover) {
+      const result = await getPassCoveredOptions(passId, storeId, item.productId);
+      if (result.error !== null) throw new Error(result.error);
+      cover = result.data;
+      covered.set(coverKey, cover);
+    }
+    const extra = passLineExtraPrice({
+      variant: item.variant ? { id: item.variant.id, priceAdjustment: item.variant.priceAdjustment } : null,
+      modifierOptions: item.modifiers.map((modifier) => ({ id: modifier.option.id, priceAdjustment: modifier.option.priceAdjustment })),
+      coveredVariantIds: cover.variantIds,
+      coveredOptionIds: cover.optionIds,
+    });
+    items.push({
+      ...item,
+      key: `pass:${passId}:${item.productId}:${item.variant?.id ?? ''}:${item.modifiers.map((modifier) => modifier.option.id).sort().join(',')}:${item.note ?? ''}`,
+      unitPrice: extra,
+      totalPrice: Math.round(extra * item.quantity * 100) / 100,
+      prepaidPassId: passId,
+    });
+  }
+  const subtotal = items.reduce((sum, item) => sum + satang(item.totalPrice), 0) / 100;
+  return { ...cart, items, subtotal, total: subtotal };
+}
+
+async function log(scope: ParityScope, action: string, message: string, context: Record<string, unknown>, level: 'info' | 'warn' = 'info') {
+  await logSystemEvent({ level, source: 'native-pos.parity', action, message, organizationId: scope.organizationId, storeId: scope.storeId, actorUserId: scope.userId, context }).catch(() => undefined);
+}
+
+export async function nativeParity(operation: string, method: string, url: URL, body: unknown, scope: ParityScope): Promise<Result | null> {
+  if (!parityOperations.has(operation)) return null;
+  if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
+  if (!scope.can('pos.use') && !['kitchen-orders', 'kitchen-status', 'kitchen-reject'].includes(operation)) return fail('ไม่มีสิทธิ์ใช้งาน POS', 403);
+
+  switch (operation) {
+    case 'parity-config':
+      return ok(await parityConfig(scope));
+
+    // N1 — พร้อมเพย์ QR ของร้าน: แคชเชียร์ตรวจเงินเข้าแล้วกดยืนยัน (checkout method qr_promptpay)
+    case 'promptpay-qr': {
+      const parsed = z.object({ totalSatang: money.min(100) }).strict().safeParse(body);
+      if (!parsed.success) return fail('ยอด QR ไม่ถูกต้อง');
+      const promptpayId = await storePromptPayId(scope.storeId, scope.organizationId);
+      if (!promptpayId) return fail('ร้านยังไม่ได้ตั้งพร้อมเพย์สำหรับ POS', 409);
+      const payload = buildPromptPayPayload({ recipientId: promptpayId, amount: parsed.data.totalSatang / 100 });
+      const qr: NativePromptPayQr = { imageUri: await qrImage(payload), totalSatang: parsed.data.totalSatang };
+      return ok({ qr });
+    }
+
+    // N2 — โต๊ะ
+    case 'tables': {
+      const result = await listTablesForOpenAction();
+      if (result.error) return fail(result.error, 400);
+      return ok({ tables: result.tables.map(tableDto), noExpiryDefault: result.noExpiryDefault });
+    }
+    case 'table-open': {
+      const parsed = z.object({ tableId: id }).strict().safeParse(body);
+      if (!parsed.success) return fail('โต๊ะไม่ถูกต้อง');
+      const tables = await listTablesForOpenAction();
+      const table = tables.tables.find((candidate) => candidate.id === parsed.data.tableId);
+      if (!table) return fail('ไม่พบโต๊ะ', 404);
+      const result = await openTableAction(parsed.data.tableId, { noExpiry: tables.noExpiryDefault });
+      if (result.error) return fail(result.error, 409);
+      const opened: NativeTableOpen = {
+        tableId: table.id,
+        label: table.label ?? table.number,
+        qrUrl: result.qrUrl,
+        qrImageUri: result.qrUrl ? await qrImage(result.qrUrl) : null,
+        expiresAt: result.expiresAt,
+      };
+      await log(scope, 'tableOpen', `เปิดโต๊ะ ${opened.label} จากแอป`, { tableId: table.id });
+      return ok({ table: opened });
+    }
+    case 'table-close': {
+      const parsed = z.object({ tableId: id }).strict().safeParse(body);
+      if (!parsed.success) return fail('โต๊ะไม่ถูกต้อง');
+      const result = await closeTableAction(parsed.data.tableId);
+      if (result.error) return fail(result.error, 409);
+      await log(scope, 'tableClose', 'ปิดโต๊ะจากแอป', { tableId: parsed.data.tableId });
+      return ok({ closed: true });
+    }
+    case 'table-add': {
+      const parsed = z.object({ tableId: id, operationId: z.string().uuid(), lines: z.array(lineSchema).min(1).max(100) }).strict().safeParse(body);
+      if (!parsed.success) return fail('รายการส่งเข้าโต๊ะไม่ถูกต้อง');
+      const result = await addItemsToTableAction(
+        parsed.data.tableId,
+        parsed.data.lines.map((line) => ({
+          productId: line.productId,
+          ...(line.variantId ? { variantId: line.variantId } : {}),
+          modifierOptionIds: line.optionIds,
+          quantity: line.quantity,
+          ...(line.note.trim() ? { note: line.note.trim() } : {}),
+        })),
+        `native-${parsed.data.operationId}`,
+      );
+      if (result.error || !result.orderId || !result.orderNumber) {
+        await log(scope, 'tableAdd', `ส่งรายการเข้าโต๊ะไม่สำเร็จ: ${result.error ?? 'ไม่มีเลขออเดอร์'}`, { tableId: parsed.data.tableId }, 'warn');
+        return fail(result.error ?? 'ส่งรายการเข้าโต๊ะไม่สำเร็จ', 409);
+      }
+      await log(scope, 'tableAdd', `ส่งรายการเข้าโต๊ะจากแอป ออเดอร์ ${result.orderNumber}`, { tableId: parsed.data.tableId, orderId: result.orderId });
+      const sent: NativeTableSendResult = { orderId: result.orderId, orderNumber: result.orderNumber };
+      return ok(sent);
+    }
+    case 'table-bills': {
+      const result = await listTableBillsAction();
+      if (result.error) return fail(result.error, 400);
+      return ok({ bills: result.bills.map(billDto) });
+    }
+    case 'table-settle': {
+      const parsed = z.object({ tableId: id, method: z.enum(['cash', 'qr_promptpay']), expectedTotalSatang: money.min(1), receivedSatang: money.optional() }).strict().safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลเก็บเงินโต๊ะไม่ถูกต้อง');
+      // ยอดโต๊ะเปลี่ยนได้ตลอด (ลูกค้าสั่งเพิ่มทาง QR) — เก็บเงินเฉพาะเมื่อยอดตรงกับที่แคชเชียร์เห็น
+      const bills = await listTableBillsAction();
+      if (bills.error) return fail(bills.error, 502);
+      const bill = bills.bills.find((candidate) => candidate.tableId === parsed.data.tableId);
+      if (!bill) return fail('โต๊ะนี้ไม่มีบิลค้าง', 404);
+      if (satang(bill.grandTotal) !== parsed.data.expectedTotalSatang) return fail('ยอดโต๊ะเปลี่ยน กรุณาโหลดบิลโต๊ะใหม่ก่อนเก็บเงิน', 409);
+      if (parsed.data.method === 'cash' && (parsed.data.receivedSatang ?? 0) < parsed.data.expectedTotalSatang) return fail('เงินรับยังไม่ครบ');
+      if (parsed.data.method === 'qr_promptpay' && !(await storePromptPayId(scope.storeId, scope.organizationId))) return fail('ร้านยังไม่ได้ตั้งพร้อมเพย์สำหรับ POS', 409);
+      const result = await settleWholeTableAction(parsed.data.tableId, parsed.data.method, { qrPaymentVerified: parsed.data.method === 'qr_promptpay' });
+      if (result.error) {
+        await log(scope, 'tableSettle', `เก็บเงินโต๊ะไม่สำเร็จ: ${result.error}`, { tableId: parsed.data.tableId, settledCount: result.settledCount }, 'warn');
+        return { body: { error: result.error, settledCount: result.settledCount }, status: 409 };
+      }
+      await log(scope, 'tableSettle', `เก็บเงินโต๊ะ ${bill.tableNumber} จากแอป`, { tableId: parsed.data.tableId, method: parsed.data.method, total: result.total });
+      const settled: NativeTableSettleResult = { settledCount: result.settledCount, totalSatang: satang(result.total), closed: result.closed };
+      return ok(settled);
+    }
+    case 'table-void-item': {
+      const parsed = z.object({ orderId: id, itemId: id, reason }).strict().safeParse(body);
+      if (!parsed.success) return fail('รายการไม่ถูกต้อง');
+      const result = await voidTableQrItemAction(parsed.data.orderId, parsed.data.itemId, parsed.data.reason);
+      if (result.error) return fail(result.error, 409);
+      return ok({ voided: true });
+    }
+
+    // N3 — คิวครัว (กติกาเดียวกับหน้า "ออเดอร์ QR": ผูกสถานี = เห็นเฉพาะสถานีตัวเอง)
+    case 'kitchen-orders': {
+      if (!scope.can('orders.manage_qr')) return fail('ไม่มีสิทธิ์ดูคิวครัว', 403);
+      const [orders, stationScope] = await Promise.all([
+        listActiveQrOrders(scope.storeId),
+        resolveKitchenStationScope(scope.storeId, scope.userId, scope.role),
+      ]);
+      if (orders.error) return fail(orders.error.userMessage, 502);
+      const visible = stationScope.canSeeAll ? orders.data ?? [] : filterQrOrdersForStations(orders.data ?? [], stationScope.stationIds);
+      const queue: NativeKitchenQueue = {
+        orders: visible.filter((order) => !order.tableBill && ['new', 'preparing', 'ready'].includes(order.prepStatus)).map(kitchenDto),
+        canChangeWholeOrder: stationScope.canSeeAll,
+      };
+      return ok(queue);
+    }
+    case 'kitchen-status': {
+      if (!scope.can('orders.manage_qr')) return fail('ไม่มีสิทธิ์จัดการคิวครัว', 403);
+      const parsed = z.object({ orderId: id, prepStatus: z.enum(['preparing', 'ready', 'served']) }).strict().safeParse(body);
+      if (!parsed.success) return fail('สถานะไม่ถูกต้อง');
+      const result = await updatePrepStatusAction(parsed.data.orderId, parsed.data.prepStatus);
+      if (result.error) return fail(result.error, 409);
+      return ok({ updated: true });
+    }
+    case 'kitchen-reject': {
+      if (!scope.can('orders.manage_qr')) return fail('ไม่มีสิทธิ์จัดการคิวครัว', 403);
+      const parsed = z.object({ orderId: id, reason }).strict().safeParse(body);
+      if (!parsed.success) return fail('ออเดอร์ไม่ถูกต้อง');
+      const result = await rejectQrOrderAction(parsed.data.orderId, parsed.data.reason);
+      if (result.error) return fail(result.error, 409);
+      return ok({ rejected: result.rejected });
+    }
+    case 'kitchen-tickets': {
+      const parsed = z.object({ orderId: id }).strict().safeParse(body);
+      if (!parsed.success) return fail('ออเดอร์ไม่ถูกต้อง');
+      const result = await stationTickets(scope, parsed.data.orderId);
+      return 'status' in result ? result : ok(result);
+    }
+    case 'kitchen-claim':
+      return forwardPrintRoute(directClaimRoute, '/api/print/direct-claim', body);
+    case 'kitchen-result':
+      return forwardPrintRoute(directResultRoute, '/api/print/direct-result', body);
+
+    // N4 — ออเดอร์ออนไลน์ / เดลิเวอรีร้าน / เก็บเงินปลายทาง
+    case 'online-orders': {
+      const result = await listOnlineOrdersAction();
+      if (result.error) return fail(result.error, 403);
+      const pending = await pendingOnlineOrdersAction();
+      const queue: NativeOnlineQueue = {
+        orders: result.orders.filter((order) => !['awaiting_payment', 'expired', 'refunded'].includes(order.status)).map(onlineDto),
+        cashHeld: pending.cashHeld.map(codDto),
+      };
+      return ok(queue);
+    }
+    case 'online-pending': {
+      const result = await pendingOnlineOrdersAction();
+      if (result.error) return fail(result.error, 403);
+      const pending: NativeOnlinePending = { waiting: result.orders.length, codes: result.orders.slice(0, 5).map((order) => order.orderCode), cashHeld: result.cashHeld.map(codDto) };
+      return ok(pending);
+    }
+    case 'online-riders': {
+      const result = await listRiderCandidatesAction();
+      if (result.error) return fail(result.error, 403);
+      const riders: NativeRider[] = result.riders.map((rider) => ({ userId: rider.userId, name: rider.name, onShift: rider.onShift }));
+      return ok({ riders });
+    }
+    case 'online-accept': {
+      const parsed = z.object({ id }).strict().safeParse(body);
+      if (!parsed.success) return fail('ไม่พบออเดอร์');
+      const result = await acceptOnlineOrderAction(parsed.data.id);
+      if (!result.ok) return fail(result.error ?? 'รับออเดอร์ไม่สำเร็จ', 409);
+      return ok({ orderId: result.orderId, orderNumber: result.orderNumber });
+    }
+    case 'online-status': {
+      const parsed = z.object({
+        id,
+        to: z.enum(['preparing', 'ready', 'out_for_delivery', 'completed', 'refund_pending', 'refunded', 'delivery_failed']),
+        reason,
+        riderUserId: id.optional(),
+        codMethod: z.enum(['cash', 'bank_transfer']).optional(),
+      }).strict().safeParse(body);
+      if (!parsed.success) return fail('สถานะไม่ถูกต้อง');
+      const result = await updateOnlineOrderStatusAction(parsed.data.id, parsed.data.to as OnlineOrderStatus, parsed.data.reason, parsed.data.riderUserId, parsed.data.codMethod);
+      if (!result.ok) return fail(result.error ?? 'เปลี่ยนสถานะไม่สำเร็จ', 409);
+      return ok({ updated: true });
+    }
+    case 'cod-settle': {
+      const parsed = z.object({ id }).strict().safeParse(body);
+      if (!parsed.success) return fail('ไม่พบออเดอร์');
+      const result = await settleCodCashAction(parsed.data.id);
+      if (!result.ok) return fail(result.error ?? 'รับเงินไม่สำเร็จ', 409);
+      return ok({ settled: true });
+    }
+    case 'cod-settle-rider': {
+      const parsed = z.object({ anchorId: id }).strict().safeParse(body);
+      if (!parsed.success) return fail('ไม่พบออเดอร์');
+      const result = await settleRiderCodCashAction(parsed.data.anchorId);
+      if (!result.ok && result.settledCount === 0) return fail(result.error ?? 'รับเงินไม่สำเร็จ', 409);
+      return ok({ settledCount: result.settledCount, settledSatang: satang(result.settledAmount), failed: result.failed });
+    }
+
+    // N5 — รหัสสมาชิก (ระดับ + คูปองตามระดับ) และแพ็กซื้อล่วงหน้า
+    case 'member-verify': {
+      const parsed = z.object({ code: z.string().trim().min(4).max(20) }).strict().safeParse(body);
+      if (!parsed.success) return fail('รหัสสมาชิกต้องเป็นตัวเลข 6 หลัก');
+      const result = await verifyPosMemberCodeAction(parsed.data.code);
+      if (result.error || !result.customer || !result.verification) return fail(result.error ?? 'ยืนยันรหัสไม่สำเร็จ', 409);
+      const phone = result.customer.phone ?? '';
+      const verified: NativeMemberVerification = {
+        customer: { id: result.customer.id, name: result.customer.name, phoneHint: phone ? `••••${phone.slice(-4)}` : '' },
+        verificationId: result.verification.verificationId,
+        expiresAt: result.verification.expiresAt,
+        tier: result.verification.tier ? { name: result.verification.tier.name, color: result.verification.tier.color } : null,
+        tierCoupons: result.verification.tierCoupons.map((coupon) => ({
+          code: coupon.code,
+          name: coupon.name,
+          remaining: coupon.remaining,
+          minSubtotalSatang: satang(coupon.minSubtotal),
+          label: coupon.discountType === 'percentage' ? `ลด ${coupon.discountValue}%` : `ลด ฿${coupon.discountValue}`,
+        })),
+      };
+      return ok(verified);
+    }
+    case 'member-passes': {
+      const verificationId = url.searchParams.get('verificationId') ?? '';
+      if (!id.safeParse(verificationId).success) return fail('รหัสยืนยันสมาชิกไม่ถูกต้อง');
+      const result = await listPosMemberPassesAction(verificationId);
+      if (result.error) return fail(result.error, 409);
+      const passes: NativeMemberPass[] = result.passes.map((pass) => ({
+        id: pass.id,
+        planName: pass.planName,
+        creditsRemaining: pass.creditsRemaining,
+        creditsTotal: pass.creditsTotal,
+        expiresAt: pass.expiresAt,
+        usableHere: pass.usableHere,
+        productIds: pass.productIds,
+      }));
+      return ok({ passes });
+    }
+  }
+  return fail('ไม่พบรายการที่เรียก', 404);
+}

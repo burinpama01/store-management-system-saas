@@ -23,17 +23,18 @@ import { findNativeOrderId, nativeOperationKey, cancelNativeOperation } from '@/
 import { getOrder } from '@/modules/pos/order-repository';
 import { nativeWorkflow, workflowOperations } from '@/modules/native-pos/workflow';
 import {nativeLoyalty,loyaltyOperations} from '@/modules/native-pos/loyalty';
+import { applyPassLines, nativeParity, parityOperations, storePromptPayId } from '@/modules/native-pos/parity';
 
 export const runtime = 'nodejs';
 const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 // PostgreSQL UUID columns also contain legacy IDs without RFC version/variant bits.
 const databaseId = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-const linesSchema = z.array(z.object({ productId: databaseId, variantId: databaseId.nullable(), optionIds: z.array(databaseId).max(50), quantity: z.number().int().min(1).max(999), note: z.string().max(500) }).strict()).min(1).max(100);
-const salesShape = { customerId: databaseId.nullable().optional(), couponCode: z.string().trim().max(80).nullable().optional(), manualDiscountSatang: z.number().int().min(0).max(10000000000).optional() };
+const linesSchema = z.array(z.object({ productId: databaseId, variantId: databaseId.nullable(), optionIds: z.array(databaseId).max(50), quantity: z.number().int().min(1).max(999), note: z.string().max(500), passId: databaseId.nullable().optional() }).strict()).min(1).max(100);
+const salesShape = { customerId: databaseId.nullable().optional(), couponCode: z.string().trim().max(80).nullable().optional(), manualDiscountSatang: z.number().int().min(0).max(10000000000).optional(), memberVerificationId: databaseId.nullable().optional() };
 const quoteSchema = z.object({ lines: linesSchema, ...salesShape }).strict();
 const beamPrepareSchema = quoteSchema.extend({ operationId: z.string().uuid(), expectedTotalSatang: z.number().int().min(100).max(10000000000) }).strict();
 const beamStatusSchema = z.object({ operationId:z.string().uuid(),gatewayPaymentId:databaseId,expectedTotalSatang:z.number().int().min(100).max(10000000000) }).strict();
-const checkoutSchema = z.object({ operationId: z.string().uuid(), expectedTotalSatang: z.number().int().min(0).max(10000000000), method: z.enum(['cash', 'bank_transfer','beam']), gatewayPaymentId:databaseId.optional(), receivedSatang: z.number().int().min(0).max(10000000000), lines: linesSchema, ...salesShape }).strict().refine(v=>v.method==='beam'?!!v.gatewayPaymentId:!v.gatewayPaymentId);
+const checkoutSchema = z.object({ operationId: z.string().uuid(), expectedTotalSatang: z.number().int().min(0).max(10000000000), method: z.enum(['cash', 'bank_transfer','beam','qr_promptpay']), gatewayPaymentId:databaseId.optional(), receivedSatang: z.number().int().min(0).max(10000000000), lines: linesSchema, ...salesShape }).strict().refine(v=>v.method==='beam'?!!v.gatewayPaymentId:!v.gatewayPaymentId);
 function orderDto(order: Order): NativeOrder {
   return { id: order.id, number: order.orderNumber, status: order.status, totalSatang: satang(order.total), createdAt: order.createdAt,
     lines: order.items.map(item => ({ key: item.id, productId: item.productId, name: item.productName, quantity: item.quantity, unitSatang: satang(item.unitPrice), variantId: item.variantId ?? null, optionIds: item.modifiers.map(m => m.option.id), note: item.note ?? '' })) };
@@ -84,6 +85,18 @@ async function handle(request: Request, context: { params: Promise<{ operation: 
           try { workflowBody = JSON.parse(raw); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
         }
         const result = await nativeWorkflow(operation, request.method, new URL(request.url), workflowBody, { storeId, organizationId: ctx.organizationId, storeTimezone: ctx.storeTimezone, userId: data.user.id, canRecord: resolved.can('cashflow.record') });
+        if (result) return json(result.body, result.status);
+      }
+      if (parityOperations.has(operation)) {
+        if (ctx.storeId !== storeId) return json({ error: 'บริบทร้านไม่ตรงกับร้านที่เลือก' }, 403);
+        let parityBody: unknown;
+        if (request.method === 'POST') {
+          if (Number(request.headers.get('content-length') ?? 0) > 64000) return json({ error: 'ข้อมูลใหญ่เกินขอบเขต' }, 413);
+          const raw = await request.text();
+          if (raw.length > 64000) return json({ error: 'ข้อมูลใหญ่เกินขอบเขต' }, 413);
+          try { parityBody = JSON.parse(raw); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
+        }
+        const result = await nativeParity(operation, request.method, new URL(request.url), parityBody, { storeId, organizationId: ctx.organizationId, userId: data.user.id, role: ctx.role, can: permission => resolved.can(permission as Parameters<typeof resolved.can>[0]) });
         if (result) return json(result.body, result.status);
       }
       if (operation === 'bootstrap' && request.method === 'GET') {
@@ -153,7 +166,7 @@ async function handle(request: Request, context: { params: Promise<{ operation: 
         const products = await listProducts(storeId, { productIds: [...new Set(parsed.data.lines.map(l => l.productId))] });
         if (products.error) return json({ error: 'ตรวจราคาสินค้าไม่สำเร็จ' }, 502);
         try {
-          const cart = authoritativeCart(storeId, { ...parsed.data, operationId: '', expectedTotalSatang: 0, method: 'cash', receivedSatang: 0 }, products.data ?? []);
+          const cart = await applyPassLines(authoritativeCart(storeId, { ...parsed.data, operationId: '', expectedTotalSatang: 0, method: 'cash', receivedSatang: 0 }, products.data ?? []), parsed.data.lines, storeId);
           const result = await quoteNativeSale(cart, parsed.data, resolved.can('pos.discount'));
           if(operation==='beam-prepare'&&'operationId' in parsed.data&&'expectedTotalSatang' in parsed.data){
             if(result.quote.totalSatang!==parsed.data.expectedTotalSatang)return json({error:'ยอดเปลี่ยน กรุณาตรวจรายการ Beam เดิมก่อนเริ่มใหม่'},409);
@@ -185,20 +198,22 @@ async function handle(request: Request, context: { params: Promise<{ operation: 
         const products = await listProducts(storeId, { productIds: [...new Set(parsed.data.lines.map(line => line.productId))] });
         if (products.error) return json({ error: 'ตรวจสอบราคาสินค้าไม่สำเร็จ' }, 502);
         let cart: ReturnType<typeof authoritativeCart>;
-        try { cart = authoritativeCart(storeId, parsed.data, products.data ?? []); }
+        try { cart = await applyPassLines(authoritativeCart(storeId, parsed.data, products.data ?? []), parsed.data.lines, storeId); }
         catch (error) { return json({ error: error instanceof Error ? error.message : 'รายการสินค้าไม่พร้อมขาย', notCreated: true }, 400); }
         let sale: Awaited<ReturnType<typeof quoteNativeSale>>;
         try { sale = await quoteNativeSale(cart, parsed.data, resolved.can('pos.discount')); }
         catch (error) { return json({ error: error instanceof Error ? error.message : 'ตรวจยอดไม่สำเร็จ', notCreated: true }, 400); }
         if (sale.quote.totalSatang !== parsed.data.expectedTotalSatang) return json({ error: 'ราคาหรือคูปองเปลี่ยน กรุณาตรวจยอดใหม่ก่อนรับเงิน', notCreated: true }, 409);
         if (parsed.data.method === 'cash' && parsed.data.receivedSatang < sale.quote.totalSatang) return json({ error: 'เงินรับน้อยกว่ายอดบิล', notCreated: true }, 400);
+        if (sale.quote.totalSatang === 0 && parsed.data.method !== 'cash') return json({ error: 'บิลที่ใช้แพ็กทั้งบิลไม่มียอดชำระ ให้ยืนยันแบบเงินสด ฿0', notCreated: true }, 400);
+        if (parsed.data.method === 'qr_promptpay' && !(await storePromptPayId(storeId, ctx.organizationId))) return json({ error: 'ร้านยังไม่ได้ตั้งพร้อมเพย์สำหรับ POS', notCreated: true }, 409);
         if(parsed.data.method==='beam'){
           try{await requireFeature('byoPaymentGateway');}catch{return json({error:'แพ็กเกจนี้ไม่รองรับ Beam'},403);}
           try{const qr=await checkNativeBeam({storeId,organizationId:ctx.organizationId,userId:data.user.id},parsed.data.operationId,parsed.data.gatewayPaymentId!,sale.quote.totalSatang);if(qr.status!=='PAID')return json({error:'Beam ยังไม่ยืนยันรับเงิน กรุณาตรวจรายการเดิม'},409);}catch(error){return json({error:error instanceof Error?error.message:'ตรวจ Beam ไม่สำเร็จ'},409);}
         }
         const operationKey = nativeOperationKey(data.user.id, storeId, parsed.data.operationId);
-        const opts = { idempotencyKey: operationKey, paymentIdempotencyKey: operationKey, ...(parsed.data.method==='beam'?{beam:{gatewayPaymentId:parsed.data.gatewayPaymentId!}}:{}), ...(parsed.data.customerId ? { customerId: parsed.data.customerId } : {}), ...(sale.quote.couponCode ? { couponCode: sale.quote.couponCode, clientCouponDiscountAmount: sale.quote.couponDiscountSatang / 100 } : {}) };
-        const result = await withNativeRequestContext({ client, user: data.user, storeId, expectedTotalSatang: parsed.data.expectedTotalSatang }, () => checkoutAndPayAction(sale.cart, { method: parsed.data.method==='beam'?'other':parsed.data.method, amount: sale.quote.totalSatang / 100, receivedAmount: parsed.data.method === 'cash' ? parsed.data.receivedSatang / 100 : undefined, changeAmount: parsed.data.method === 'cash' ? (parsed.data.receivedSatang - sale.quote.totalSatang) / 100 : undefined }, opts));
+        const opts = { idempotencyKey: operationKey, paymentIdempotencyKey: operationKey, ...(parsed.data.method==='beam'?{beam:{gatewayPaymentId:parsed.data.gatewayPaymentId!}}:{}), ...(parsed.data.customerId ? { customerId: parsed.data.customerId } : {}), ...(parsed.data.memberVerificationId ? { memberVerificationId: parsed.data.memberVerificationId } : {}), ...(sale.quote.couponCode ? { couponCode: sale.quote.couponCode, clientCouponDiscountAmount: sale.quote.couponDiscountSatang / 100 } : {}) };
+        const result = await withNativeRequestContext({ client, user: data.user, storeId, expectedTotalSatang: parsed.data.expectedTotalSatang }, () => checkoutAndPayAction(sale.cart, { method: parsed.data.method==='beam'?'other':parsed.data.method, amount: sale.quote.totalSatang / 100, ...(parsed.data.method === 'qr_promptpay' ? { qrPaymentVerified: true } : {}), receivedAmount: parsed.data.method === 'cash' ? parsed.data.receivedSatang / 100 : undefined, changeAmount: parsed.data.method === 'cash' ? (parsed.data.receivedSatang - sale.quote.totalSatang) / 100 : undefined }, opts));
         return json({ ...result, order: result.order ? orderDto(result.order) : null });
       }
       if (operation === 'delivery-status') {

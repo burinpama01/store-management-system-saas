@@ -1,0 +1,131 @@
+// สัญญาข้อมูลระหว่างแอป StoreOS POS (native) กับ mobile API — ฟีเจอร์เทียบเว็บ v2 (N1–N5)
+// ตัวเลขเงินเป็นสตางค์ (จำนวนเต็ม) ทั้งหมด
+
+/** สวิตช์ฟีเจอร์ของร้านนี้ (คิดที่เซิร์ฟเวอร์ตามแพ็กเกจ/สิทธิ์/การตั้งค่า เหมือนหน้า POS เว็บ) */
+export interface NativeParityConfig {
+  promptpay: boolean;
+  tables: boolean;
+  kitchen: boolean;
+  /** ร้านเปิดพิมพ์ตั๋วครัวอัตโนมัติ + มีสถานีผูกเครื่องพิมพ์ */
+  stationTickets: boolean;
+  online: boolean;
+  memberCode: boolean;
+}
+
+export interface NativePromptPayQr { imageUri: string; totalSatang: number }
+
+export interface NativeTable {
+  id: string;
+  label: string;
+  occupied: boolean;
+  noExpiry: boolean;
+  expiresAt: string | null;
+  unpaidCount: number;
+  unpaidSatang: number;
+}
+
+export interface NativeTableOpen { tableId: string; label: string; qrUrl: string | null; qrImageUri: string | null; expiresAt: string | null }
+
+export interface NativeTableBillLine { id: string; name: string; detail: string; quantity: number; totalSatang: number; voided: boolean }
+export interface NativeTableBillOrder { id: string; number: string; prepStatus: string; totalSatang: number; lines: NativeTableBillLine[] }
+export interface NativeTableBill {
+  tableId: string;
+  label: string;
+  orders: NativeTableBillOrder[];
+  /** ตั๋ว POS ที่ผูกโต๊ะ (สร้างจากเว็บ) — แสดงยอดรวมให้รู้ว่าจะถูกเก็บเงินด้วย */
+  ticketSatang: number;
+  ticketCount: number;
+  grandTotalSatang: number;
+  /** ยังมีออเดอร์ที่ครัวยังไม่รับ — เก็บเงินไม่ได้จนกว่าครัวรับ/ปฏิเสธ */
+  waitingKitchen: number;
+}
+
+export interface NativeTableSendResult { orderId: string; orderNumber: string }
+export interface NativeTableSettleResult { settledCount: number; totalSatang: number; closed: boolean }
+
+export type NativePrepStatus = 'new' | 'preparing' | 'ready' | 'served' | 'done';
+export interface NativeKitchenOrder {
+  id: string;
+  number: string;
+  tableLabel: string | null;
+  prepStatus: NativePrepStatus;
+  createdAt: string;
+  note: string | null;
+  lines: Array<{ id: string; name: string; detail: string; quantity: number; station: string | null; voided: boolean }>;
+}
+export interface NativeKitchenQueue { orders: NativeKitchenOrder[]; canChangeWholeOrder: boolean }
+
+/** ตั๋วครัว 1 สถานี — แอปวาดเป็นภาพ แล้วจองที่ server (กันพิมพ์ซ้ำข้ามจอ) ก่อนพิมพ์เข้าเครื่องของสถานี */
+export interface NativeStationTicket {
+  sourceKey: string;
+  stationName: string;
+  orderNumber: string;
+  tableLabel: string | null;
+  printedAt: string;
+  items: Array<{ name: string; detail: string; quantity: number; note: string }>;
+}
+export interface NativeStationTickets {
+  mode: 'direct' | 'hub' | 'off';
+  dots: 384 | 576;
+  tickets: NativeStationTicket[];
+  /** จำนวนชิ้นที่ไม่มีสถานี/สถานีไม่มีเครื่องพิมพ์ */
+  unrouted: number;
+}
+export interface NativePrinterRef { id: string; host?: string; port?: number; usb?: unknown; feedLines?: number; ticketCopies?: number }
+export interface NativeStationClaim {
+  mode?: 'hub' | 'direct';
+  claim?: 'mine' | 'taken' | 'skip';
+  status?: string;
+  printer?: NativePrinterRef;
+  fallbackPrinter?: NativePrinterRef;
+  error?: string;
+}
+
+export type NativeOnlineStatus =
+  | 'awaiting_payment' | 'paid' | 'accepted' | 'preparing' | 'ready' | 'out_for_delivery' | 'completed'
+  | 'expired' | 'refund_pending' | 'refunded' | 'cod_pending' | 'delivery_failed';
+export interface NativeOnlineOrder {
+  id: string;
+  code: string;
+  status: NativeOnlineStatus;
+  statusLabel: string;
+  fulfillment: 'pickup' | 'delivery';
+  paymentMethod: 'beam' | 'cod';
+  customerName: string;
+  customerPhone: string;
+  address: string | null;
+  addressNote: string | null;
+  mapUrl: string | null;
+  pickupAt: string | null;
+  note: string | null;
+  items: Array<{ name: string; detail: string; quantity: number; totalSatang: number }>;
+  totalSatang: number;
+  billClosed: boolean;
+  riderName: string | null;
+  codCashPendingSatang: number | null;
+  createdAt: string;
+  /** สถานะถัดไปที่กดได้ (รวม accepted = รับออเดอร์) */
+  next: NativeOnlineStatus[];
+}
+export interface NativeCodHeld { id: string; code: string; riderUserId: string | null; riderName: string | null; amountSatang: number }
+export interface NativeOnlineQueue { orders: NativeOnlineOrder[]; cashHeld: NativeCodHeld[] }
+export interface NativeOnlinePending { waiting: number; codes: string[]; cashHeld: NativeCodHeld[] }
+export interface NativeRider { userId: string; name: string; onShift: boolean }
+
+export interface NativeMemberTierCoupon { code: string; name: string; remaining: number; minSubtotalSatang: number; label: string }
+export interface NativeMemberVerification {
+  customer: { id: string; name: string; phoneHint: string };
+  verificationId: string;
+  expiresAt: string;
+  tier: { name: string; color: string } | null;
+  tierCoupons: NativeMemberTierCoupon[];
+}
+export interface NativeMemberPass {
+  id: string;
+  planName: string;
+  creditsRemaining: number;
+  creditsTotal: number;
+  expiresAt: string | null;
+  usableHere: boolean;
+  productIds: string[];
+}

@@ -4,12 +4,16 @@ import { getCustomerById } from '@/modules/customers/repository';
 import type { Cart } from '@/modules/pos/types';
 import type { NativeSalesInput, NativeSaleQuote } from './contracts';
 import { satang } from './catalog';
+import { cartHasPassItems } from '@/modules/prepaid-passes/rules';
 
 /** Preview only: checkout and its SQL transaction independently revalidate. */
 export async function quoteNativeSale(original: Cart, input: NativeSalesInput, canDiscount: boolean): Promise<{ cart: Cart; quote: NativeSaleQuote }> {
   const manual = input.manualDiscountSatang ?? 0;
   if (!Number.isSafeInteger(manual) || manual < 0 || manual > satang(original.subtotal)) throw new Error('ส่วนลดไม่ถูกต้อง');
   if (manual > 0 && !canDiscount) throw new Error('ไม่มีสิทธิ์ลดราคา');
+  const passBill = cartHasPassItems(original);
+  // ใช้แพ็กต้องยืนยันรหัสสมาชิก (ลูกค้าเปิดรหัส 6 หลักจากหน้าสมาชิก) — ปิดบิลจะตรวจซ้ำอีกชั้น
+  if (passBill && (!input.memberVerificationId || !input.customerId)) throw new Error('ใช้แพ็กต้องยืนยันรหัสสมาชิกของลูกค้าก่อน');
   if (input.customerId) {
     await requireFeature('loyaltyPoints');
     const customer = await getCustomerById(original.storeId, input.customerId);
@@ -26,6 +30,7 @@ export async function quoteNativeSale(original: Cart, input: NativeSalesInput, c
     couponCode = coupon.normalizedCode;
   }
   const total = satang(cart.total) - couponDiscount;
-  if (total <= 0) throw new Error('บิลยอดศูนย์ให้ทำบนเว็บก่อน');
+  if (total < 0 || (total === 0 && !passBill)) throw new Error('บิลยอดศูนย์ให้ทำบนเว็บก่อน');
+  if (total === 0 && couponCode) throw new Error('บิลที่ใช้แพ็กทั้งบิลใช้คูปองร่วมไม่ได้ — ล้างคูปองก่อน');
   return { cart, quote: { subtotalSatang: satang(original.subtotal), manualDiscountSatang: manual, couponDiscountSatang: couponDiscount, totalSatang: total, couponCode } };
 }
