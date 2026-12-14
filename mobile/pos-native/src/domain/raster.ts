@@ -38,3 +38,32 @@ export function rasterEscPos(input: { width: number; height: number; channels: n
   chunks.push(27, 100, 4); if (cut) chunks.push(29, 86, 1);
   return Uint8Array.from(chunks);
 }
+/**
+ * iOS view-shot renders at the screen scale (2x/3x), so a 384-dot paper view comes back 768/1152
+ * pixels wide. Area-average it down to the printer width as 8-bit gray on white; a capture that is
+ * already `dots` wide is returned unchanged. Never upscales a narrower image.
+ */
+export function fitToPrinterWidth<T extends { width: number; height: number; channels: number; depth: number; data: ArrayLike<number> }>(input: T, dots: number): T | { width: number; height: number; channels: 1; depth: 8; data: Uint8Array } {
+  const { width, height, channels, depth, data } = input;
+  if (width === dots) return input;
+  if (depth !== 8 || ![1, 2, 3, 4].includes(channels) || width < dots || height < 1 || data.length !== width * height * channels) throw new Error('ภาพใบพิมพ์มีขนาดหรือรูปแบบไม่ตรงกับเครื่องพิมพ์');
+  const ratio = width / dots; const outHeight = Math.max(1, Math.round(height / ratio));
+  if (outHeight > 10000) throw new Error('ใบพิมพ์ยาวเกินไป');
+  const gray = (o: number) => {
+    const alpha = channels === 2 || channels === 4 ? data[o + channels - 1] / 255 : 1;
+    const g = channels < 3 ? data[o] : .299 * data[o] + .587 * data[o + 1] + .114 * data[o + 2];
+    return g * alpha + 255 * (1 - alpha);
+  };
+  const out = new Uint8Array(dots * outHeight);
+  const yRatio = height / outHeight;
+  for (let oy = 0; oy < outHeight; oy++) {
+    const y0 = Math.floor(oy * yRatio); const y1 = Math.max(y0 + 1, Math.min(height, Math.floor((oy + 1) * yRatio)));
+    for (let ox = 0; ox < dots; ox++) {
+      const x0 = Math.floor(ox * ratio); const x1 = Math.max(x0 + 1, Math.min(width, Math.floor((ox + 1) * ratio)));
+      let sum = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) sum += gray((y * width + x) * channels);
+      out[oy * dots + ox] = Math.round(sum / ((y1 - y0) * (x1 - x0)));
+    }
+  }
+  return { width: dots, height: outHeight, channels: 1, depth: 8, data: out };
+}
