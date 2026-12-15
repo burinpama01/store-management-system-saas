@@ -65,5 +65,7 @@ export const ReceiptPaper = forwardRef<View, ReceiptPaperProps>(function Receipt
       <Text style={{ color: '#000', fontSize: small, lineHeight: small * 1.45, textAlign: 'center' }}>ใช้ได้ถึง {new Date(claim.expiresAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' })}</Text>
     </View> : null}
     <View style={{ marginTop: 14 }}>{centered(header?.footerText || 'ขอบคุณที่ใช้บริการ', small)}</View>
+    {/* Every receipt printed from the app carries the StoreOS credit. */}
+    <Text style={{ color: '#000', fontSize: small - 3, lineHeight: (small - 3) * 1.45, textAlign: 'center', marginTop: 10 }}>Powered by StoreOS</Text>
   </View>;
 });
