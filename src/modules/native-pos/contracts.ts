@@ -10,6 +10,8 @@ export interface NativeLine {
   key: string; productId: string; name: string; quantity: number; unitSatang: number;
   variantId: string | null; optionIds: string[]; note: string;
   choiceLabel?: string;
+  /** ตัวเลือกเสริมพร้อมราคาต่อหน่วย (ใบเสร็จ) — เฉพาะบิลที่บันทึกแล้ว */
+  choices?: { name: string; priceSatang: number }[];
   /** บรรทัดใช้แพ็กซื้อล่วงหน้า (เซิร์ฟเวอร์คิดราคาเฉพาะตัวเลือกที่แพ็กไม่ครอบคลุม) */
   passId?: string | null;
 }

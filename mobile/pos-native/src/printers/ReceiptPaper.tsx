@@ -3,6 +3,7 @@ import { Image, Text, View } from 'react-native';
 import type { NativeOrderDetail } from '../../../../src/modules/native-pos/workflow-contracts';
 import type { NativeReceiptHeader } from '../../../../src/modules/native-pos/parity-contracts';
 import { receiptLogoSize } from '../domain/receipt-logo';
+import { receiptLineView } from '../domain/receipt-lines';
 
 const money = (n: number) => `฿${(n / 100).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const METHOD: Record<string, string> = { cash: 'เงินสด', bank_transfer: 'โอนธนาคาร', beam: 'Beam QR', promptpay: 'พร้อมเพย์', card: 'บัตร' };
@@ -31,9 +32,19 @@ export const ReceiptPaper = forwardRef<View, ReceiptPaperProps>(function Receipt
     <Text style={{ color: '#000', fontSize: size, lineHeight: size * 1.45, fontWeight: bold ? '700' : '400' }}>{right}</Text>
   </View>;
   const centered = (text: string, size: number, key?: string) => <Text key={key} style={{ color: '#000', fontSize: size, lineHeight: size * 1.45, textAlign: 'center' }}>{text}</Text>;
+  const t = (text: string, size: number, extra: object = {}) => <Text style={{ color: '#000', fontSize: size, lineHeight: size * 1.45, ...extra }}>{text}</Text>;
+  /** Item row: name | ×qty | price — qty in its own column like café receipts. */
+  const item = (name: string, qty: string, price: string, size: number, indent = 0) => <View style={{ flexDirection: 'row', gap: 6, paddingLeft: indent }}>
+    <View style={{ flex: 1 }}>{t(name, size)}</View>
+    <View style={{ width: size * 2.2, alignItems: 'flex-end' }}>{t(qty, size)}</View>
+    <View style={{ width: size * 4.6, alignItems: 'flex-end' }}>{t(price, size)}</View>
+  </View>;
   const rule = <View style={{ borderBottomWidth: 2, borderColor: '#000', borderStyle: 'dashed', marginVertical: 8 }} />;
   const logoUri = header?.logoUrl && !logoFailed ? header.logoUrl : null;
+  const huge = dots >= 576 ? 44 : 38;
   return <View ref={ref} collapsable={false} style={{ width: dots, backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 16 }}>
+    {/* Queue = this order's number of the day, largest text so the customer can wait for the call. */}
+    {order.queueNumber ? <Text style={{ color: '#000', fontSize: huge, lineHeight: huge * 1.3, fontWeight: '800', textAlign: 'center', marginBottom: 6 }}>คิวที่ {order.queueNumber}</Text> : null}
     {logoUri ? <View style={{ alignItems: 'center', marginBottom: 8 }}>
       <Image accessibilityLabel="โลโก้ร้าน" source={{ uri: logoUri }} resizeMode="contain" style={receiptLogoSize(dots, logo)}
         onLoad={event => { const source = event.nativeEvent?.source; if (source?.width && source?.height) setLogo({ width: source.width, height: source.height }); onLogoLoad?.(); }}
@@ -44,20 +55,24 @@ export const ReceiptPaper = forwardRef<View, ReceiptPaperProps>(function Receipt
     {centered('ใบเสร็จรับเงิน', small)}
     {rule}
     {row(`บิล ${order.number}`, new Date(order.createdAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }), small)}
+    {order.cashierName || order.tableNumber ? row(order.cashierName ? `แคชเชียร์: ${order.cashierName}` : '', order.tableNumber ? `โต๊ะ ${order.tableNumber}` : '', small, !!order.tableNumber) : null}
     {rule}
-    {order.lines.map(line => <View key={line.key}>
-      {row(`${line.name} × ${line.quantity}`, money(line.unitSatang * line.quantity))}
-      {line.choiceLabel ? <Text style={{ color: '#000', fontSize: small, lineHeight: small * 1.45, paddingLeft: 12 }}>{line.choiceLabel}</Text> : null}
+    {order.lines.map(line => { const view = receiptLineView(line); return <View key={line.key}>
+      {item(view.name, `${view.quantity}`, money(view.priceSatang), body)}
+      {view.choices.map((choice, i) => <React.Fragment key={i}>{item(`- ${choice.name}`, '', money(choice.priceSatang), small, 12)}</React.Fragment>)}
+      {view.label ? <Text style={{ color: '#000', fontSize: small, lineHeight: small * 1.45, paddingLeft: 12 }}>{view.label}</Text> : null}
       {line.note ? <Text style={{ color: '#000', fontSize: small, lineHeight: small * 1.45, paddingLeft: 12 }}>หมายเหตุ: {line.note}</Text> : null}
-    </View>)}
+    </View>; })}
     {rule}
     {row('รวมสินค้า', money(order.subtotalSatang))}
     {order.discountSatang ? row('ส่วนลด', `-${money(order.discountSatang)}`) : null}
     {row('ยอดสุทธิ', money(order.totalSatang), big, true)}
     {order.payments.map((p, i) => <View key={i}>
       {row(METHOD[p.method] ?? p.method, money(p.amountSatang))}
-      {p.receivedSatang !== undefined ? row('รับเงิน / ทอน', `${money(p.receivedSatang)} / ${money(p.changeSatang ?? 0)}`, small) : null}
+      {/* Received and change are what the customer checks at the counter: print them large. */}
+      {p.receivedSatang !== undefined ? <>{row('รับเงิน', money(p.receivedSatang), big, true)}{row('เงินทอน', money(p.changeSatang ?? 0), big, true)}</> : null}
     </View>)}
+    {order.vat ? <>{rule}{row('มูลค่าสินค้าก่อน VAT', money(order.vat.beforeVatSatang), small)}{row(`VAT ${order.vat.ratePercent}% (รวมในราคา)`, money(order.vat.vatSatang), small)}{centered('ราคารวมภาษีมูลค่าเพิ่มแล้ว', small)}</> : null}
     {claim ? <View style={{ alignItems: 'center', marginTop: 12, gap: 6 }}>
       {rule}
       <Text style={{ color: '#000', fontSize: body, lineHeight: body * 1.45, fontWeight: '700', textAlign: 'center' }}>สแกนรับ {claim.points} แต้ม</Text>
