@@ -15,5 +15,5 @@ export async function printViewToBluetooth(view: RefObject<View | null>, printer
   await driver.ensure(printer.id);
   // Most 58/80 mm Bluetooth printers have no cutter; feed paper instead.
   const bytes = await captureRaster(view, printer.dots, false);
-  return runPrintJob(() => driver.print(bytes));
+  return runPrintJob(() => driver.print(bytes, printer.dots));
 }

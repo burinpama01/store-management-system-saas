@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { BT_PRINTER_KEY, btPrinterLabel, clearBtPrinter, loadBtPrinter, makeBtPrinter, parseSavedBtPrinter, saveBtPrinter } from '../src/domain/bt-printer';
-import { bleChunkSize, sendBleChunks } from '../src/domain/ble';
+import { bleBytesPerSecond, bleChunkSize, blePaceMs, bleWriteWithResponse, escPosPaperCost, sendBleChunks } from '../src/domain/ble';
 
 function memory() {
   const data: Record<string, string> = {};
@@ -23,13 +23,36 @@ it('saves, reloads and forgets; ignores corrupt values', async () => {
   for (const raw of ['{', '{"id":"","dots":384}', '{"id":"A","dots":1}']) expect(parseSavedBtPrinter(raw)).toBeNull();
   expect(await loadBtPrinter({ getItem: async () => { throw new Error('x'); }, setItem: async () => undefined, removeItem: async () => undefined })).toBeNull();
 });
-it('sizes BLE writes from the negotiated MTU, staying small without flow control', () => {
-  expect(bleChunkSize(undefined, true)).toBe(20);
-  expect(bleChunkSize(23, true)).toBe(20);
-  expect(bleChunkSize(185, true)).toBe(180);
-  expect(bleChunkSize(185, false)).toBe(100);
-  expect(bleChunkSize(512, true)).toBe(180);
-  expect(bleChunkSize(Number.NaN, false)).toBe(20);
+it('sizes BLE writes from the negotiated MTU, capped for cheap printer buffers', () => {
+  expect(bleChunkSize(undefined)).toBe(20);
+  expect(bleChunkSize(23)).toBe(20);
+  expect(bleChunkSize(103)).toBe(100);
+  expect(bleChunkSize(185)).toBe(180);
+  expect(bleChunkSize(512)).toBe(180);
+  expect(bleChunkSize(Number.NaN)).toBe(20);
+});
+it('prefers writes without response and paces them by byte rate', () => {
+  expect(bleWriteWithResponse({ isWritableWithResponse: true, isWritableWithoutResponse: true })).toBe(false);
+  expect(bleWriteWithResponse({ isWritableWithResponse: true, isWritableWithoutResponse: false })).toBe(true);
+  expect(bleWriteWithResponse({ isWritableWithResponse: false, isWritableWithoutResponse: true })).toBe(false);
+  expect(bleBytesPerSecond(384)).toBe(12000);
+  expect(bleBytesPerSecond(576)).toBe(18000);
+  // 12 000 B/s: 1 200 bytes sent may take 100 ms; behind schedule means no wait.
+  expect(blePaceMs(1200, 40, 12000)).toBe(60);
+  expect(blePaceMs(1200, 150, 12000)).toBe(0);
+});
+it('costs a paper feed as the raster rows it prints, so feeds are paced too', () => {
+  // ESC @ | GS v 0 (1 byte x 1 row) + data | ESC J 255 | ESC d 4
+  const job = Uint8Array.from([27,64, 29,118,48,0,1,0,1,0,128, 27,74,255, 27,100,4]);
+  const cost = escPosPaperCost(job, 384);
+  expect(cost[11]).toBe(11);                 // header + raster block cost their bytes
+  expect(cost[14]).toBe(14 + 255 * 48);      // feed of 255 rows on 58 mm = 255 rows of 48 bytes
+  expect(cost[job.length]).toBe(17 + 255 * 48);
+  // 255 fed rows at 12 000 B/s must take about a second, not 1 ms.
+  expect(blePaceMs(cost[14], 0, bleBytesPerSecond(384))).toBeGreaterThanOrEqual(1020);
+  // Raster data that happens to contain 27,74 is not read as a feed.
+  const tricky = Uint8Array.from([29,118,48,0,3,0,1,0,27,74,200]);
+  expect(escPosPaperCost(tricky, 384)[tricky.length]).toBe(11);
 });
 it('sends in the requested chunk size, in order, clamped to safe bounds', async () => {
   const sizes: number[] = []; const all: number[] = [];

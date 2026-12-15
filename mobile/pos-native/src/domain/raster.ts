@@ -19,21 +19,31 @@ export function hasInk(input: { width: number; height: number; channels: number;
 export function rasterEscPos(input: { width: number; height: number; channels: number; depth: number; data: ArrayLike<number> }, cut = false): Uint8Array {
   const { width, height, channels, depth, data } = input;
   if (depth !== 8 || ![1, 2, 3, 4].includes(channels) || !Number.isInteger(width) || width < 1 || width > 832 || !Number.isInteger(height) || height < 1 || height > 10000 || data.length !== width * height * channels) throw new Error('ภาพใบพิมพ์ไม่ถูกต้อง');
-  const stride = Math.ceil(width / 8); const chunks: number[] = [27, 64];
-  for (let start = 0; start < height; start += 128) {
-    const rows = Math.min(128, height - start);
-    chunks.push(29, 118, 48, 0, stride & 255, stride >> 8, rows & 255, rows >> 8);
-    for (let y = start; y < start + rows; y++) for (let byte = 0; byte < stride; byte++) {
-      let bits = 0;
-      for (let bit = 0; bit < 8; bit++) {
-        const x = byte * 8 + bit; if (x >= width) continue;
-        const offset = (y * width + x) * channels;
-        const alpha = channels === 2 || channels === 4 ? data[offset + channels - 1] / 255 : 1;
-        const gray = channels < 3 ? data[offset] : .299 * data[offset] + .587 * data[offset + 1] + .114 * data[offset + 2];
-        if (gray * alpha + 255 * (1 - alpha) < 160) bits |= 128 >> bit;
-      }
-      chunks.push(bits);
+  const stride = Math.ceil(width / 8);
+  const rows = new Uint8Array(stride * height); const blank = new Uint8Array(height).fill(1);
+  for (let y = 0; y < height; y++) for (let byte = 0; byte < stride; byte++) {
+    let bits = 0;
+    for (let bit = 0; bit < 8; bit++) {
+      const x = byte * 8 + bit; if (x >= width) continue;
+      const offset = (y * width + x) * channels;
+      const alpha = channels === 2 || channels === 4 ? data[offset + channels - 1] / 255 : 1;
+      const gray = channels < 3 ? data[offset] : .299 * data[offset] + .587 * data[offset + 1] + .114 * data[offset + 2];
+      if (gray * alpha + 255 * (1 - alpha) < 160) bits |= 128 >> bit;
     }
+    rows[y * stride + byte] = bits; if (bits) blank[y] = 0;
+  }
+  const chunks: number[] = [27, 64];
+  // White rows are most of a receipt: feed the paper (ESC J, 1 dot each) instead of sending them,
+  // which shortens the job a lot over Bluetooth.
+  for (let y = 0; y < height;) {
+    let end = y; while (end < height && blank[end] === blank[y]) end++;
+    if (blank[y]) for (let left = end - y; left > 0; left -= 255) chunks.push(27, 74, Math.min(255, left));
+    else for (let start = y; start < end; start += 128) {
+      const count = Math.min(128, end - start);
+      chunks.push(29, 118, 48, 0, stride & 255, stride >> 8, count & 255, count >> 8);
+      for (let i = start * stride; i < (start + count) * stride; i++) chunks.push(rows[i]);
+    }
+    y = end;
   }
   chunks.push(27, 100, 4); if (cut) chunks.push(29, 86, 1);
   return Uint8Array.from(chunks);

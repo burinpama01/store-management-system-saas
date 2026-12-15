@@ -69,10 +69,15 @@ export function BluetoothSettings() {
     const printer = await getDriver();
     await printer.ensure(connected.id);
     const { captureRaster } = await import('./capture');
+    const prepared = Date.now();
     const bytes = await captureRaster(preview, dots, false);
-    const result = await runPrintJob(() => printer.print(bytes));
+    const prepareMs = Date.now() - prepared;
+    let sent = { bytes: 0, ms: 0 };
+    const result = await runPrintJob(async () => { const r = await printer.print(bytes, dots); sent = r; return r; });
+    // Timing shows whether a slow print is the image or the Bluetooth link.
+    const timing = `เตรียมภาพ ${(prepareMs / 1000).toFixed(1)} วิ · ส่ง ${(sent.bytes / 1024).toFixed(1)} KB ใน ${(sent.ms / 1000).toFixed(1)} วิ`;
     if (mounted.current) setMessage(result.state === 'submitted'
-      ? 'ส่งข้อมูลทดสอบแล้ว ตรวจว่ากระดาษออกและภาษาไทยครบ ถ้าถูกต้องให้กด "ใช้เครื่องนี้พิมพ์ใบเสร็จ"'
+      ? `ส่งข้อมูลทดสอบแล้ว (${timing}) ตรวจว่ากระดาษออกและภาษาไทยครบ ถ้าถูกต้องให้กด "ใช้เครื่องนี้พิมพ์ใบเสร็จ"`
       : `ไม่ทราบผลการพิมพ์ ตรวจเครื่องก่อนส่งซ้ำ เพราะอาจพิมพ์ไปบางส่วนแล้ว ${result.error || ''}`);
   }
   async function save() {

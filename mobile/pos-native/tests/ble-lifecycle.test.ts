@@ -61,7 +61,7 @@ it('reuses a live connection and reconnects a sleeping printer before printing',
       if (name === 'react-native-ble-plx') return { BleManager: function () { return manager; } };
       if (name === 'react-native') return { Platform: { OS: 'ios' } };
       if (name === 'base64-js') return {};
-      if (name === '../domain/ble') return { chooseBleChannel: (c: any[]) => c[0], bleChunkSize: () => 180, sendBleChunks: async () => {} };
+      if (name === '../domain/ble') return { chooseBleChannel: (c: any[]) => c[0], bleChunkSize: () => 180, bleWriteWithResponse: (c: any) => !c.isWritableWithoutResponse, sendBleChunks: async () => {} };
       throw new Error(name);
     },
   });
@@ -83,7 +83,7 @@ it('refuses a second connection attempt while one is in progress (settings and r
       if (name === 'react-native-ble-plx') return { BleManager: function () { return manager; } };
       if (name === 'react-native') return { Platform: { OS: 'ios' } };
       if (name === 'base64-js') return {};
-      if (name === '../domain/ble') return { chooseBleChannel: (c: any[]) => c[0], bleChunkSize: () => 20, sendBleChunks: async () => {} };
+      if (name === '../domain/ble') return { chooseBleChannel: (c: any[]) => c[0], bleChunkSize: () => 20, bleWriteWithResponse: (c: any) => !c.isWritableWithoutResponse, sendBleChunks: async () => {} };
       throw new Error(name);
     },
   });
@@ -98,4 +98,32 @@ it('refuses a second connection attempt while one is in progress (settings and r
   void printer.connect('P1').catch(() => undefined);
   await new Promise(r => setTimeout(r, 0));
   expect(manager.connectToDevice).toHaveBeenCalledTimes(2);
+});
+
+it('prints with write-without-response when the printer offers both write types (fast path)', async () => {
+  const domain = await import('../src/domain/ble');
+  const channel = { serviceUUID: '0000ff00-0000-1000-8000-00805f9b34fb', uuid: '0000ff02-0000-1000-8000-00805f9b34fb', isWritableWithResponse: true, isWritableWithoutResponse: true };
+  const withResponse = vi.fn(async () => {}); const withoutResponse = vi.fn(async (..._args: unknown[]) => {});
+  const device = { id: 'P1', name: 'PT-280', mtu: 185, cancelConnection: async () => {}, discoverAllServicesAndCharacteristics: async () => {},
+    services: async () => [{ characteristics: async () => [channel] }], isConnected: async () => true,
+    writeCharacteristicWithResponseForService: withResponse, writeCharacteristicWithoutResponseForService: withoutResponse };
+  const manager = { connectToDevice: async () => device, stopDeviceScan: async () => {}, destroy: async () => {}, cancelTransaction: async () => {} };
+  const exports: any = {};
+  const source = fs.readFileSync(new URL('../src/printers/ble.ts', import.meta.url), 'utf8');
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, {
+    exports, setTimeout, clearTimeout, Uint8Array, Date, Promise, require: (name: string) => {
+      if (name === 'react-native-ble-plx') return { BleManager: function () { return manager; } };
+      if (name === 'react-native') return { Platform: { OS: 'ios' } };
+      if (name === 'base64-js') return { fromByteArray: (b: Uint8Array) => String(b.length) };
+      if (name === '../domain/ble') return domain;
+      throw new Error(name);
+    },
+  });
+  const printer = new exports.BlePrinter();
+  const connected = await printer.connect('P1');
+  expect(connected.diagnostics).toContain('write-no-response · ครั้งละ 180 ไบต์');
+  const result = await printer.print(new Uint8Array(400), 384);
+  expect(withResponse).not.toHaveBeenCalled();
+  expect(withoutResponse.mock.calls.map(c => c[2])).toEqual(['180', '180', '40']);
+  expect(result).toMatchObject({ confirmed: false, bytes: 400 });
 });

@@ -1,7 +1,7 @@
 import { BleManager, type Device, type Characteristic, type State } from 'react-native-ble-plx';
 import { Platform, PermissionsAndroid } from 'react-native';
 import { fromByteArray } from 'base64-js';
-import { bleChunkSize, chooseBleChannel, sendBleChunks } from '../domain/ble';
+import { bleBytesPerSecond, bleChunkSize, blePaceMs, bleWriteWithResponse, chooseBleChannel, escPosPaperCost, sendBleChunks } from '../domain/ble';
 
 export class BlePrinter {
   private manager = new BleManager();
@@ -80,9 +80,10 @@ export class BlePrinter {
     // Android starts at the 23-byte minimum and must ask; iOS negotiates by itself.
     let mtu = device.mtu;
     if (Platform.OS === 'android') { try { mtu = (await device.requestMTU(185)).mtu; } catch { /* keep the default */ } check(); }
-    this.chunk = this.channel ? bleChunkSize(mtu, this.channel.isWritableWithResponse) : 20;
+    this.chunk = this.channel ? bleChunkSize(mtu) : 20;
+    const chosen = this.channel ? `ใช้ช่อง ${this.channel.serviceUUID} / ${this.channel.uuid} · ${bleWriteWithResponse(this.channel) ? 'write' : 'write-no-response'} · ครั้งละ ${this.chunk} ไบต์ (MTU ${mtu ?? '-'})\n` : '';
     return { name: device.name || id, ready: !!this.channel,
-      diagnostics: channels.map(c => `${c.serviceUUID} / ${c.uuid} ${c.isWritableWithResponse ? 'write' : ''}${c.isWritableWithoutResponse ? ' write-no-response' : ''}`).join('\n') };
+      diagnostics: chosen + channels.map(c => `${c.serviceUUID} / ${c.uuid} ${c.isWritableWithResponse ? 'write' : ''}${c.isWritableWithoutResponse ? ' write-no-response' : ''}`).join('\n') };
     } catch (error) { await device.cancelConnection().catch(() => undefined); throw error; }
   }
   /** Reuses the open connection to this printer, or connects again (the printer may have slept). */
@@ -91,12 +92,15 @@ export class BlePrinter {
     const result = await this.connect(id);
     if (!result.ready) throw new Error('เชื่อมต่อได้ แต่ไม่พบช่องพิมพ์ที่รองรับ ตรวจเครื่องพิมพ์ในหน้าเครื่องพิมพ์');
   }
-  async print(bytes: Uint8Array): Promise<{ confirmed: boolean }> {
+  /** `dots` is the paper width: it sets the send-rate ceiling for writes without response. */
+  async print(bytes: Uint8Array, dots = 384): Promise<{ confirmed: boolean; bytes: number; ms: number }> {
     if (this.closed || !this.device || !this.channel) throw new Error('ยังไม่มีช่องส่งข้อมูลเครื่องพิมพ์ที่รองรับ');
     if (this.writing || this.connecting) throw new Error('กำลังส่งงานพิมพ์หรือเชื่อมต่อเครื่องพิมพ์');
     this.writing = true;
     const device = this.device; const channel = this.channel; const transaction = `print-${Date.now()}`;
-    const deadline = Date.now() + 180000;
+    const withResponse = bleWriteWithResponse(channel); const rate = bleBytesPerSecond(dots);
+    const cost = withResponse ? undefined : escPosPaperCost(bytes, dots);
+    const started = Date.now(); const deadline = started + 180000; let sent = 0;
     try {
       await sendBleChunks(bytes, async chunk => {
         if (this.closed || Date.now() > deadline) throw new Error('หยุดส่งงานพิมพ์ ตรวจเครื่องก่อนส่งซ้ำ');
@@ -104,16 +108,19 @@ export class BlePrinter {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           await Promise.race([
-            channel.isWritableWithResponse
+            withResponse
               ? device.writeCharacteristicWithResponseForService(channel.serviceUUID, channel.uuid, encoded, transaction)
               : device.writeCharacteristicWithoutResponseForService(channel.serviceUUID, channel.uuid, encoded, transaction),
             new Promise<never>((_, reject) => { timer = setTimeout(() => { void this.manager.cancelTransaction(transaction).catch(() => undefined); reject(new Error('Bluetooth ส่งข้อมูลหมดเวลา')); }, 5000); }),
           ]);
         } finally { clearTimeout(timer); }
-        // Without-response writes have no flow control: pause so the printer buffer keeps up.
-        if (!channel.isWritableWithResponse) await new Promise(resolve => setTimeout(resolve, 12));
+        sent += chunk.length;
+        // The printer acknowledges nothing without response: hold the average rate under what it prints.
+        // Paced by paper printed (feeds included), not by bytes sent.
+        const wait = cost ? blePaceMs(cost[sent], Date.now() - started, rate) : 0;
+        if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
       }, this.chunk);
-      return { confirmed: false };
+      return { confirmed: false, bytes: bytes.length, ms: Date.now() - started };
     } finally { this.writing = false; }
   }
   dispose() { this.closed = true; this.cancelStateWait?.(); this.finishScan?.('ปิดหน้าเครื่องพิมพ์แล้ว'); clearTimeout(this.scanTimer); this.channel = undefined; void this.manager.destroy().catch(() => undefined); }
