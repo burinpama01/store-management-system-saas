@@ -58,6 +58,7 @@ import type {
   NativeOnlinePending,
   NativeOnlineQueue,
   NativeParityConfig,
+  NativeReceiptHeader,
   NativePrepStatus,
   NativePromptPayQr,
   NativeRider,
@@ -154,6 +155,25 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     stationTickets: Boolean(settings.data?.autoPrintStationTickets) && (stations.data ?? []).some((station) => station.isActive && station.printerId),
     online,
     memberCode: memberSwitch && ((loyalty && passAccess.privileges) || passAccess.grace),
+    ...(settings.data ? { receipt: receiptHeader(settings.data) } : {}),
+  };
+}
+
+/** หัว/ท้ายใบเสร็จชุดเดียวกับ buildReceiptLines ของเว็บ (โลโก้ ชื่อร้าน ที่อยู่ โทร เลขภาษี ข้อความหัว/ท้าย) */
+export function receiptHeader(settings: NonNullable<Awaited<ReturnType<typeof getReceiptSettings>>['data']>): NativeReceiptHeader {
+  const text = (value?: string | null) => value?.trim() || null;
+  const logo = text(settings.logoUrl);
+  return {
+    storeName: text(settings.storeName) ?? 'StoreOS',
+    // https เท่านั้น; โดเมนใดก็ได้ที่ร้านตั้งไว้ (เหมือนเว็บ) — แอปโหลดภาพเอง ไม่มีฝั่งเซิร์ฟเวอร์ดึง
+    logoUrl: logo && /^https:\/\//i.test(logo) ? logo : null,
+    lines: [
+      text(settings.address),
+      settings.phone?.trim() ? `โทร: ${settings.phone.trim()}` : null,
+      settings.showTaxId && settings.taxId?.trim() ? `เลขผู้เสียภาษี: ${settings.taxId.trim()}` : null,
+      text(settings.headerText),
+    ].filter((line): line is string => !!line),
+    footerText: text(settings.footerText),
   };
 }
 

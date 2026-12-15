@@ -45,7 +45,10 @@ export function rasterEscPos(input: { width: number; height: number; channels: n
     }
     y = end;
   }
-  chunks.push(27, 100, 4); if (cut) chunks.push(29, 86, 1);
+  chunks.push(27, 100, 4);
+  // No cutter (portable Bluetooth printers): the tear bar sits well above the print head, so
+  // feed another 200 dots (25 mm) or the last lines stay inside the printer when torn off.
+  if (cut) chunks.push(29, 86, 1); else chunks.push(27, 74, 200);
   return Uint8Array.from(chunks);
 }
 /**

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { NativeOrder } from '../../../src/modules/native-pos/contracts';
+import type { NativeReceiptHeader } from '../../../src/modules/native-pos/parity-contracts';
 import type { NativeCashSession, NativeSavedTicket, NativeOrderDetail } from '../../../src/modules/native-pos/workflow-contracts';
 import type { Draft } from './domain/cart';
 import { cashAmount, workflowBlocked } from './domain/workflow';
@@ -11,6 +12,7 @@ type Request = <T>(operation: string, body?: unknown) => Promise<T>;
 type Props = {
   mode: 'cash' | 'tickets' | 'orders'; request: Request; cart: Draft;
   pending: boolean; busy: boolean; demo: boolean;
+  storeName?: string; receiptHeader?: NativeReceiptHeader | null;
   perform: (work: () => Promise<void>) => Promise<void>;
   park: (label: string) => Promise<void>;
   resume: (ticket?: { id: string; updatedAt: string }) => Promise<void>;
@@ -18,7 +20,7 @@ type Props = {
 };
 const money = (value: number) => `฿${(value / 100).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
-export function PosWorkflow({ mode, request, cart, pending, busy, demo, perform, park, resume, abandon }: Props) {
+export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeName, receiptHeader, perform, park, resume, abandon }: Props) {
   const alive = useRef(true); const lock = useRef(false); const loadVersion = useRef(0);
   const [loading, setLoading] = useState(false); const [message, setMessage] = useState('');
   const [cash, setCash] = useState<NativeCashSession | null>(null); const [canRecord,setCanRecord] = useState(false);
@@ -105,7 +107,7 @@ export function PosWorkflow({ mode, request, cart, pending, busy, demo, perform,
         {detail.payments.map((payment,i)=><Text key={i} style={{color:theme.text}}>{payment.method} · {payment.status} · {money(payment.amountSatang)}{payment.receivedSatang !== undefined ? `\nรับ ${money(payment.receivedSatang)} ทอน ${money(payment.changeSatang ?? 0)}` : ''}</Text>)}
         {detail.note ? <Text style={{color:theme.text}}>{detail.note}</Text> : null}
         </>}
-        {detail.status==='paid'&&<Receipt key={detail.id} orderId={detail.id} request={request} demo={demo} storeName="StoreOS"/>}
+        {detail.status==='paid'&&<Receipt key={detail.id} orderId={detail.id} request={request} demo={demo} storeName={storeName??'StoreOS'} header={receiptHeader}/>}
         {button('ปิดรายละเอียด',async()=>setDetail(null),false,true)}
       </View> : null}
       {orders.filter(order=>order.number.toLowerCase().includes(search.toLowerCase())).map(order=><View key={order.id} style={{backgroundColor:'#fff',padding:20,borderRadius:16,gap:10}}><Text style={{fontSize:18,fontWeight:'600',color:theme.text}}>{order.number}</Text><Text style={{color:theme.muted}}>{order.status} · {money(order.totalSatang)}</Text>{button('ดูบิล '+order.number,async()=>{const result=await request<{order:NativeOrderDetail}>(`order-detail?id=${encodeURIComponent(order.id)}`);if(alive.current)setDetail(result.order);})}</View>)}

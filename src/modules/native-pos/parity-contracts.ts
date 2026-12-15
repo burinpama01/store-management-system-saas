@@ -10,6 +10,17 @@ export interface NativeParityConfig {
   stationTickets: boolean;
   online: boolean;
   memberCode: boolean;
+  /** หัว/ท้ายใบเสร็จจากตั้งค่าใบเสร็จของร้าน (เหมือนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  receipt?: NativeReceiptHeader;
+}
+
+export interface NativeReceiptHeader {
+  storeName: string;
+  /** https เท่านั้น */
+  logoUrl: string | null;
+  /** ที่อยู่ / โทร / เลขผู้เสียภาษี / ข้อความหัวใบ ตามลำดับเดียวกับเว็บ */
+  lines: string[];
+  footerText: string | null;
 }
 
 export interface NativePromptPayQr { imageUri: string; totalSatang: number }

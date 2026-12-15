@@ -29,7 +29,7 @@ vi.mock('@/modules/pos/order-repository', () => ({ getOrder: m.order }));
 vi.mock('@/modules/catalog/repository', () => ({ listProducts: m.products }));
 vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log }));
 
-import { applyPassLines, nativeParity } from '@/modules/native-pos/parity';
+import { applyPassLines, nativeParity, receiptHeader } from '@/modules/native-pos/parity';
 
 const storeId = '10000000-0000-4000-8000-000000000001';
 const tableId = '20000000-0000-4000-8000-000000000002';
@@ -191,5 +191,19 @@ describe('applyPassLines', () => {
     await expect(applyPassLines(cart, [{ passId: 'bad' }, {}], storeId)).rejects.toThrow('แพ็กไม่ถูกต้อง');
     m.covered.mockResolvedValue({ data: null, error: 'แพ็กหมดอายุ' });
     await expect(applyPassLines(cart, [{ passId }, {}], storeId)).rejects.toThrow('แพ็กหมดอายุ');
+  });
+});
+
+describe('receiptHeader (หัว/ท้ายใบเสร็จของแอป เหมือนเว็บ)', () => {
+  const base = { storeName: 'ร้านชาดี', showTaxId: false } as Parameters<typeof receiptHeader>[0];
+  it('ส่งโลโก้ ชื่อร้าน ที่อยู่ โทร ข้อความหัว/ท้าย ตามลำดับเว็บ', () => {
+    expect(receiptHeader({ ...base, logoUrl: 'https://x.supabase.co/storage/v1/object/public/a/logo.png', address: ' 12 ถนนสุขุมวิท ', phone: '0812345678', taxId: '0105555', headerText: 'ยินดีต้อนรับ', footerText: 'แล้วพบกันใหม่' }))
+      .toEqual({ storeName: 'ร้านชาดี', logoUrl: 'https://x.supabase.co/storage/v1/object/public/a/logo.png', lines: ['12 ถนนสุขุมวิท', 'โทร: 0812345678', 'ยินดีต้อนรับ'], footerText: 'แล้วพบกันใหม่' });
+  });
+  it('แสดงเลขภาษีเมื่อร้านเปิดเท่านั้น และไม่ส่งโลโก้ที่ไม่ใช่ https', () => {
+    const header = receiptHeader({ ...base, showTaxId: true, taxId: '0105555', logoUrl: 'http://insecure/logo.png' });
+    expect(header.lines).toEqual(['เลขผู้เสียภาษี: 0105555']);
+    expect(header.logoUrl).toBeNull();
+    expect(receiptHeader({ ...base, storeName: ' ' }).storeName).toBe('StoreOS');
   });
 });

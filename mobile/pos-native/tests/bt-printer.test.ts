@@ -63,3 +63,9 @@ it('sends in the requested chunk size, in order, clamped to safe bounds', async 
   await sendBleChunks(new Uint8Array(400), async c => { huge.push(c.length); }, 10000);
   expect(Math.max(...huge)).toBe(180);
 });
+it('sizes the receipt logo to the paper keeping its aspect ratio', async () => {
+  const { receiptLogoSize } = await import('../src/domain/receipt-logo');
+  expect(receiptLogoSize(384, { width: 1000, height: 500 })).toEqual({ width: 320, height: 160 }); // tall limit 160
+  expect(receiptLogoSize(384, { width: 2000, height: 200 })).toEqual({ width: 360, height: 36 });  // paper width limit
+  expect(receiptLogoSize(384, null)).toEqual({ width: 360, height: 160 });
+});
