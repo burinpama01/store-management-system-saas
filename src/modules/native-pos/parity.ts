@@ -36,6 +36,16 @@ import { resolveMemberPassAccess } from '@/modules/prepaid-passes/grace';
 import { getPassCoveredOptions } from '@/modules/prepaid-passes/repository';
 import { passLineExtraPrice } from '@/modules/prepaid-passes/rules';
 import { isOnlineOrderingEnabled } from '@/modules/online-orders/repository';
+import {
+  checkRiderCodQrAction,
+  claimRiderJobAction,
+  completeRiderJobAction,
+  failRiderJobAction,
+  listRiderJobsAction,
+  startRiderCodQrAction,
+  type RiderJobVM,
+} from '@/app/rider/actions';
+import { beamQrImage } from './beam';
 import { nextStatuses, type OnlineOrderStatus } from '@/modules/online-orders/core';
 import { buildPromptPayPayload } from '@/modules/printing/promptpay-qr';
 import { buildStationTicketJobs } from '@/modules/printing/station-routing';
@@ -62,6 +72,10 @@ import type {
   NativePrepStatus,
   NativePromptPayQr,
   NativeRider,
+  NativeRiderCodCheck,
+  NativeRiderCodQr,
+  NativeRiderJob,
+  NativeRiderJobs,
   NativeStationTickets,
   NativeTable,
   NativeTableBill,
@@ -109,6 +123,12 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'online-status': 'POST',
   'cod-settle': 'POST',
   'cod-settle-rider': 'POST',
+  'rider-jobs': 'GET',
+  'rider-claim': 'POST',
+  'rider-complete': 'POST',
+  'rider-fail': 'POST',
+  'rider-cod-qr': 'POST',
+  'rider-cod-check': 'POST',
   'member-verify': 'POST',
   'member-passes': 'GET',
 };
@@ -143,11 +163,12 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
   ]);
   const passAccess = memberSwitch ? await resolveMemberPassAccess(scope.organizationId, billing) : { privileges: false, grace: false };
   const loyalty = canUseFeature(billing, 'loyaltyPoints');
-  const online =
-    scope.can('orders.manage_qr') &&
+  // ร้านเปิดสั่งออนไลน์ (Enterprise) — หน้าคนส่งใช้แค่ pos.use เหมือน /rider ส่วนคิวออนไลน์ต้องจัดการออเดอร์ QR ได้ด้วย
+  const onlineStore =
     canUseMemberPrivileges(billing) &&
     canUseFeature(billing, 'byoPaymentGateway') &&
     (await isOnlineOrderingEnabled(scope.storeId).catch(() => false));
+  const online = scope.can('orders.manage_qr') && onlineStore;
   return {
     promptpay: !!promptpay,
     tables: (tables.data ?? []).some((table) => table.isActive),
@@ -155,6 +176,7 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     stationTickets: Boolean(settings.data?.autoPrintStationTickets) && (stations.data ?? []).some((station) => station.isActive && station.printerId),
     online,
     memberCode: memberSwitch && ((loyalty && passAccess.privileges) || passAccess.grace),
+    rider: scope.can('pos.use') && onlineStore,
     ...(settings.data ? { receipt: receiptHeader(settings.data) } : {}),
   };
 }
@@ -372,6 +394,27 @@ export async function applyPassLines(cart: Cart, lines: Array<{ passId?: string 
   }
   const subtotal = items.reduce((sum, item) => sum + satang(item.totalPrice), 0) / 100;
   return { ...cart, items, subtotal, total: subtotal };
+}
+
+function riderJobDto(job: RiderJobVM): NativeRiderJob {
+  return {
+    id: job.id,
+    code: job.orderCode,
+    status: job.status,
+    statusLabel: job.statusLabel,
+    customerName: job.customerName,
+    customerPhone: job.customerPhone,
+    address: job.address,
+    addressNote: job.addressNote,
+    note: job.note,
+    navUrl: job.navUrl,
+    items: job.items,
+    totalSatang: satang(job.total),
+    paymentMethod: job.paymentMethod,
+    cashHeldSatang: job.cashHeld === null ? null : satang(job.cashHeld),
+    riderPaySatang: job.riderPayAmount === null ? null : satang(job.riderPayAmount),
+    mine: job.mine,
+  };
 }
 
 async function log(scope: ParityScope, action: string, message: string, context: Record<string, unknown>, level: 'info' | 'warn' = 'info') {
@@ -598,6 +641,58 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       const result = await settleRiderCodCashAction(parsed.data.anchorId);
       if (!result.ok && result.settledCount === 0) return fail(result.error ?? 'รับเงินไม่สำเร็จ', 409);
       return ok({ settledCount: result.settledCount, settledSatang: satang(result.settledAmount), failed: result.failed });
+    }
+
+    // N6 — หน้าคนส่ง: ทุกกติกา (งานของฉันเท่านั้น, เงินปลายทาง, รายได้คนส่ง) อยู่ใน action ของ /rider ชุดเดียวกับเว็บ
+    case 'rider-jobs': {
+      const result = await listRiderJobsAction();
+      if (result.error) return fail(result.error, 403);
+      const jobs: NativeRiderJobs = { available: result.available.map(riderJobDto), mine: result.mine.map(riderJobDto) };
+      return ok(jobs);
+    }
+    case 'rider-claim': {
+      const parsed = z.object({ id }).strict().safeParse(body);
+      if (!parsed.success) return fail('ไม่พบงาน');
+      const result = await claimRiderJobAction(parsed.data.id);
+      if (!result.ok) return fail(result.error ?? 'รับงานไม่สำเร็จ', 409);
+      await log(scope, 'riderClaim', 'คนส่งรับงานจากแอป', { onlineOrderId: parsed.data.id });
+      return ok({ claimed: true });
+    }
+    case 'rider-complete': {
+      const parsed = z.object({ id, codMethod: z.enum(['cash', 'bank_transfer']).optional() }).strict().safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลไม่ถูกต้อง');
+      const result = await completeRiderJobAction(parsed.data.id, parsed.data.codMethod);
+      if (!result.ok) return fail(result.error ?? 'บันทึกไม่สำเร็จ', 409);
+      await log(scope, 'riderComplete', 'คนส่งกดส่งสำเร็จจากแอป', { onlineOrderId: parsed.data.id, codMethod: parsed.data.codMethod ?? null });
+      return ok({ completed: true });
+    }
+    case 'rider-fail': {
+      const parsed = z.object({ id, reason: z.string().trim().min(1).max(200) }).strict().safeParse(body);
+      if (!parsed.success) return fail('ต้องระบุเหตุผล');
+      const result = await failRiderJobAction(parsed.data.id, parsed.data.reason);
+      if (!result.ok) return fail(result.error ?? 'บันทึกไม่สำเร็จ', 409);
+      await log(scope, 'riderFail', 'คนส่งกดส่งไม่สำเร็จจากแอป', { onlineOrderId: parsed.data.id }, 'warn');
+      return ok({ failed: true });
+    }
+    case 'rider-cod-qr': {
+      const parsed = z.object({ id }).strict().safeParse(body);
+      if (!parsed.success) return fail('ไม่พบงาน');
+      const result = await startRiderCodQrAction(parsed.data.id);
+      if (!result.qr) return fail(result.error ?? 'สร้าง QR ไม่สำเร็จ', 409);
+      const qr: NativeRiderCodQr = {
+        gatewayPaymentId: result.qr.gatewayPaymentId,
+        totalSatang: satang(result.qr.amount),
+        status: result.qr.status,
+        imageUri: await beamQrImage(result.qr.qrPayload, result.qr.qrImageBase64),
+        expiresAt: result.qr.expiresAt,
+      };
+      return ok({ qr });
+    }
+    case 'rider-cod-check': {
+      const parsed = z.object({ id, gatewayPaymentId: id }).strict().safeParse(body);
+      if (!parsed.success) return fail('ไม่พบรายการชำระ');
+      const check: NativeRiderCodCheck = await checkRiderCodQrAction(parsed.data.id, parsed.data.gatewayPaymentId);
+      return ok(check);
     }
 
     // N5 — รหัสสมาชิก (ระดับ + คูปองตามระดับ) และแพ็กซื้อล่วงหน้า

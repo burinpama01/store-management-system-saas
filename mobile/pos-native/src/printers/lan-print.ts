@@ -9,7 +9,11 @@ import { captureRaster } from './capture';
  * Native bridges are loaded only when printing, so screens open even if a module is missing.
  */
 export async function printViewToLan(view: RefObject<View | null>, printer: SavedLanPrinter) {
+  const started = Date.now();
   const bytes = await captureRaster(view, printer.dots, printer.cut);
+  const prepared = Date.now();
   const { sendTcp } = await import('./tcp');
-  return runPrintJob(() => sendTcp(printer.host, printer.port, bytes));
+  const result = await runPrintJob(() => sendTcp(printer.host, printer.port, bytes));
+  // Timing for the test print screen: image preparation vs. network send.
+  return { ...result, timing: { prepareMs: prepared - started, sendMs: Date.now() - prepared, bytes: bytes.length } };
 }
