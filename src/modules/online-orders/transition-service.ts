@@ -5,7 +5,7 @@ import { addPaymentAndClose, voidOrder } from "@/modules/pos/order-repository";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { isOpsManagerRole } from "@/modules/operations/access";
-import { STATUS_LABEL, canTransition, computeRiderPay, type CodCollectMethod, type OnlineOrderStatus } from "./core";
+import { STATUS_LABEL, canTransition, computeRiderPay, undoStatus, type CodCollectMethod, type OnlineOrderStatus } from "./core";
 import { notifyCodCollected } from "./notify";
 import {
   getOnlineOrderForStore,
@@ -145,6 +145,13 @@ export async function performOnlineOrderTransition(
       g, { onlineOrderId: id, codMethod: codMethod ?? null, riderUserId: order.riderUserId });
     // แจ้งร้านว่าไรเดอร์รับเงินแล้ว (หลังเปลี่ยนสถานะสำเร็จจริง — CAS กันแจ้งซ้ำ)
     if (to === "completed" && codMethod) notifyCodCollected(order, codMethod, g.user.id);
+  }
+  if (undoStatus(order.status, order.fulfillment) === to) {
+    log("info", "undoOnlineOrderStatus", `ย้อนสถานะออนไลน์ ${order.orderCode}: ${STATUS_LABEL[order.status]} → ${STATUS_LABEL[to]}`, g, {
+      onlineOrderId: id,
+      from: order.status,
+      to,
+    });
   }
   if (to === "out_for_delivery" && patch.rider_user_id) {
     log("info", "assignOnlineOrderRider", `ออเดอร์ออนไลน์ ${order.orderCode}: คนส่ง ${String(patch.rider_name)}`, g, {
