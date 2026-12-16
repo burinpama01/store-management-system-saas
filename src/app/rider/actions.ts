@@ -8,7 +8,7 @@ import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { DEFAULT_BILLING_STATE, getPlanFeatures } from "@/modules/billing/types";
 import { canUseMemberPrivileges } from "@/modules/members/access";
-import { STATUS_LABEL, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
+import { STATUS_LABEL, riderJobStage, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
 import {
   getOnlineOrderForStore,
   getOnlineOrderSettingsWithOrigin,
@@ -61,9 +61,24 @@ export interface RiderJobVM {
   cashHeld: number | null;
   riderPayAmount: number | null;
   mine: boolean;
+  /** ลูกค้าจ่ายแล้วแต่ร้านยังไม่กดรับออเดอร์ — แสดงใน "งานรอส่ง" แต่ยังกดรับไม่ได้ */
+  awaitingShop: boolean;
 }
 
-function toJob(o: OnlineOrder, me: string): RiderJobVM {
+/** บิล POS ที่ปิดแล้ว (paid) ของออเดอร์ Beam ที่ร้านรับแล้วแต่ยังไม่มีคนส่ง — ไว้แยกงานที่บิลค้างเป็น "รอร้าน" */
+async function closedBillIds(storeId: string, orders: OnlineOrder[]): Promise<Set<string>> {
+  const ids = orders
+    .filter((o) => o.paymentMethod === "beam" && !o.riderUserId && (o.status === "accepted" || o.status === "preparing") && o.orderId)
+    .map((o) => o.orderId as string);
+  const closed = new Set<string>();
+  if (ids.length === 0) return closed;
+  const service = await createSupabaseServiceClient();
+  const { data } = await service.from("orders").select("id, status").eq("store_id", storeId).in("id", ids);
+  for (const row of data ?? []) if (row.status === "paid") closed.add(row.id);
+  return closed;
+}
+
+function toJob(o: OnlineOrder, me: string, closed: Set<string> = new Set()): RiderJobVM {
   const dest = o.lat !== null && o.lng !== null ? { lat: o.lat, lng: o.lng } : null;
   return {
     id: o.id,
@@ -83,10 +98,15 @@ function toJob(o: OnlineOrder, me: string): RiderJobVM {
     cashHeld: o.paymentMethod === "cod" && o.codCollectedMethod === "cash" && !o.codSettledAt ? (o.codCashHeld ?? o.total) : null,
     riderPayAmount: o.riderPayAmount,
     mine: o.riderUserId === me,
+    awaitingShop: stage(o, closed) === "awaiting_shop",
   };
 }
 
-/** งานรอส่ง (ร้านรับแล้ว ยังไม่มีคนส่ง) + งานของฉัน (กำลังไปส่ง / ถือเงินสดค้าง) */
+function stage(o: OnlineOrder, closed: Set<string>) {
+  return riderJobStage({ ...o, billClosed: o.orderId !== null && closed.has(o.orderId) });
+}
+
+/** งานรอส่ง (ร้านรับแล้ว ยังไม่มีคนส่ง — กดรับได้ขึ้นก่อน ตามด้วยจ่ายแล้วรอร้านรับ) + งานของฉัน (กำลังไปส่ง / ถือเงินสดค้าง) */
 export async function listRiderJobsAction(): Promise<{
   available: RiderJobVM[];
   mine: RiderJobVM[];
@@ -98,10 +118,13 @@ export async function listRiderJobsAction(): Promise<{
   const [orders, { settings }] = await Promise.all([listOnlineOrdersForStore(g.ctx.storeId), getOnlineOrderSettingsWithOrigin(g.ctx.storeId)]);
   const me = g.user.id;
   const delivery = orders.filter((o) => o.fulfillment === "delivery");
-  const available = delivery.filter((o) => (o.status === "accepted" || o.status === "preparing") && !o.riderUserId).map((o) => toJob(o, me));
+  const closed = await closedBillIds(g.ctx.storeId, delivery);
+  const claimable = delivery.filter((o) => stage(o, closed) === "claimable");
+  const awaitingShop = delivery.filter((o) => stage(o, closed) === "awaiting_shop");
+  const available = [...claimable, ...awaitingShop].map((o) => toJob(o, me, closed));
   const mine = delivery
     .filter((o) => o.riderUserId === me)
-    .map((o) => toJob(o, me))
+    .map((o) => toJob(o, me, closed))
     .filter((j) => j.status === "out_for_delivery" || j.cashHeld);
   const shop = settings.originLat !== null && settings.originLng !== null ? { lat: settings.originLat, lng: settings.originLng } : null;
   return { available, mine, shop, error: null };
@@ -122,10 +145,16 @@ export async function claimRiderJobAction(id: string): Promise<ActionResult> {
     const { order, error } = await loadMine(g, id);
     if (!order) return { ok: false, error };
     if (order.riderUserId && order.riderUserId !== g.user.id) return { ok: false, error: "มีคนรับงานนี้ไปแล้ว" };
+    if (order.status === "paid") return { ok: false, error: "ร้านยังไม่กดรับออเดอร์นี้ — รอร้านรับก่อนจึงรับงานได้" };
     if (order.status !== "accepted" && order.status !== "preparing") return { ok: false, error: `งานอยู่ในสถานะ "${STATUS_LABEL[order.status]}" แล้ว` };
     // ร้านปิดสั่งออนไลน์แล้ว = ไม่รับงานใหม่ (งานที่กำลังส่งยังส่งสำเร็จ/ไม่สำเร็จได้)
     if (!(await isOnlineOrderingEnabled(g.ctx.storeId))) return { ok: false, error: "ร้านปิดสั่งออนไลน์อยู่ — รับงานใหม่ไม่ได้" };
-    return await performOnlineOrderTransition(actor(g), id, "out_for_delivery", { riderUserId: g.user.id, via: "rider" });
+    const res = await performOnlineOrderTransition(actor(g), id, "out_for_delivery", { riderUserId: g.user.id, via: "rider" });
+    // บิล Beam ค้าง: คนส่งไม่มีปุ่มปิดบิล — บอกให้แจ้งร้านแทน
+    if (!res.ok && res.error?.startsWith("บิลของออเดอร์นี้ยังไม่ปิด")) {
+      return { ok: false, error: "ร้านยังปิดบิลออเดอร์นี้ไม่สำเร็จ — แจ้งแคชเชียร์กด “ปิดบิลอีกครั้ง” ก่อน" };
+    }
+    return res;
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "รับงานไม่สำเร็จ" };
   }

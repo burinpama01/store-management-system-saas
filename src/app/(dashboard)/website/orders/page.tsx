@@ -6,6 +6,7 @@ import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { DEFAULT_BILLING_STATE, getPlanFeatures } from "@/modules/billing/types";
 import { canUseMemberPrivileges } from "@/modules/members/access";
 import { isOpsManagerRole } from "@/modules/operations/access";
+import { canSwitchFulfillmentRole } from "@/modules/online-orders/core";
 import { describeAvailability, evaluateOrderingAvailability, localDateOf } from "@/modules/online-orders/hours";
 import { getOnlineOrderSettingsWithOrigin, getOrderingSchedule } from "@/modules/online-orders/repository";
 import { listKitchenStations } from "@/modules/qr-ordering/kitchen-stations";
@@ -87,6 +88,7 @@ export default async function OnlineOrdersPage() {
       <OnlineOrdersBoard
         initialOrders={list.orders}
         canCancel={canConfigure}
+        canSwitchFulfillment={canSwitchFulfillmentRole(resolved.role)}
         storeName={ctx.storeName ?? ""}
         stationPrinters={stationPrinters}
         paperWidth={receipt.data?.paperWidth === "58mm" ? "58mm" : "80mm"}

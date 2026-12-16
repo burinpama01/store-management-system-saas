@@ -20,6 +20,12 @@ import { createSupabaseServiceClient } from "@/server/integrations/supabase/serv
 import { getStoreWebsite } from "@/modules/store-website/repository";
 import { logSystemEvent } from "@/modules/system/event-log";
 import {
+  BEAM_BILL_REQUIRED_STATUSES,
+  canSwitchFulfillmentRole,
+  canSwitchToDelivery,
+  haversineKm,
+  parseLatLngText,
+  statusAfterSwitchToDelivery,
   STATUS_LABEL,
   codRiderKey,
   onlineOrderSettingsSchema,
@@ -251,7 +257,9 @@ export async function acceptOnlineOrderAction(id: string): Promise<{ ok: boolean
       });
       if (!moved) return fail("มีคนรับออเดอร์นี้ไปแล้ว — โหลดใหม่");
       order = (await getOnlineOrderForStore(g.ctx.storeId, id)) ?? order;
-    } else if (order.status !== "accepted") {
+    } else if (order.status !== "accepted" && !(order.paymentMethod === "beam" && BEAM_BILL_REQUIRED_STATUSES.includes(order.status))) {
+      // จ่าย Beam: สถานะหลังรับ (กำลังทำ…สำเร็จ) ปิดบิลที่ค้างย้อนหลังได้ โดยไม่เปลี่ยนสถานะ
+      // (เคยเลื่อนสถานะได้ทั้งที่บิลยังไม่ปิด → ยอดขาย/เงิน Beam ไม่เข้า POS)
       return fail(`ออเดอร์อยู่ในสถานะ "${STATUS_LABEL[order.status]}" แล้ว`);
     }
     if (!isCod && !order.gatewayPaymentId) return fail("ไม่พบรายการชำระ Beam ของออเดอร์นี้");
@@ -367,6 +375,11 @@ export async function acceptOnlineOrderAction(id: string): Promise<{ ok: boolean
 
     // ปิดบิลด้วยเงิน Beam (ข้ามถ้าปิดไปแล้ว) · เก็บปลายทาง = บิลเปิดค้างจนรับเงิน (ส่งสำเร็จ/คืนเงินสด)
     const { data: billRow } = await service.from("orders").select("status, order_number").eq("id", orderId as string).maybeSingle();
+    // บิลถูกยกเลิกไปแล้ว (void) — ปิดซ้ำไม่ได้ ต้องให้ผู้ดูแลตรวจ ไม่งั้นกดวนไม่จบ
+    if (billRow?.status === "voided") {
+      log("error", "acceptOnlineOrder", `บิลออเดอร์ออนไลน์ ${order.orderCode} ถูกยกเลิกแล้ว ปิดบิลไม่ได้`, g, { onlineOrderId: id, orderId });
+      return fail("บิลของออเดอร์นี้ถูกยกเลิกแล้ว — แจ้งผู้ดูแลตรวจสอบ");
+    }
     if (billRow && billRow.status !== "paid" && !isCod) {
       const claimed = await claimBeamPaymentForOrder({
         storeId: g.ctx.storeId,
@@ -617,5 +630,79 @@ export async function pendingOnlineOrdersAction(): Promise<{
     return { orders, cashHeld, error: null };
   } catch (e) {
     return { orders: [], cashHeld: [], error: e instanceof Error ? e.message : "โหลดไม่สำเร็จ" };
+  }
+}
+
+/**
+ * ลูกค้าเลือก "รับที่ร้าน" ผิด → เปลี่ยนเป็น "ส่งถึงบ้าน" (ผจก./เจ้าของเท่านั้น)
+ * ค่าส่ง/ยอดเงินไม่เปลี่ยน (ลูกค้าจ่ายไปแล้ว) · "พร้อมรับที่ร้าน" กลับเป็น "กำลังทำ" ให้คนส่งกดรับงานได้
+ */
+export async function switchOnlineOrderToDeliveryAction(
+  id: string,
+  input: { address: string; addressNote?: string; location?: string },
+): Promise<ActionResult> {
+  try {
+    if (!UUID_RE.test(id)) return { ok: false, error: "ไม่พบออเดอร์" };
+    const g = await queueGuard();
+    if (g.error !== null) return { ok: false, error: g.error };
+    if (!canSwitchFulfillmentRole(g.resolved.role)) return { ok: false, error: "เปลี่ยนเป็นส่งถึงบ้านได้เฉพาะผู้จัดการและเจ้าของร้าน" };
+    const address = (input.address ?? "").trim().slice(0, 300);
+    if (address.length < 5) return { ok: false, error: "กรอกที่อยู่จัดส่งก่อน" };
+    const addressNote = (input.addressNote ?? "").trim().slice(0, 200) || null;
+    const locationText = (input.location ?? "").trim();
+    const point = locationText ? parseLatLngText(locationText) : null;
+    if (locationText && !point) return { ok: false, error: "อ่านพิกัดไม่ได้ — วางลิงก์ Google Maps หรือพิมพ์ เช่น 13.7563, 100.5018 (ไม่ใส่ก็ได้)" };
+
+    const order = await getOnlineOrderForStore(g.ctx.storeId, id);
+    if (!order) return { ok: false, error: "ไม่พบออเดอร์" };
+    if (order.fulfillment !== "pickup") return { ok: false, error: "ออเดอร์นี้เป็นส่งถึงบ้านอยู่แล้ว" };
+    if (!canSwitchToDelivery(order)) return { ok: false, error: `เปลี่ยนไม่ได้ — ออเดอร์อยู่ในสถานะ "${STATUS_LABEL[order.status]}" แล้ว` };
+
+    const settings = await getOnlineOrderSettings(g.ctx.storeId);
+    if (!settings.deliveryEnabled) return { ok: false, error: "ร้านยังไม่เปิดส่งถึงบ้าน — เปิดในตั้งค่าสั่งออนไลน์ด้านล่างก่อน" };
+    const distanceKm =
+      point && settings.originLat !== null && settings.originLng !== null
+        ? Math.round(haversineKm({ lat: settings.originLat, lng: settings.originLng }, point) * 100) / 100
+        : null;
+    const to = statusAfterSwitchToDelivery(order.status);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- คอลัมน์ online_orders ยังไม่อยู่ใน generated types
+    const service: any = await createSupabaseServiceClient();
+    // CAS: สถานะ + รับที่ร้าน ต้องยังตรง (กันสองเครื่องกดพร้อมกัน/สถานะเปลี่ยนระหว่างกรอก)
+    const { data, error } = await service
+      .from("online_orders")
+      .update({
+        fulfillment: "delivery",
+        status: to,
+        address,
+        address_note: addressNote,
+        lat: point?.lat ?? null,
+        lng: point?.lng ?? null,
+        distance_km: distanceKm,
+        pickup_at: null,
+        updated_by: g.user.id,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("store_id", g.ctx.storeId)
+      .eq("id", id)
+      .eq("status", order.status)
+      .eq("fulfillment", "pickup")
+      .select("id")
+      .maybeSingle();
+    if (error || !data) {
+      log("warn", "switchToDelivery", `เปลี่ยน ${order.orderCode} เป็นส่งถึงบ้านไม่สำเร็จ`, g, { onlineOrderId: id, error: error?.message ?? "status_changed" });
+      return { ok: false, error: error ? "บันทึกไม่สำเร็จ ลองอีกครั้ง" : "สถานะออเดอร์เปลี่ยนไปแล้ว — โหลดใหม่แล้วลองอีกครั้ง" };
+    }
+    log("info", "switchToDelivery", `ออเดอร์ออนไลน์ ${order.orderCode}: รับที่ร้าน → ส่งถึงบ้าน`, g, {
+      onlineOrderId: id,
+      role: g.resolved.role,
+      from: order.status,
+      to,
+      hasLocation: Boolean(point),
+      distanceKm,
+    });
+    revalidatePath("/website/orders");
+    return { ok: true, error: null };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "เปลี่ยนเป็นส่งถึงบ้านไม่สำเร็จ" };
   }
 }

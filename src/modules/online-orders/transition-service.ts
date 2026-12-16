@@ -5,7 +5,15 @@ import { addPaymentAndClose, voidOrder } from "@/modules/pos/order-repository";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { isOpsManagerRole } from "@/modules/operations/access";
-import { STATUS_LABEL, canTransition, computeRiderPay, type CodCollectMethod, type OnlineOrderStatus } from "./core";
+import {
+  BEAM_BILL_REQUIRED_STATUSES,
+  STATUS_LABEL,
+  canTransition,
+  computeRiderPay,
+  undoStatus,
+  type CodCollectMethod,
+  type OnlineOrderStatus,
+} from "./core";
 import { notifyCodCollected } from "./notify";
 import {
   getOnlineOrderForStore,
@@ -66,6 +74,24 @@ export async function performOnlineOrderTransition(
   if (!canTransition(order.status, to, order.fulfillment, order.paymentMethod)) return { ok: false, error: "เปลี่ยนเป็นสถานะนี้ไม่ได้" };
   if (to === "refund_pending" && !isOpsManagerRole(g.resolved.role)) {
     return { ok: false, error: "ยกเลิกออเดอร์ที่จ่ายแล้วได้เฉพาะเจ้าของหรือแอดมิน" };
+  }
+  // จ่าย Beam ล่วงหน้า: บิล POS ต้องปิดแล้วก่อนเลื่อนสถานะ (ทุกหน้า — คิวออนไลน์/POS/คนส่ง)
+  if (order.paymentMethod === "beam" && BEAM_BILL_REQUIRED_STATUSES.includes(to)) {
+    let billPaid = false;
+    if (order.orderId) {
+      const service = await createSupabaseServiceClient();
+      const { data: bill } = await service.from("orders").select("status").eq("id", order.orderId).maybeSingle();
+      billPaid = bill?.status === "paid";
+    }
+    if (!billPaid) {
+      log("warn", "beamBillPendingBlocked", `ออนไลน์ ${order.orderCode}: บิลยังไม่ปิด กันเปลี่ยนเป็น ${STATUS_LABEL[to]}`, g, {
+        onlineOrderId: id,
+        from: order.status,
+        to,
+        via: opts.via ?? null,
+      });
+      return { ok: false, error: "บิลของออเดอร์นี้ยังไม่ปิด — กด “ปิดบิลอีกครั้ง” ก่อน" };
+    }
   }
   const now = new Date().toISOString();
   const patch: Record<string, unknown> = {};
@@ -145,6 +171,13 @@ export async function performOnlineOrderTransition(
       g, { onlineOrderId: id, codMethod: codMethod ?? null, riderUserId: order.riderUserId });
     // แจ้งร้านว่าไรเดอร์รับเงินแล้ว (หลังเปลี่ยนสถานะสำเร็จจริง — CAS กันแจ้งซ้ำ)
     if (to === "completed" && codMethod) notifyCodCollected(order, codMethod, g.user.id);
+  }
+  if (undoStatus(order.status, order.fulfillment) === to) {
+    log("info", "undoOnlineOrderStatus", `ย้อนสถานะออนไลน์ ${order.orderCode}: ${STATUS_LABEL[order.status]} → ${STATUS_LABEL[to]}`, g, {
+      onlineOrderId: id,
+      from: order.status,
+      to,
+    });
   }
   if (to === "out_for_delivery" && patch.rider_user_id) {
     log("info", "assignOnlineOrderRider", `ออเดอร์ออนไลน์ ${order.orderCode}: คนส่ง ${String(patch.rider_name)}`, g, {

@@ -5,7 +5,7 @@
 // ไม่มีปุ่มเก็บเงินที่นี่ (กันเก็บเงินซ้ำ) · ยกเลิก/คืนเงินทำที่หน้า สั่งออนไลน์ เท่านั้น
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { codRiderKey, nextStatuses, riderSettleMessage, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
+import { beamBillPending, codRiderKey, nextStatuses, riderSettleMessage, undoStatus, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
 import type { Printer } from "@/modules/stores/types";
 import { printKitchenForOrder, type StationPrinter } from "../(dashboard)/delivery/print-kitchen";
 import { RiderPicker } from "../(dashboard)/website/orders/RiderPicker";
@@ -227,6 +227,13 @@ export function OnlineOrderTicketDialog({
       return `รับออเดอร์ ${order.orderCode} แล้ว · ${printed}`;
     });
 
+  // ปิดบิลที่ค้างของออเดอร์ที่เลยขั้นรับไปแล้ว — ไม่พิมพ์ตั๋วครัวซ้ำ ไม่เปลี่ยนสถานะ
+  const closeBill = () =>
+    run(async () => {
+      const res = await acceptOnlineOrderAction(order.id);
+      return res.ok ? `ปิดบิล ${order.orderCode} แล้ว — ยอดขายเข้า POS` : (res.error ?? "ปิดบิลไม่สำเร็จ");
+    });
+
   const move = (to: OnlineOrderStatus, riderUserId?: string, codMethod?: CodCollectMethod, reason?: string) => {
     // R2: ส่งถึงบ้าน → เลือกคนส่งก่อนออกไปส่ง
     if (to === "out_for_delivery" && order.fulfillment === "delivery" && !riderUserId) {
@@ -275,9 +282,13 @@ export function OnlineOrderTicketDialog({
   const awaitingAccept = order.status === "paid" || order.status === "cod_pending";
   const billPending = !isCod && order.status !== "paid" && !order.billClosed;
   const needsBillRetry = billPending && order.status === "accepted";
+  // เลยขั้นรับไปแล้วแต่บิลยังไม่ปิด (เคยเลื่อนสถานะจากหน้าสั่งออนไลน์ได้) → ปิดบิลย้อนหลัง
+  const needsLateBillClose = beamBillPending(order) && order.status !== "accepted";
   const statusButtons =
     awaitingAccept || billPending ? [] : nextStatuses(order.status, order.fulfillment, order.paymentMethod).filter((to) => BUTTON_LABEL[to]);
   const canFail = isCod && nextStatuses(order.status, order.fulfillment, order.paymentMethod).includes("delivery_failed");
+  // กด "พร้อมรับ" เร็วไป → ย้อนกลับเป็น "กำลังทำ" (ไม่แตะเงิน/บิล)
+  const undoTo = billPending ? null : undoStatus(order.status, order.fulfillment);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`ออเดอร์ออนไลน์ ${order.orderCode}`}>
@@ -356,7 +367,9 @@ export function OnlineOrderTicketDialog({
 
         {billPending && !needsBillRetry && (
           <p role="alert" className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-800">
-            บิลของออเดอร์นี้ยังไม่ปิด (ยอดยังไม่เข้า POS) — แจ้งผู้ดูแลตรวจที่หน้า สั่งออนไลน์ ก่อนเลื่อนสถานะ
+            {needsLateBillClose
+              ? "บิลของออเดอร์นี้ยังไม่ปิด (ยอดยังไม่เข้า POS) — กด “ปิดบิลอีกครั้ง” ก่อนเลื่อนสถานะ"
+              : "บิลของออเดอร์นี้ยังไม่ปิด (ยอดยังไม่เข้า POS) — แจ้งผู้ดูแลตรวจที่หน้า สั่งออนไลน์ ก่อนเลื่อนสถานะ"}
           </p>
         )}
         {order.riderName && (
@@ -403,6 +416,16 @@ export function OnlineOrderTicketDialog({
               {BUTTON_LABEL[to]}
             </button>
           ))}
+          {needsLateBillClose && (
+            <button type="button" disabled={busy} onClick={closeBill} className="btn-primary min-h-11 px-4 text-sm">
+              ปิดบิลอีกครั้ง
+            </button>
+          )}
+          {undoTo && (
+            <button type="button" disabled={busy} onClick={() => move(undoTo)} className="btn-secondary min-h-11 px-4 text-sm">
+              ↩ ย้อนเป็น{BUTTON_LABEL[undoTo]}
+            </button>
+          )}
           {order.orderId && order.status !== "completed" && (
             <button type="button" disabled={busy} onClick={reprint} className="btn-secondary min-h-11 px-4 text-sm">
               พิมพ์ตั๋วครัวซ้ำ

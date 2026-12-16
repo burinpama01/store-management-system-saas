@@ -71,13 +71,99 @@ export function nextStatuses(
   }
 }
 
+/**
+ * สถานะหลังร้านรับที่ต้องมีบิล POS ปิดด้วยเงิน Beam แล้ว (จ่าย Beam ล่วงหน้าเท่านั้น)
+ * ขั้นรับออเดอร์ = จองสถานะ accepted ก่อน แล้วค่อยสร้าง/ปิดบิล — ถ้าขั้นหลังล้ม บิลจะเปิดค้าง
+ * ห้ามเลื่อนสถานะต่อจนกว่าจะปิดบิลสำเร็จ ไม่งั้นออเดอร์ไปถึง "สำเร็จ" โดยยอดขายไม่เข้า
+ * (เก็บปลายทาง: บิลเปิดค้างจนรับเงินเป็นเรื่องปกติ — ไม่ใช้กติกานี้)
+ */
+export const BEAM_BILL_REQUIRED_STATUSES: readonly OnlineOrderStatus[] = ["accepted", "preparing", "ready", "out_for_delivery", "completed"];
+
+export function beamBillPending(o: { paymentMethod: OnlinePaymentMethod; status: OnlineOrderStatus; billClosed: boolean }): boolean {
+  return o.paymentMethod === "beam" && BEAM_BILL_REQUIRED_STATUSES.includes(o.status) && !o.billClosed;
+}
+
+/**
+ * ลูกค้าเลือก "รับที่ร้าน" ผิด → ผจก./เจ้าของเปลี่ยนเป็น "ส่งถึงบ้าน" (ก่อนส่งของถึงมือลูกค้า)
+ * ค่าส่งไม่เปลี่ยน (ลูกค้าจ่ายไปแล้ว — ร้านรับค่าส่งเอง) · "พร้อมรับ" กลับเป็น "กำลังทำ" ให้คนส่งกดรับงานได้
+ */
+export const PICKUP_TO_DELIVERY_STATUSES: readonly OnlineOrderStatus[] = ["paid", "cod_pending", "accepted", "preparing", "ready"];
+export const SWITCH_FULFILLMENT_ROLES: readonly string[] = ["owner", "admin", "super_admin", "manager"];
+
+export function canSwitchToDelivery(o: { fulfillment: Fulfillment; status: OnlineOrderStatus }): boolean {
+  return o.fulfillment === "pickup" && PICKUP_TO_DELIVERY_STATUSES.includes(o.status);
+}
+
+export function canSwitchFulfillmentRole(role: string | null | undefined): boolean {
+  return SWITCH_FULFILLMENT_ROLES.includes(role ?? "");
+}
+
+/** สถานะหลังเปลี่ยนเป็นส่งถึงบ้าน — "พร้อมรับที่ร้าน" ไม่มีในเส้นทางส่ง จึงกลับเป็น "กำลังทำ" */
+export function statusAfterSwitchToDelivery(status: OnlineOrderStatus): OnlineOrderStatus {
+  return status === "ready" ? "preparing" : status;
+}
+
+/** อ่านพิกัดจาก "13.75, 100.5" หรือลิงก์ Google Maps (@lat,lng / q=lat,lng / ll=) — อ่านไม่ได้ = null */
+export function parseLatLngText(text: string): { lat: number; lng: number } | null {
+  let s = text.trim();
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    // % ผิดรูป — ใช้ข้อความเดิม
+  }
+  if (!s) return null;
+  const pats = [/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/, /[?&](?:q|ll|query|destination)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/, /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/];
+  for (const p of pats) {
+    const m = s.match(p);
+    if (!m) continue;
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+  }
+  return null;
+}
+
+/**
+ * ย้อนสถานะที่พนักงานกดเร็วไป — เฉพาะขั้นที่ยังไม่แตะเงิน/บิล/คนส่ง
+ * พร้อมรับที่ร้าน → กำลังทำ (ไม่มีผลข้างเคียง: ไม่แจ้งลูกค้า ไม่ปิดบิล)
+ * ไม่ย้อน "สำเร็จ" (ปิดบิล/รายได้คนส่ง/เงินปลายทางไปแล้ว) และ "กำลังไปส่ง" (ล็อกคนส่ง+รายได้แล้ว)
+ */
+export function undoStatus(status: OnlineOrderStatus, fulfillment: Fulfillment): OnlineOrderStatus | null {
+  if (status === "ready" && fulfillment === "pickup") return "preparing";
+  return null;
+}
+
 export function canTransition(
   from: OnlineOrderStatus,
   to: OnlineOrderStatus,
   fulfillment: Fulfillment,
   paymentMethod: OnlinePaymentMethod = "beam",
 ): boolean {
-  return nextStatuses(from, fulfillment, paymentMethod).includes(to);
+  return nextStatuses(from, fulfillment, paymentMethod).includes(to) || undoStatus(from, fulfillment) === to;
+}
+
+/**
+ * งานส่งถึงบ้านที่ยังไม่มีคนส่ง ขึ้นใน "งานรอส่ง" ของหน้าคนส่งแบบไหน
+ * - claimable: ร้านรับแล้ว (มีบิล POS) — คนส่งกดรับงานได้
+ * - awaiting_shop: ลูกค้าจ่าย Beam แล้วแต่ร้านยังไม่กดรับ — ให้เห็นไว้ก่อน แต่กดรับไม่ได้
+ *   (ขั้นรับออเดอร์สร้างบิล + ผูกเงิน Beam เข้ายอดขาย ต้องเป็นร้านกด)
+ * - null: ไม่แสดง
+ */
+export type RiderJobStage = "claimable" | "awaiting_shop";
+export function riderJobStage(o: {
+  fulfillment: Fulfillment;
+  status: OnlineOrderStatus;
+  riderUserId: string | null;
+  /** จ่าย Beam: รับแล้วแต่บิลยังไม่ปิด = ยังเหมือนร้านไม่ได้รับ (server ไม่ให้ออกไปส่งจนปิดบิล) */
+  paymentMethod?: OnlinePaymentMethod;
+  billClosed?: boolean;
+}): RiderJobStage | null {
+  if (o.fulfillment !== "delivery" || o.riderUserId) return null;
+  if (o.status === "accepted" || o.status === "preparing") {
+    return o.paymentMethod === "beam" && o.billClosed === false ? "awaiting_shop" : "claimable";
+  }
+  if (o.status === "paid") return "awaiting_shop";
+  return null;
 }
 
 /** สถานะที่ร้านยังต้องจัดการ (แสดงในคิว + นับแจ้งเตือน) */
