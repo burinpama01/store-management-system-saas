@@ -7,12 +7,14 @@ const m = vi.hoisted(() => ({
   claim: vi.fn(), result: vi.fn(),
   riderJobs: vi.fn(), riderClaim: vi.fn(), riderComplete: vi.fn(), riderFail: vi.fn(), riderQr: vi.fn(), riderCheck: vi.fn(),
   receipt: vi.fn(), storeTables: vi.fn(), beamOptions: vi.fn(), billing: vi.fn(), memberSwitch: vi.fn(), passAccess: vi.fn(), covered: vi.fn(), onlineEnabled: vi.fn(),
-  printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(),
+  printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
 }));
 vi.mock('@/app/pos/actions', () => ({ listTablesForOpenAction: m.listTables, openTableAction: m.openTable, closeTableAction: m.closeTable, addItemsToTableAction: m.addItems, listTableBillsAction: m.listBills, settleWholeTableAction: m.settle, voidTableQrItemAction: m.voidItem, verifyPosMemberCodeAction: m.verify, listPosMemberPassesAction: m.passes }));
 vi.mock('@/app/(dashboard)/qr-orders/actions', () => ({ updatePrepStatusAction: m.prep, rejectQrOrderAction: m.reject }));
 vi.mock('@/app/(dashboard)/website/orders/actions', () => ({ listOnlineOrdersAction: m.onlineList, acceptOnlineOrderAction: m.onlineAccept, updateOnlineOrderStatusAction: m.onlineStatus, pendingOnlineOrdersAction: m.onlinePending, listRiderCandidatesAction: m.riders, settleCodCashAction: m.codSettle, settleRiderCodCashAction: m.codRider }));
 vi.mock('@/app/rider/actions', () => ({ listRiderJobsAction: m.riderJobs, claimRiderJobAction: m.riderClaim, completeRiderJobAction: m.riderComplete, failRiderJobAction: m.riderFail, startRiderCodQrAction: m.riderQr, checkRiderCodQrAction: m.riderCheck }));
+vi.mock('@/app/(dashboard)/push-actions', () => ({ registerPushTokenAction: m.pushRegister }));
+vi.mock('@/modules/notifications/repository', () => ({ deleteOwnDevicePushToken: m.pushDelete }));
 vi.mock('@/app/api/print/direct-claim/route', () => ({ POST: m.claim }));
 vi.mock('@/app/api/print/direct-result/route', () => ({ POST: m.result }));
 vi.mock('@/modules/stores/repository', () => ({ getReceiptSettings: m.receipt, listStoreTables: m.storeTables }));
@@ -250,5 +252,37 @@ describe('receiptHeader (หัว/ท้ายใบเสร็จของแ
     expect(header.lines).toEqual(['เลขผู้เสียภาษี: 0105555']);
     expect(header.logoUrl).toBeNull();
     expect(receiptHeader({ ...base, storeName: ' ' }).storeName).toBe('StoreOS');
+  });
+});
+
+describe('native iOS push token', () => {
+  const token = 'fcm_token:' + 'a'.repeat(40);
+  it('registers an iOS token for any signed-in staff, even without pos.use', async () => {
+    m.pushRegister.mockResolvedValue({ ok: true });
+    const kitchenOnly = { ...scope, can: () => false };
+    const result = await call('push-register', 'POST', { token, platform: 'ios' }, '', kitchenOnly);
+    expect(result?.status).toBe(200);
+    expect(m.pushRegister).toHaveBeenCalledWith({ token, platform: 'ios' });
+  });
+  it('rejects malformed tokens and non-iOS platforms', async () => {
+    expect((await call('push-register', 'POST', { token: 'bad token!', platform: 'ios' }))?.status).toBe(400);
+    expect((await call('push-register', 'POST', { token, platform: 'android' }))?.status).toBe(400);
+    expect(m.pushRegister).not.toHaveBeenCalled();
+  });
+  it('reports a failed registration', async () => {
+    m.pushRegister.mockResolvedValue({ ok: false });
+    expect((await call('push-register', 'POST', { token, platform: 'ios' }))?.status).toBe(502);
+  });
+  it('unregisters the token on logout and logs it', async () => {
+    m.pushDelete.mockResolvedValue({ ok: true, deleted: 1, error: null });
+    const result = await call('push-unregister', 'POST', { token, platform: 'ios' });
+    expect(result?.body).toEqual({ unregistered: true });
+    expect(m.pushDelete).toHaveBeenCalledWith(token, 'user');
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'pushUnregister' }));
+  });
+  it('does not report success for a token that belongs to someone else', async () => {
+    m.pushDelete.mockResolvedValue({ ok: true, deleted: 0, error: null });
+    expect((await call('push-unregister', 'POST', { token, platform: 'ios' }))?.body).toEqual({ unregistered: false });
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'pushUnregister', level: 'warn' }));
   });
 });

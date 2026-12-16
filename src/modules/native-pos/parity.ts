@@ -46,6 +46,8 @@ import {
   type RiderJobVM,
 } from '@/app/rider/actions';
 import { beamQrImage } from './beam';
+import { registerPushTokenAction } from '@/app/(dashboard)/push-actions';
+import { deleteOwnDevicePushToken } from '@/modules/notifications/repository';
 import { nextStatuses, type OnlineOrderStatus } from '@/modules/online-orders/core';
 import { buildPromptPayPayload } from '@/modules/printing/promptpay-qr';
 import { buildStationTicketJobs } from '@/modules/printing/station-routing';
@@ -131,6 +133,8 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'rider-cod-check': 'POST',
   'member-verify': 'POST',
   'member-passes': 'GET',
+  'push-register': 'POST',
+  'push-unregister': 'POST',
 };
 export const parityOperations = new Set(Object.keys(ROUTES));
 
@@ -421,12 +425,14 @@ async function log(scope: ParityScope, action: string, message: string, context:
   await logSystemEvent({ level, source: 'native-pos.parity', action, message, organizationId: scope.organizationId, storeId: scope.storeId, actorUserId: scope.userId, context }).catch(() => undefined);
 }
 
+const pushToken = z.object({ token: z.string().regex(/^[A-Za-z0-9_:\-]{20,512}$/), platform: z.literal('ios') }).strict();
+
 const ONLINE_OPERATIONS = new Set(['online-orders', 'online-pending', 'online-riders', 'online-accept', 'online-status', 'cod-settle', 'cod-settle-rider']);
 
 export async function nativeParity(operation: string, method: string, url: URL, body: unknown, scope: ParityScope): Promise<Result | null> {
   if (!parityOperations.has(operation)) return null;
   if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
-  if (!scope.can('pos.use') && !['kitchen-orders', 'kitchen-status', 'kitchen-reject'].includes(operation)) return fail('ไม่มีสิทธิ์ใช้งาน POS', 403);
+  if (!scope.can('pos.use') && !['kitchen-orders', 'kitchen-status', 'kitchen-reject', 'push-register', 'push-unregister'].includes(operation)) return fail('ไม่มีสิทธิ์ใช้งาน POS', 403);
   // ออเดอร์ออนไลน์/เงินปลายทาง: ตรวจสิทธิ์เดียวกับหน้าเว็บ (queueGuard) ก่อนถึง action อีกชั้น
   if (ONLINE_OPERATIONS.has(operation) && !scope.can('orders.manage_qr')) return fail('ไม่มีสิทธิ์จัดการออเดอร์ออนไลน์', 403);
 
@@ -641,6 +647,23 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       const result = await settleRiderCodCashAction(parsed.data.anchorId);
       if (!result.ok && result.settledCount === 0) return fail(result.error ?? 'รับเงินไม่สำเร็จ', 409);
       return ok({ settledCount: result.settledCount, settledSatang: satang(result.settledAmount), failed: result.failed });
+    }
+
+    // N7 — Push แจ้งเตือนแอป iOS: ใช้ตาราง device_push_tokens เดียวกับแอป Android (ส่งตาม role/สาขาใน dispatcher)
+    case 'push-register': {
+      const parsed = pushToken.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลการแจ้งเตือนไม่ถูกต้อง');
+      const result = await registerPushTokenAction({ token: parsed.data.token, platform: 'ios' });
+      if (!result.ok) return fail('ลงทะเบียนการแจ้งเตือนไม่สำเร็จ', 502);
+      return ok({ registered: true });
+    }
+    case 'push-unregister': {
+      const parsed = pushToken.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลการแจ้งเตือนไม่ถูกต้อง');
+      const result = await deleteOwnDevicePushToken(parsed.data.token, scope.userId);
+      const removed = result.ok && result.deleted > 0;
+      await log(scope, 'pushUnregister', removed ? 'แอป iOS เลิกรับแจ้งเตือน (ออกจากระบบ)' : result.ok ? 'ไม่พบ token แจ้งเตือนของผู้ใช้นี้' : 'ลบ token แจ้งเตือนไม่สำเร็จ', { platform: 'ios' }, removed ? 'info' : 'warn');
+      return ok({ unregistered: removed });
     }
 
     // N6 — หน้าคนส่ง: ทุกกติกา (งานของฉันเท่านั้น, เงินปลายทาง, รายได้คนส่ง) อยู่ใน action ของ /rider ชุดเดียวกับเว็บ
