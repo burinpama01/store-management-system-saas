@@ -20,6 +20,7 @@ import { createSupabaseServiceClient } from "@/server/integrations/supabase/serv
 import { getStoreWebsite } from "@/modules/store-website/repository";
 import { logSystemEvent } from "@/modules/system/event-log";
 import {
+  BEAM_BILL_REQUIRED_STATUSES,
   STATUS_LABEL,
   codRiderKey,
   onlineOrderSettingsSchema,
@@ -251,7 +252,9 @@ export async function acceptOnlineOrderAction(id: string): Promise<{ ok: boolean
       });
       if (!moved) return fail("มีคนรับออเดอร์นี้ไปแล้ว — โหลดใหม่");
       order = (await getOnlineOrderForStore(g.ctx.storeId, id)) ?? order;
-    } else if (order.status !== "accepted") {
+    } else if (order.status !== "accepted" && !(order.paymentMethod === "beam" && BEAM_BILL_REQUIRED_STATUSES.includes(order.status))) {
+      // จ่าย Beam: สถานะหลังรับ (กำลังทำ…สำเร็จ) ปิดบิลที่ค้างย้อนหลังได้ โดยไม่เปลี่ยนสถานะ
+      // (เคยเลื่อนสถานะได้ทั้งที่บิลยังไม่ปิด → ยอดขาย/เงิน Beam ไม่เข้า POS)
       return fail(`ออเดอร์อยู่ในสถานะ "${STATUS_LABEL[order.status]}" แล้ว`);
     }
     if (!isCod && !order.gatewayPaymentId) return fail("ไม่พบรายการชำระ Beam ของออเดอร์นี้");
@@ -367,6 +370,11 @@ export async function acceptOnlineOrderAction(id: string): Promise<{ ok: boolean
 
     // ปิดบิลด้วยเงิน Beam (ข้ามถ้าปิดไปแล้ว) · เก็บปลายทาง = บิลเปิดค้างจนรับเงิน (ส่งสำเร็จ/คืนเงินสด)
     const { data: billRow } = await service.from("orders").select("status, order_number").eq("id", orderId as string).maybeSingle();
+    // บิลถูกยกเลิกไปแล้ว (void) — ปิดซ้ำไม่ได้ ต้องให้ผู้ดูแลตรวจ ไม่งั้นกดวนไม่จบ
+    if (billRow?.status === "voided") {
+      log("error", "acceptOnlineOrder", `บิลออเดอร์ออนไลน์ ${order.orderCode} ถูกยกเลิกแล้ว ปิดบิลไม่ได้`, g, { onlineOrderId: id, orderId });
+      return fail("บิลของออเดอร์นี้ถูกยกเลิกแล้ว — แจ้งผู้ดูแลตรวจสอบ");
+    }
     if (billRow && billRow.status !== "paid" && !isCod) {
       const claimed = await claimBeamPaymentForOrder({
         storeId: g.ctx.storeId,
