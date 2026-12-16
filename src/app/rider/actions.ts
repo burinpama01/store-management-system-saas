@@ -8,7 +8,7 @@ import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { DEFAULT_BILLING_STATE, getPlanFeatures } from "@/modules/billing/types";
 import { canUseMemberPrivileges } from "@/modules/members/access";
-import { STATUS_LABEL, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
+import { STATUS_LABEL, riderJobStage, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
 import {
   getOnlineOrderForStore,
   getOnlineOrderSettingsWithOrigin,
@@ -60,6 +60,8 @@ export interface RiderJobVM {
   cashHeld: number | null;
   riderPayAmount: number | null;
   mine: boolean;
+  /** ลูกค้าจ่ายแล้วแต่ร้านยังไม่กดรับออเดอร์ — แสดงใน "งานรอส่ง" แต่ยังกดรับไม่ได้ */
+  awaitingShop: boolean;
 }
 
 function toJob(o: OnlineOrder, me: string): RiderJobVM {
@@ -82,10 +84,11 @@ function toJob(o: OnlineOrder, me: string): RiderJobVM {
     cashHeld: o.paymentMethod === "cod" && o.codCollectedMethod === "cash" && !o.codSettledAt ? (o.codCashHeld ?? o.total) : null,
     riderPayAmount: o.riderPayAmount,
     mine: o.riderUserId === me,
+    awaitingShop: riderJobStage(o) === "awaiting_shop",
   };
 }
 
-/** งานรอส่ง (ร้านรับแล้ว ยังไม่มีคนส่ง) + งานของฉัน (กำลังไปส่ง / ถือเงินสดค้าง) */
+/** งานรอส่ง (ร้านรับแล้ว ยังไม่มีคนส่ง — กดรับได้ขึ้นก่อน ตามด้วยจ่ายแล้วรอร้านรับ) + งานของฉัน (กำลังไปส่ง / ถือเงินสดค้าง) */
 export async function listRiderJobsAction(): Promise<{
   available: RiderJobVM[];
   mine: RiderJobVM[];
@@ -97,7 +100,9 @@ export async function listRiderJobsAction(): Promise<{
   const [orders, { settings }] = await Promise.all([listOnlineOrdersForStore(g.ctx.storeId), getOnlineOrderSettingsWithOrigin(g.ctx.storeId)]);
   const me = g.user.id;
   const delivery = orders.filter((o) => o.fulfillment === "delivery");
-  const available = delivery.filter((o) => (o.status === "accepted" || o.status === "preparing") && !o.riderUserId).map((o) => toJob(o, me));
+  const claimable = delivery.filter((o) => riderJobStage(o) === "claimable");
+  const awaitingShop = delivery.filter((o) => riderJobStage(o) === "awaiting_shop");
+  const available = [...claimable, ...awaitingShop].map((o) => toJob(o, me));
   const mine = delivery
     .filter((o) => o.riderUserId === me)
     .map((o) => toJob(o, me))
@@ -121,6 +126,7 @@ export async function claimRiderJobAction(id: string): Promise<ActionResult> {
     const { order, error } = await loadMine(g, id);
     if (!order) return { ok: false, error };
     if (order.riderUserId && order.riderUserId !== g.user.id) return { ok: false, error: "มีคนรับงานนี้ไปแล้ว" };
+    if (order.status === "paid") return { ok: false, error: "ร้านยังไม่กดรับออเดอร์นี้ — รอร้านรับก่อนจึงรับงานได้" };
     if (order.status !== "accepted" && order.status !== "preparing") return { ok: false, error: `งานอยู่ในสถานะ "${STATUS_LABEL[order.status]}" แล้ว` };
     // ร้านปิดสั่งออนไลน์แล้ว = ไม่รับงานใหม่ (งานที่กำลังส่งยังส่งสำเร็จ/ไม่สำเร็จได้)
     if (!(await isOnlineOrderingEnabled(g.ctx.storeId))) return { ok: false, error: "ร้านปิดสั่งออนไลน์อยู่ — รับงานใหม่ไม่ได้" };

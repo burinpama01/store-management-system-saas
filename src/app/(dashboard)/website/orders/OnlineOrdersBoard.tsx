@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Printer } from "@/modules/stores/types";
 import { useConfirm } from "@/shared/components/ui/useConfirm";
-import { STATUS_LABEL, codRiderKey, nextStatuses, riderSettleMessage, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
+import { STATUS_LABEL, codRiderKey, nextStatuses, riderSettleMessage, undoStatus, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
 import { printKitchenForOrder, type StationPrinter } from "../../delivery/print-kitchen";
 import { RiderPicker } from "./RiderPicker";
 import { CodBeamQrPanel, CodCollectPicker, CodFailButton } from "./CodControls";
@@ -295,6 +295,16 @@ export function OnlineOrdersBoard(props: {
                     {BUTTON_LABEL[to] ?? STATUS_LABEL[to]}
                   </button>
                 ))}
+              {(() => {
+                // กด "พร้อมรับ" เร็วไป → ย้อนกลับเป็น "กำลังทำ" (ไม่แตะเงิน/บิล)
+                // บิล Beam ยังไม่ปิด = ห้ามขยับสถานะ (เหมือน POS) — เก็บปลายทางบิลเปิดค้างได้ตามปกติ
+                const back = o.paymentMethod === "cod" || o.billClosed ? undoStatus(o.status, o.fulfillment) : null;
+                return back ? (
+                  <button type="button" disabled={busyId === o.id} onClick={() => void move(o, back)} className="btn-secondary">
+                    ↩ ย้อนเป็น{STATUS_LABEL[back]}
+                  </button>
+                ) : null;
+              })()}
               {nextStatuses(o.status, o.fulfillment, o.paymentMethod).includes("delivery_failed") && (
                 <CodFailButton
                   busy={busyId === o.id}

@@ -71,13 +71,38 @@ export function nextStatuses(
   }
 }
 
+/**
+ * ย้อนสถานะที่พนักงานกดเร็วไป — เฉพาะขั้นที่ยังไม่แตะเงิน/บิล/คนส่ง
+ * พร้อมรับที่ร้าน → กำลังทำ (ไม่มีผลข้างเคียง: ไม่แจ้งลูกค้า ไม่ปิดบิล)
+ * ไม่ย้อน "สำเร็จ" (ปิดบิล/รายได้คนส่ง/เงินปลายทางไปแล้ว) และ "กำลังไปส่ง" (ล็อกคนส่ง+รายได้แล้ว)
+ */
+export function undoStatus(status: OnlineOrderStatus, fulfillment: Fulfillment): OnlineOrderStatus | null {
+  if (status === "ready" && fulfillment === "pickup") return "preparing";
+  return null;
+}
+
 export function canTransition(
   from: OnlineOrderStatus,
   to: OnlineOrderStatus,
   fulfillment: Fulfillment,
   paymentMethod: OnlinePaymentMethod = "beam",
 ): boolean {
-  return nextStatuses(from, fulfillment, paymentMethod).includes(to);
+  return nextStatuses(from, fulfillment, paymentMethod).includes(to) || undoStatus(from, fulfillment) === to;
+}
+
+/**
+ * งานส่งถึงบ้านที่ยังไม่มีคนส่ง ขึ้นใน "งานรอส่ง" ของหน้าคนส่งแบบไหน
+ * - claimable: ร้านรับแล้ว (มีบิล POS) — คนส่งกดรับงานได้
+ * - awaiting_shop: ลูกค้าจ่าย Beam แล้วแต่ร้านยังไม่กดรับ — ให้เห็นไว้ก่อน แต่กดรับไม่ได้
+ *   (ขั้นรับออเดอร์สร้างบิล + ผูกเงิน Beam เข้ายอดขาย ต้องเป็นร้านกด)
+ * - null: ไม่แสดง
+ */
+export type RiderJobStage = "claimable" | "awaiting_shop";
+export function riderJobStage(o: { fulfillment: Fulfillment; status: OnlineOrderStatus; riderUserId: string | null }): RiderJobStage | null {
+  if (o.fulfillment !== "delivery" || o.riderUserId) return null;
+  if (o.status === "accepted" || o.status === "preparing") return "claimable";
+  if (o.status === "paid") return "awaiting_shop";
+  return null;
 }
 
 /** สถานะที่ร้านยังต้องจัดการ (แสดงในคิว + นับแจ้งเตือน) */

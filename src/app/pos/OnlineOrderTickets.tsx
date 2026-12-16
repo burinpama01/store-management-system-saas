@@ -5,7 +5,7 @@
 // ไม่มีปุ่มเก็บเงินที่นี่ (กันเก็บเงินซ้ำ) · ยกเลิก/คืนเงินทำที่หน้า สั่งออนไลน์ เท่านั้น
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { codRiderKey, nextStatuses, riderSettleMessage, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
+import { codRiderKey, nextStatuses, riderSettleMessage, undoStatus, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
 import type { Printer } from "@/modules/stores/types";
 import { printKitchenForOrder, type StationPrinter } from "../(dashboard)/delivery/print-kitchen";
 import { RiderPicker } from "../(dashboard)/website/orders/RiderPicker";
@@ -278,6 +278,8 @@ export function OnlineOrderTicketDialog({
   const statusButtons =
     awaitingAccept || billPending ? [] : nextStatuses(order.status, order.fulfillment, order.paymentMethod).filter((to) => BUTTON_LABEL[to]);
   const canFail = isCod && nextStatuses(order.status, order.fulfillment, order.paymentMethod).includes("delivery_failed");
+  // กด "พร้อมรับ" เร็วไป → ย้อนกลับเป็น "กำลังทำ" (ไม่แตะเงิน/บิล)
+  const undoTo = billPending ? null : undoStatus(order.status, order.fulfillment);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`ออเดอร์ออนไลน์ ${order.orderCode}`}>
@@ -403,6 +405,11 @@ export function OnlineOrderTicketDialog({
               {BUTTON_LABEL[to]}
             </button>
           ))}
+          {undoTo && (
+            <button type="button" disabled={busy} onClick={() => move(undoTo)} className="btn-secondary min-h-11 px-4 text-sm">
+              ↩ ย้อนเป็น{BUTTON_LABEL[undoTo]}
+            </button>
+          )}
           {order.orderId && order.status !== "completed" && (
             <button type="button" disabled={busy} onClick={reprint} className="btn-secondary min-h-11 px-4 text-sm">
               พิมพ์ตั๋วครัวซ้ำ

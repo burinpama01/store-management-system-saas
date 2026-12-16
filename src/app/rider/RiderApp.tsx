@@ -77,6 +77,8 @@ export function RiderApp({ storeName, browserMapsKey, mapId }: { storeName: stri
 
   const mine = data?.mine ?? [];
   const available = data?.available ?? [];
+  const claimableCount = available.filter((j) => !j.awaitingShop).length;
+  const awaitingCount = available.length - claimableCount;
   const cashTotal = mine.reduce((s, j) => s + (j.cashHeld ?? 0), 0);
 
   if (driving) {
@@ -102,7 +104,7 @@ export function RiderApp({ storeName, browserMapsKey, mapId }: { storeName: stri
             งานของฉัน ({mine.length})
           </button>
           <button type="button" onClick={() => setTab("available")} className={`min-h-11 rounded-lg border ${tab === "available" ? "border-orange-600 bg-orange-50 font-semibold" : ""}`}>
-            งานรอส่ง ({available.length})
+            งานรอส่ง ({claimableCount}){awaitingCount > 0 ? ` · รอร้าน ${awaitingCount}` : ""}
           </button>
         </div>
       </header>
@@ -120,7 +122,7 @@ export function RiderApp({ storeName, browserMapsKey, mapId }: { storeName: stri
           </p>
         )}
         {(tab === "mine" ? mine : available).map((job) => (
-          <article key={job.id} className="space-y-2 rounded-xl border bg-white p-3 text-sm">
+          <article key={job.id} className={`space-y-2 rounded-xl border p-3 text-sm ${job.awaitingShop ? "border-dashed bg-stone-50 opacity-80" : "bg-white"}`}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-base font-bold">{job.orderCode}</p>
@@ -142,7 +144,12 @@ export function RiderApp({ storeName, browserMapsKey, mapId }: { storeName: stri
             <p className="text-xs text-stone-500">{job.items.join(" · ")}</p>
             {job.riderPayAmount ? <p className="text-xs text-emerald-700">รายได้พิเศษงานนี้ {baht(job.riderPayAmount)} (เข้าเงินเดือนเมื่อส่งสำเร็จ)</p> : null}
             <div className="flex flex-wrap gap-2">
-              {!job.mine && (
+              {!job.mine && job.awaitingShop && (
+                <button type="button" disabled className="min-h-11 flex-1 cursor-not-allowed rounded-lg border border-dashed bg-stone-100 px-4 text-stone-600">
+                  ⏳ รอร้านกดรับออเดอร์
+                </button>
+              )}
+              {!job.mine && !job.awaitingShop && (
                 <button type="button" disabled={busyId === job.id} onClick={() => void claim(job)} className="min-h-11 flex-1 rounded-lg bg-orange-600 px-4 font-semibold text-white disabled:opacity-50">
                   {busyId === job.id ? "กำลังรับ…" : "รับงานนี้"}
                 </button>
@@ -165,7 +172,7 @@ export function RiderApp({ storeName, browserMapsKey, mapId }: { storeName: stri
                   )}
                 </>
               )}
-              {job.navUrl && (
+              {job.navUrl && !job.awaitingShop && (
                 <a href={job.navUrl} target="_blank" rel="noreferrer" className="flex min-h-11 items-center rounded-lg border px-3 text-xs">
                   แอป Google Maps
                 </a>
