@@ -39,8 +39,10 @@ describe("attendance UX + RBAC visibility batch", () => {
     expect(idxRadius).toBeGreaterThan(-1);
     expect(idxLocation).toBeLessThan(idxRadius);
 
-    const actions = read("src/app/(dashboard)/attendance/actions.ts");
-    expect(actions).toContain("if (!settings?.geofenceEnabled) return { gpsEnabled: false };");
+    // นโยบาย GPS ย้ายไป gps-policy-loader (ใช้ร่วมกับแอปมือถือ)
+    const gpsLoader = read("src/modules/attendance/gps-policy-loader.ts");
+    expect(gpsLoader).toContain("if (!settings?.geofenceEnabled) return { gpsEnabled: false };");
+    expect(read("src/app/(dashboard)/attendance/actions.ts")).toContain("const getAttendanceGpsPolicy = loadAttendanceGpsPolicy;");
   });
 
   it("6) blocks clock-out for cashier/staff while a cash session is open", () => {

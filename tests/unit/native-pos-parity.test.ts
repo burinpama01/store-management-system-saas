@@ -8,6 +8,7 @@ const m = vi.hoisted(() => ({
   riderJobs: vi.fn(), riderClaim: vi.fn(), riderComplete: vi.fn(), riderFail: vi.fn(), riderQr: vi.fn(), riderCheck: vi.fn(), riderRoute: vi.fn(),
   receipt: vi.fn(), storeTables: vi.fn(), beamOptions: vi.fn(), billing: vi.fn(), memberSwitch: vi.fn(), passAccess: vi.fn(), covered: vi.fn(), onlineEnabled: vi.fn(),
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
+  clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(),
 }));
 vi.mock('@/app/pos/actions', () => ({ listTablesForOpenAction: m.listTables, openTableAction: m.openTable, closeTableAction: m.closeTable, addItemsToTableAction: m.addItems, listTableBillsAction: m.listBills, settleWholeTableAction: m.settle, voidTableQrItemAction: m.voidItem, verifyPosMemberCodeAction: m.verify, listPosMemberPassesAction: m.passes }));
 vi.mock('@/app/(dashboard)/qr-orders/actions', () => ({ updatePrepStatusAction: m.prep, rejectQrOrderAction: m.reject }));
@@ -17,7 +18,9 @@ vi.mock('@/app/(dashboard)/push-actions', () => ({ registerPushTokenAction: m.pu
 vi.mock('@/modules/notifications/repository', () => ({ deleteOwnDevicePushToken: m.pushDelete }));
 vi.mock('@/app/api/print/direct-claim/route', () => ({ POST: m.claim }));
 vi.mock('@/app/api/print/direct-result/route', () => ({ POST: m.result }));
-vi.mock('@/modules/stores/repository', () => ({ getReceiptSettings: m.receipt, listStoreTables: m.storeTables }));
+vi.mock('@/modules/stores/repository', () => ({ getReceiptSettings: m.receipt, listStoreTables: m.storeTables, getStore: m.getStore }));
+vi.mock('@/app/(dashboard)/attendance/actions', () => ({ clockInAction: m.clockIn, clockOutAction: m.clockOut, selfBackdatedClockAction: m.backdate, decideBackdateRequestAction: m.decideBackdate }));
+vi.mock('@/modules/attendance/my-view', () => ({ loadMyAttendanceView: m.myView }));
 vi.mock('@/modules/payments/beam-service', () => ({ getBeamPosOptions: m.beamOptions }));
 vi.mock('@/modules/billing/billing-service', () => ({ getOrganizationBillingState: m.billing }));
 vi.mock('@/modules/billing/types', () => ({ DEFAULT_BILLING_STATE: {}, canUseFeature: (_: unknown, feature: string) => feature !== 'nothing' }));
@@ -301,5 +304,45 @@ describe('native rider drive mode route (ORS)', () => {
     expect(await call('rider-route', 'POST', { id: orderId, origin: null }, '', posOnly)).toMatchObject({ status: 409, body: { error: 'ไม่รู้ตำแหน่งเริ่มต้น — เปิด GPS' } });
     expect((await call('rider-route', 'POST', { id: orderId, origin: { lat: 91, lng: 0 } }, '', posOnly))?.status).toBe(400);
     expect(m.riderRoute).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('attendance (ลงเวลาในแอป)', () => {
+  const clockOnly = { ...scope, can: (p: string) => p === 'attendance.clock' };
+  const fdEntries = (fd: FormData) => Object.fromEntries(Array.from(fd.entries()));
+
+  it('ใช้สิทธิ์ attendance.clock แทน pos.use', async () => {
+    m.getStore.mockResolvedValue({ data: { timezone: 'Asia/Bangkok' }, error: null });
+    m.myView.mockResolvedValue({ today: '2026-12-16' });
+    expect((await call('attendance', 'GET', undefined, '', clockOnly))?.status).toBe(200);
+    expect(m.myView).toHaveBeenCalledWith({ userId: 'user', organizationId: 'org', storeId, timezone: 'Asia/Bangkok' });
+    expect((await call('attendance', 'GET'))?.status).toBe(403);
+    expect((await call('attendance-clock', 'POST', { action: 'in', location: null }))?.status).toBe(403);
+    expect(m.clockIn).not.toHaveBeenCalled();
+  });
+
+  it('ส่งพิกัดให้ clockInAction เหมือนฟอร์มเว็บ และคืน 409 พร้อมข้อความเมื่อ action ปฏิเสธ', async () => {
+    m.clockIn.mockResolvedValue({ error: null });
+    const res = await call('attendance-clock', 'POST', { action: 'in', location: { lat: 13.7563, lng: 100.5018, accuracy: 12 } }, '', clockOnly);
+    expect(res?.status).toBe(200);
+    expect(fdEntries(m.clockIn.mock.calls[0][0])).toEqual({ lat: '13.7563', lng: '100.5018', accuracy: '12', locationLabel: '13.75630,100.50180' });
+    m.clockOut.mockResolvedValue({ error: 'กรุณาปิดรอบเงินสดก่อนออกงาน' });
+    expect(await call('attendance-clock', 'POST', { action: 'out', location: null }, '', clockOnly)).toMatchObject({ status: 409, body: { error: 'กรุณาปิดรอบเงินสดก่อนออกงาน' } });
+    expect(fdEntries(m.clockOut.mock.calls[0][0])).toEqual({});
+    expect((await call('attendance-clock', 'POST', { action: 'in', location: { lat: 91, lng: 0, accuracy: null } }, '', clockOnly))?.status).toBe(400);
+  });
+
+  it('ขอลงเวลาย้อนหลัง: ลืมออกส่งแค่เวลาออก, ทั้งวันต้องมีวันที่+เวลาเข้า', async () => {
+    m.backdate.mockResolvedValue({ error: null });
+    const recordId = '90000000-0000-4000-8000-000000000009';
+    expect((await call('attendance-backdate', 'POST', { recordId, date: null, clockInAt: null, clockOutAt: '2026-12-15T18:00', note: '' }, '', clockOnly))?.status).toBe(200);
+    expect(fdEntries(m.backdate.mock.calls[0][0])).toEqual({ recordId, clockOutAt: '2026-12-15T18:00' });
+    expect((await call('attendance-backdate', 'POST', { recordId: null, date: '2026-12-14', clockInAt: null, clockOutAt: '2026-12-14T18:00', note: '' }, '', clockOnly))?.status).toBe(400);
+    expect((await call('attendance-backdate', 'POST', { recordId: null, date: '2026-12-14', clockInAt: '2026-12-14T09:00', clockOutAt: '2026-12-14 18:00', note: '' }, '', clockOnly))?.status).toBe(400);
+    expect((await call('attendance-backdate', 'POST', { recordId: null, date: '2026-12-14', clockInAt: '2026-12-14T09:00', clockOutAt: '2026-12-14T18:00', note: 'ลืมมือถือ' }, '', clockOnly))?.status).toBe(200);
+    expect(fdEntries(m.backdate.mock.calls[1][0])).toEqual({ date: '2026-12-14', clockInAt: '2026-12-14T09:00', clockOutAt: '2026-12-14T18:00', note: 'ลืมมือถือ' });
+    m.decideBackdate.mockResolvedValue({ error: null });
+    expect((await call('attendance-backdate-cancel', 'POST', { id: recordId }, '', clockOnly))?.status).toBe(200);
+    expect(m.decideBackdate).toHaveBeenCalledWith(recordId, 'cancel');
   });
 });

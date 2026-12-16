@@ -47,6 +47,9 @@ import {
   getRiderRouteOrsAction,
 } from '@/app/rider/actions';
 import { beamQrImage } from './beam';
+import { clockInAction, clockOutAction, decideBackdateRequestAction, selfBackdatedClockAction } from '@/app/(dashboard)/attendance/actions';
+import { loadMyAttendanceView } from '@/modules/attendance/my-view';
+import { getStore } from '@/modules/stores/repository';
 import { registerPushTokenAction } from '@/app/(dashboard)/push-actions';
 import { deleteOwnDevicePushToken } from '@/modules/notifications/repository';
 import { nextStatuses, type OnlineOrderStatus } from '@/modules/online-orders/core';
@@ -62,6 +65,7 @@ import type { Cart } from '@/modules/pos/types';
 import type { QrOrderView } from '@/modules/qr-ordering/types';
 import { satang } from './catalog';
 import type {
+  NativeAttendanceView,
   NativeCodHeld,
   NativeKitchenOrder,
   NativeKitchenQueue,
@@ -138,6 +142,10 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'member-passes': 'GET',
   'push-register': 'POST',
   'push-unregister': 'POST',
+  attendance: 'GET',
+  'attendance-clock': 'POST',
+  'attendance-backdate': 'POST',
+  'attendance-backdate-cancel': 'POST',
 };
 export const parityOperations = new Set(Object.keys(ROUTES));
 
@@ -184,6 +192,7 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     online,
     memberCode: memberSwitch && ((loyalty && passAccess.privileges) || passAccess.grace),
     rider: scope.can('pos.use') && onlineStore,
+    attendance: scope.can('attendance.clock'),
     ...(settings.data ? { receipt: receiptHeader(settings.data) } : {}),
   };
 }
@@ -431,12 +440,33 @@ async function log(scope: ParityScope, action: string, message: string, context:
 
 const pushToken = z.object({ token: z.string().regex(/^[A-Za-z0-9_:\-]{20,512}$/), platform: z.literal('ios') }).strict();
 
+// ลงเวลาเข้า-ออกงาน: ใช้สิทธิ์ attendance.clock แทน pos.use (พนักงานครัว/คนส่งลงเวลาได้) — กติกาทั้งหมดอยู่ใน action ของ /attendance
+const ATTENDANCE_OPERATIONS = new Set(['attendance', 'attendance-clock', 'attendance-backdate', 'attendance-backdate-cancel']);
+const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+const attendanceClock = z.object({
+  action: z.enum(['in', 'out']),
+  location: z.object({
+    lat: z.number().finite().min(-90).max(90),
+    lng: z.number().finite().min(-180).max(180),
+    accuracy: z.number().finite().min(0).max(100000).nullable(),
+  }).strict().nullable(),
+}).strict();
+const attendanceBackdate = z.object({
+  recordId: id.nullable(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+  clockInAt: localDateTime.nullable(),
+  clockOutAt: localDateTime,
+  note: z.string().trim().max(200),
+}).strict();
+
 const ONLINE_OPERATIONS = new Set(['online-orders', 'online-pending', 'online-riders', 'online-accept', 'online-status', 'cod-settle', 'cod-settle-rider']);
 
 export async function nativeParity(operation: string, method: string, url: URL, body: unknown, scope: ParityScope): Promise<Result | null> {
   if (!parityOperations.has(operation)) return null;
   if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
-  if (!scope.can('pos.use') && !['kitchen-orders', 'kitchen-status', 'kitchen-reject', 'push-register', 'push-unregister'].includes(operation)) return fail('ไม่มีสิทธิ์ใช้งาน POS', 403);
+  if (ATTENDANCE_OPERATIONS.has(operation)) {
+    if (!scope.can('attendance.clock')) return fail('ไม่มีสิทธิ์ลงเวลา', 403);
+  } else if (!scope.can('pos.use') && !['kitchen-orders', 'kitchen-status', 'kitchen-reject', 'push-register', 'push-unregister'].includes(operation)) return fail('ไม่มีสิทธิ์ใช้งาน POS', 403);
   // ออเดอร์ออนไลน์/เงินปลายทาง: ตรวจสิทธิ์เดียวกับหน้าเว็บ (queueGuard) ก่อนถึง action อีกชั้น
   if (ONLINE_OPERATIONS.has(operation) && !scope.can('orders.manage_qr')) return fail('ไม่มีสิทธิ์จัดการออเดอร์ออนไลน์', 403);
 
@@ -730,6 +760,64 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       if (!result.route) return fail(result.error ?? 'ขอเส้นทางไม่สำเร็จ', 409);
       const route: NativeRiderRoute = result.route;
       return ok({ route });
+    }
+
+    // N7 — ลงเวลาเข้า-ออกงาน (ของตัวเอง): เรียก action ของ /attendance ตรง ๆ — ปิดรอบเงินสดก่อนออก, เช็กลิสต์ก่อนออก,
+    // geofence, แจ้งเจ้าของ และสรุปยอดคนสุดท้าย ทำงานเหมือนกดบนเว็บทุกข้อ
+    case 'attendance': {
+      const store = await getStore(scope.storeId);
+      if (store.error || !store.data?.timezone) return fail('โหลดข้อมูลร้านไม่สำเร็จ', 502);
+      const view: NativeAttendanceView = await loadMyAttendanceView({
+        userId: scope.userId,
+        organizationId: scope.organizationId,
+        storeId: scope.storeId,
+        timezone: store.data.timezone,
+      });
+      return ok(view);
+    }
+    case 'attendance-clock': {
+      const parsed = attendanceClock.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลลงเวลาไม่ถูกต้อง');
+      const loc = parsed.data.location;
+      const fd = new FormData();
+      if (loc) {
+        fd.append('lat', String(loc.lat));
+        fd.append('lng', String(loc.lng));
+        if (loc.accuracy !== null) fd.append('accuracy', String(loc.accuracy));
+        fd.append('locationLabel', `${loc.lat.toFixed(5)},${loc.lng.toFixed(5)}`);
+      }
+      const clockIn = parsed.data.action === 'in';
+      const result = clockIn ? await clockInAction(fd) : await clockOutAction(fd);
+      if (result.error) return fail(result.error, 409);
+      await log(scope, clockIn ? 'attendanceClockIn' : 'attendanceClockOut', clockIn ? 'ลงชื่อเข้างานจากแอป' : 'ลงชื่อออกงานจากแอป', {
+        withLocation: !!loc,
+        accuracy: loc?.accuracy ?? null,
+      });
+      return ok({ done: true });
+    }
+    case 'attendance-backdate': {
+      const parsed = attendanceBackdate.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลคำขอไม่ถูกต้อง');
+      const { recordId, date, clockInAt, clockOutAt, note } = parsed.data;
+      const fd = new FormData();
+      if (recordId) fd.append('recordId', recordId);
+      else {
+        if (!date || !clockInAt) return fail('ต้องระบุวันที่และเวลาเข้า');
+        fd.append('date', date);
+        fd.append('clockInAt', clockInAt);
+      }
+      fd.append('clockOutAt', clockOutAt);
+      if (note) fd.append('note', note);
+      const result = await selfBackdatedClockAction(fd);
+      if (result.error) return fail(result.error, 409);
+      return ok({ requested: true });
+    }
+    case 'attendance-backdate-cancel': {
+      const parsed = z.object({ id }).strict().safeParse(body);
+      if (!parsed.success) return fail('ไม่พบคำขอ');
+      const result = await decideBackdateRequestAction(parsed.data.id, 'cancel');
+      if (result.error) return fail(result.error, 409);
+      return ok({ cancelled: true });
     }
 
     // N5 — รหัสสมาชิก (ระดับ + คูปองตามระดับ) และแพ็กซื้อล่วงหน้า

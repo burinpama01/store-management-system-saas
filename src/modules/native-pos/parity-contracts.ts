@@ -12,6 +12,8 @@ export interface NativeParityConfig {
   memberCode: boolean;
   /** หน้าคนส่ง: ร้านเปิดสั่งออนไลน์ส่งถึงบ้าน (Enterprise) + ผู้ใช้มี pos.use; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   rider?: boolean;
+  /** ลงเวลาเข้า-ออกงาน: ผู้ใช้มีสิทธิ์ attendance.clock; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  attendance?: boolean;
   /** หัว/ท้ายใบเสร็จจากตั้งค่าใบเสร็จของร้าน (เหมือนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   receipt?: NativeReceiptHeader;
 }
@@ -175,4 +177,22 @@ export interface NativeMemberPass {
   expiresAt: string | null;
   usableHere: boolean;
   productIds: string[];
+}
+
+/** สถานะรายวันบนปฏิทินลงเวลา (ชุดเดียวกับ DayStatus ของ modules/attendance/calendar) */
+export type NativeAttendanceDayStatus = 'completed' | 'late' | 'half_day' | 'in_no_out' | 'leave' | 'absent' | 'holiday' | 'holiday_open' | 'off';
+
+/** หน้าลงเวลาส่วนตัวในแอป — เวลาเป็น "HH:mm" ตามเขตเวลาร้าน (เซิร์ฟเวอร์แปลงให้) */
+export interface NativeAttendanceView {
+  today: string;
+  month: string;
+  timezone: string;
+  active: { id: string; clockInAt: string; clockInTime: string; otherBranch: boolean } | null;
+  todayShifts: Array<{ in: string; out: string | null }>;
+  gps: { required: boolean; center: { lat: number; lng: number } | null; radiusM: number | null };
+  /** ไม่มี off (เซิร์ฟเวอร์ตัดทิ้ง) */
+  days: Record<string, Exclude<NativeAttendanceDayStatus, 'off'>>;
+  backdate: { rights: number; used: number };
+  openRecords: Array<{ id: string; date: string; clockInAt: string; clockInTime: string }>;
+  requests: Array<{ id: string; date: string; inTime: string; outTime: string; status: string; forgotOut: boolean }>;
 }
