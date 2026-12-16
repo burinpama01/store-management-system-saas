@@ -1,0 +1,15 @@
+import React from 'react';
+import { ScrollView, Text, View } from 'react-native';
+import { formatDistanceTh, type DriveRoute, type Fix, type LatLng } from './domain/drive';
+
+/** ส่วนแผนที่ของโหมดขับ — แพลตฟอร์มที่ไม่มีแผนที่ในแอป (เว็บพรีวิว) แสดงรายการขั้นตอนแทน · iOS ใช้ DriveMap.ios.tsx */
+export type DriveMapProps = { line: LatLng[]; dest: LatLng | null; fix: Fix | null; heading: number | null; follow: boolean; onUserPan: () => void; route: DriveRoute | null; step: number };
+
+export function DriveMap({ route, step }: DriveMapProps) {
+  return <ScrollView style={{ flex: 1, backgroundColor: '#292524' }} contentContainerStyle={{ padding: 16, gap: 8 }}>
+    <Text style={{ color: '#d6d3d1', fontSize: 13 }}>แผนที่ใช้ได้ในแอป iPhone/iPad — ทำตามขั้นตอนด้านล่าง หรือกดเปิด Google Maps</Text>
+    {(route?.steps ?? []).map((item, index) => <View key={index} style={{ borderRadius: 10, padding: 10, backgroundColor: index === step ? '#047857' : '#44403c' }}>
+      <Text style={{ color: '#fff', fontSize: 14 }}>{item.instruction} · {formatDistanceTh(item.distanceM)}</Text>
+    </View>)}
+  </ScrollView>;
+}

@@ -18,6 +18,7 @@ import {
 } from "@/modules/online-orders/repository";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { computeDeliveryRoute, googleMapsNavUrl, type DeliveryRoute } from "@/modules/online-orders/route-google";
+import { computeOrsRoute } from "@/modules/online-orders/route-ors";
 import { performOnlineOrderTransition, type TransitionActor } from "@/modules/online-orders/transition-service";
 import { settleCodBeamIfPaid, startCodBeamQr } from "@/modules/online-orders/cod-beam";
 import type { BeamQrForPos } from "@/modules/payments/types";
@@ -200,19 +201,37 @@ async function countRecentRouteCalls(storeId: string, onlineOrderId: string): Pr
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- system_event_logs อ่านด้วย service client
   const db: any = await createSupabaseServiceClient();
   const since = new Date(Date.now() - 3_600_000).toISOString();
-  const { count } = await db
+  const { count, error } = await db
     .from("system_event_logs")
     .select("id", { count: "exact", head: true })
     .eq("store_id", storeId)
     .eq("action", "riderRoute")
     .gte("occurred_at", since)
     .contains("context", { onlineOrderId });
+  // นับไม่ได้ = ถือว่าเต็ม (กันยิง Google/ORS ไม่จำกัดตอนฐานข้อมูลมีปัญหา) — คนส่งยังใช้ปุ่มแอป Google Maps ได้
+  if (error) return ROUTE_LIMIT_PER_HOUR;
   return count ?? 0;
 }
 
 export async function getRiderRouteAction(
   id: string,
   origin: { lat: number; lng: number } | null,
+): Promise<{ route: DeliveryRoute | null; error: string | null }> {
+  return riderRoute(id, origin, "google");
+}
+
+/** แอป iOS: เส้นทางจาก OpenRouteService แสดงบน Apple Maps (เส้นทาง Google ต้องอยู่บนแผนที่ Google เท่านั้น) */
+export async function getRiderRouteOrsAction(
+  id: string,
+  origin: { lat: number; lng: number } | null,
+): Promise<{ route: DeliveryRoute | null; error: string | null }> {
+  return riderRoute(id, origin, "ors");
+}
+
+async function riderRoute(
+  id: string,
+  origin: { lat: number; lng: number } | null,
+  provider: "google" | "ors",
 ): Promise<{ route: DeliveryRoute | null; error: string | null }> {
   const g = await riderGuard();
   if (g.error !== null) return { route: null, error: g.error };
@@ -231,18 +250,19 @@ export async function getRiderRouteAction(
     if (settings.originLat !== null && settings.originLng !== null) from = { lat: settings.originLat, lng: settings.originLng };
   }
   if (!from) return { route: null, error: "ไม่รู้ตำแหน่งเริ่มต้น — เปิด GPS" };
-  const result = await computeDeliveryRoute(from, { lat: order.lat, lng: order.lng });
+  const to = { lat: order.lat, lng: order.lng };
+  const result = provider === "ors" ? await computeOrsRoute(from, to) : await computeDeliveryRoute(from, to);
   await logSystemEvent({
     level: result.route ? "info" : "warn",
     source: "online-orders",
     action: "riderRoute",
     message: result.route
-      ? `ขอเส้นทาง Google ${order.orderCode} (${Math.round(result.route.distanceM)} ม.)`
-      : `ขอเส้นทาง Google ไม่สำเร็จ ${order.orderCode}: ${result.error}`,
+      ? `ขอเส้นทาง ${provider === "ors" ? "ORS" : "Google"} ${order.orderCode} (${Math.round(result.route.distanceM)} ม.)`
+      : `ขอเส้นทาง ${provider === "ors" ? "ORS" : "Google"} ไม่สำเร็จ ${order.orderCode}: ${result.error}`,
     organizationId: g.ctx.organizationId,
     storeId: g.ctx.storeId,
     actorUserId: g.user.id,
-    context: { onlineOrderId: id, fromGps: Boolean(validOrigin) },
+    context: { onlineOrderId: id, fromGps: Boolean(validOrigin), provider },
   });
   return result;
 }

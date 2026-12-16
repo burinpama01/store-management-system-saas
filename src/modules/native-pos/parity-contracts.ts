@@ -10,6 +10,19 @@ export interface NativeParityConfig {
   stationTickets: boolean;
   online: boolean;
   memberCode: boolean;
+  /** หน้าคนส่ง: ร้านเปิดสั่งออนไลน์ส่งถึงบ้าน (Enterprise) + ผู้ใช้มี pos.use; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  rider?: boolean;
+  /** หัว/ท้ายใบเสร็จจากตั้งค่าใบเสร็จของร้าน (เหมือนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  receipt?: NativeReceiptHeader;
+}
+
+export interface NativeReceiptHeader {
+  storeName: string;
+  /** https เท่านั้น */
+  logoUrl: string | null;
+  /** ที่อยู่ / โทร / เลขผู้เสียภาษี / ข้อความหัวใบ ตามลำดับเดียวกับเว็บ */
+  lines: string[];
+  footerText: string | null;
 }
 
 export interface NativePromptPayQr { imageUri: string; totalSatang: number }
@@ -111,6 +124,40 @@ export interface NativeCodHeld { id: string; code: string; riderUserId: string |
 export interface NativeOnlineQueue { orders: NativeOnlineOrder[]; cashHeld: NativeCodHeld[] }
 export interface NativeOnlinePending { waiting: number; codes: string[]; cashHeld: NativeCodHeld[] }
 export interface NativeRider { userId: string; name: string; onShift: boolean }
+
+/** งานของคนส่ง (หน้า /rider บนเว็บ) */
+export interface NativeRiderJob {
+  id: string;
+  code: string;
+  status: string;
+  statusLabel: string;
+  customerName: string;
+  customerPhone: string;
+  address: string | null;
+  addressNote: string | null;
+  note: string | null;
+  /** ลิงก์นำทาง Google Maps (null = ลูกค้าไม่ได้ปักหมุด) */
+  navUrl: string | null;
+  /** หมุดจุดส่ง (โหมดขับในแอป) — ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  dest?: { lat: number; lng: number } | null;
+  items: string[];
+  totalSatang: number;
+  paymentMethod: 'beam' | 'cod';
+  /** เงินสดเก็บปลายทางที่ฉันถือไว้ยังไม่คืนร้าน */
+  cashHeldSatang: number | null;
+  riderPaySatang: number | null;
+  mine: boolean;
+}
+export interface NativeRiderJobs { available: NativeRiderJob[]; mine: NativeRiderJob[] }
+export interface NativeRiderCodQr { gatewayPaymentId: string; totalSatang: number; status: string; imageUri: string | null; expiresAt: string | null }
+export interface NativeRiderCodCheck { status: string; done: boolean; error: string | null }
+/** เส้นทางโหมดขับ (ORS) — polyline แบบ encoded precision 5, ขั้นตอนเป็นภาษาไทย */
+export interface NativeRiderRoute {
+  distanceM: number;
+  durationS: number;
+  polyline: string;
+  steps: Array<{ instruction: string; maneuver: string | null; distanceM: number; end: { lat: number; lng: number } }>;
+}
 
 export interface NativeMemberTierCoupon { code: string; name: string; remaining: number; minSubtotalSatang: number; label: string }
 export interface NativeMemberVerification {

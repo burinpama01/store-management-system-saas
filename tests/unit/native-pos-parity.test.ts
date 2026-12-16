@@ -5,12 +5,16 @@ const m = vi.hoisted(() => ({
   verify: vi.fn(), passes: vi.fn(), prep: vi.fn(), reject: vi.fn(),
   onlineList: vi.fn(), onlineAccept: vi.fn(), onlineStatus: vi.fn(), onlinePending: vi.fn(), riders: vi.fn(), codSettle: vi.fn(), codRider: vi.fn(),
   claim: vi.fn(), result: vi.fn(),
+  riderJobs: vi.fn(), riderClaim: vi.fn(), riderComplete: vi.fn(), riderFail: vi.fn(), riderQr: vi.fn(), riderCheck: vi.fn(), riderRoute: vi.fn(),
   receipt: vi.fn(), storeTables: vi.fn(), beamOptions: vi.fn(), billing: vi.fn(), memberSwitch: vi.fn(), passAccess: vi.fn(), covered: vi.fn(), onlineEnabled: vi.fn(),
-  printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(),
+  printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
 }));
 vi.mock('@/app/pos/actions', () => ({ listTablesForOpenAction: m.listTables, openTableAction: m.openTable, closeTableAction: m.closeTable, addItemsToTableAction: m.addItems, listTableBillsAction: m.listBills, settleWholeTableAction: m.settle, voidTableQrItemAction: m.voidItem, verifyPosMemberCodeAction: m.verify, listPosMemberPassesAction: m.passes }));
 vi.mock('@/app/(dashboard)/qr-orders/actions', () => ({ updatePrepStatusAction: m.prep, rejectQrOrderAction: m.reject }));
 vi.mock('@/app/(dashboard)/website/orders/actions', () => ({ listOnlineOrdersAction: m.onlineList, acceptOnlineOrderAction: m.onlineAccept, updateOnlineOrderStatusAction: m.onlineStatus, pendingOnlineOrdersAction: m.onlinePending, listRiderCandidatesAction: m.riders, settleCodCashAction: m.codSettle, settleRiderCodCashAction: m.codRider }));
+vi.mock('@/app/rider/actions', () => ({ listRiderJobsAction: m.riderJobs, claimRiderJobAction: m.riderClaim, completeRiderJobAction: m.riderComplete, failRiderJobAction: m.riderFail, startRiderCodQrAction: m.riderQr, checkRiderCodQrAction: m.riderCheck, getRiderRouteOrsAction: m.riderRoute }));
+vi.mock('@/app/(dashboard)/push-actions', () => ({ registerPushTokenAction: m.pushRegister }));
+vi.mock('@/modules/notifications/repository', () => ({ deleteOwnDevicePushToken: m.pushDelete }));
 vi.mock('@/app/api/print/direct-claim/route', () => ({ POST: m.claim }));
 vi.mock('@/app/api/print/direct-result/route', () => ({ POST: m.result }));
 vi.mock('@/modules/stores/repository', () => ({ getReceiptSettings: m.receipt, listStoreTables: m.storeTables }));
@@ -29,7 +33,7 @@ vi.mock('@/modules/pos/order-repository', () => ({ getOrder: m.order }));
 vi.mock('@/modules/catalog/repository', () => ({ listProducts: m.products }));
 vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log }));
 
-import { applyPassLines, nativeParity } from '@/modules/native-pos/parity';
+import { applyPassLines, nativeParity, receiptHeader } from '@/modules/native-pos/parity';
 
 const storeId = '10000000-0000-4000-8000-000000000001';
 const tableId = '20000000-0000-4000-8000-000000000002';
@@ -144,6 +148,49 @@ describe('native parity operations', () => {
     expect(m.onlineList).not.toHaveBeenCalled(); expect(m.riders).not.toHaveBeenCalled(); expect(m.codSettle).not.toHaveBeenCalled();
   });
 
+  it('rider operations need only pos.use and convert money to satang', async () => {
+    const posOnly = { ...scope, can: (p: string) => p === 'pos.use' };
+    const job = { id: orderId, orderCode: 'D1', status: 'out_for_delivery', statusLabel: 'กำลังไปส่ง', customerName: 'ก้อย', customerPhone: '0812345678', address: 'บ้าน', addressNote: null, note: null, dest: { lat: 1, lng: 2 }, navUrl: 'https://www.google.com/maps/dir/?api=1&destination=1,2', items: ['1× ข้าว'], total: 125.5, paymentMethod: 'cod', cashHeld: 125.5, riderPayAmount: 12.55, mine: true };
+    m.riderJobs.mockResolvedValue({ available: [{ ...job, mine: false, cashHeld: null, riderPayAmount: null }], mine: [job], shop: null, error: null });
+    const body = (await call('rider-jobs', 'GET', undefined, '', posOnly))?.body as { available: Array<{ mine: boolean; cashHeldSatang: number | null }>; mine: Array<Record<string, unknown>> };
+    expect(body.mine[0]).toMatchObject({ code: 'D1', totalSatang: 12550, cashHeldSatang: 12550, riderPaySatang: 1255, navUrl: job.navUrl, mine: true });
+    expect(body.mine[0]).toMatchObject({ dest: { lat: 1, lng: 2 } });
+    expect(body.available[0]).toMatchObject({ mine: false, cashHeldSatang: null });
+    m.riderClaim.mockResolvedValue({ ok: false, error: 'มีคนรับงานนี้ไปแล้ว' });
+    expect(await call('rider-claim', 'POST', { id: orderId }, '', posOnly)).toMatchObject({ status: 409 });
+    m.riderComplete.mockResolvedValue({ ok: true, error: null });
+    expect((await call('rider-complete', 'POST', { id: orderId, codMethod: 'cash' }, '', posOnly))?.status).toBe(200);
+    expect(m.riderComplete).toHaveBeenCalledWith(orderId, 'cash');
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'riderComplete', context: { onlineOrderId: orderId, codMethod: 'cash' } }));
+    expect(m.log).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'riderClaim' })); // claim ล้ม = ไม่ log
+  });
+
+  it('parity-config turns on the rider screen for pos.use staff without online-order management', async () => {
+    m.storeTables.mockResolvedValue({ data: [] }); m.stations.mockResolvedValue({ data: [] }); m.memberSwitch.mockResolvedValue(false); m.onlineEnabled.mockResolvedValue(true);
+    const posOnly = { ...scope, can: (p: string) => p === 'pos.use' };
+    expect((await call('parity-config', 'GET', undefined, '', posOnly))?.body).toMatchObject({ online: false, rider: true });
+    m.onlineEnabled.mockResolvedValue(false);
+    expect((await call('parity-config'))?.body).toMatchObject({ online: false, rider: false });
+  });
+
+  it('rider operations validate bodies before calling actions', async () => {
+    expect((await call('rider-complete', 'POST', { id: orderId, codMethod: 'beam' }))?.status).toBe(400);
+    expect((await call('rider-fail', 'POST', { id: orderId, reason: '  ' }))?.status).toBe(400);
+    expect((await call('rider-cod-check', 'POST', { id: orderId, gatewayPaymentId: 'x' }))?.status).toBe(400);
+    expect((await call('rider-claim', 'POST', { id: 'not-uuid' }))?.status).toBe(400);
+    expect((await call('rider-jobs', 'GET', undefined, '', { ...scope, can: () => false }))?.status).toBe(403);
+    expect(m.riderComplete).not.toHaveBeenCalled(); expect(m.riderFail).not.toHaveBeenCalled(); expect(m.riderCheck).not.toHaveBeenCalled(); expect(m.riderClaim).not.toHaveBeenCalled(); expect(m.riderJobs).not.toHaveBeenCalled();
+  });
+
+  it('rider Beam QR returns an image and amount in satang', async () => {
+    m.riderQr.mockResolvedValue({ qr: { gatewayPaymentId: passId, amount: 99.5, status: 'PENDING', qrPayload: '000201010212', qrImageBase64: null, expiresAt: null }, error: null });
+    const body = (await call('rider-cod-qr', 'POST', { id: orderId }))?.body as { qr: { totalSatang: number; imageUri: string } };
+    expect(body.qr.totalSatang).toBe(9950);
+    expect(body.qr.imageUri.startsWith('data:image/png;base64,')).toBe(true);
+    m.riderCheck.mockResolvedValue({ status: 'PAID', done: true, error: null });
+    expect((await call('rider-cod-check', 'POST', { id: orderId, gatewayPaymentId: passId }))?.body).toEqual({ status: 'PAID', done: true, error: null });
+  });
+
   it('validates print claim and result bodies before forwarding', async () => {
     expect((await call('kitchen-claim', 'POST', { sourceKey: 'x', extra: 1 }))?.status).toBe(400);
     expect((await call('kitchen-result', 'POST', { sourceKey: 'x', outcome: 'maybe' }))?.status).toBe(400);
@@ -191,5 +238,68 @@ describe('applyPassLines', () => {
     await expect(applyPassLines(cart, [{ passId: 'bad' }, {}], storeId)).rejects.toThrow('แพ็กไม่ถูกต้อง');
     m.covered.mockResolvedValue({ data: null, error: 'แพ็กหมดอายุ' });
     await expect(applyPassLines(cart, [{ passId }, {}], storeId)).rejects.toThrow('แพ็กหมดอายุ');
+  });
+});
+
+describe('receiptHeader (หัว/ท้ายใบเสร็จของแอป เหมือนเว็บ)', () => {
+  const base = { storeName: 'ร้านชาดี', showTaxId: false } as Parameters<typeof receiptHeader>[0];
+  it('ส่งโลโก้ ชื่อร้าน ที่อยู่ โทร ข้อความหัว/ท้าย ตามลำดับเว็บ', () => {
+    expect(receiptHeader({ ...base, logoUrl: 'https://x.supabase.co/storage/v1/object/public/a/logo.png', address: ' 12 ถนนสุขุมวิท ', phone: '0812345678', taxId: '0105555', headerText: 'ยินดีต้อนรับ', footerText: 'แล้วพบกันใหม่' }))
+      .toEqual({ storeName: 'ร้านชาดี', logoUrl: 'https://x.supabase.co/storage/v1/object/public/a/logo.png', lines: ['12 ถนนสุขุมวิท', 'โทร: 0812345678', 'ยินดีต้อนรับ'], footerText: 'แล้วพบกันใหม่' });
+  });
+  it('แสดงเลขภาษีเมื่อร้านเปิดเท่านั้น และไม่ส่งโลโก้ที่ไม่ใช่ https', () => {
+    const header = receiptHeader({ ...base, showTaxId: true, taxId: '0105555', logoUrl: 'http://insecure/logo.png' });
+    expect(header.lines).toEqual(['เลขผู้เสียภาษี: 0105555']);
+    expect(header.logoUrl).toBeNull();
+    expect(receiptHeader({ ...base, storeName: ' ' }).storeName).toBe('StoreOS');
+  });
+});
+
+describe('native iOS push token', () => {
+  const token = 'fcm_token:' + 'a'.repeat(40);
+  it('registers an iOS token for any signed-in staff, even without pos.use', async () => {
+    m.pushRegister.mockResolvedValue({ ok: true });
+    const kitchenOnly = { ...scope, can: () => false };
+    const result = await call('push-register', 'POST', { token, platform: 'ios' }, '', kitchenOnly);
+    expect(result?.status).toBe(200);
+    expect(m.pushRegister).toHaveBeenCalledWith({ token, platform: 'ios' });
+  });
+  it('rejects malformed tokens and non-iOS platforms', async () => {
+    expect((await call('push-register', 'POST', { token: 'bad token!', platform: 'ios' }))?.status).toBe(400);
+    expect((await call('push-register', 'POST', { token, platform: 'android' }))?.status).toBe(400);
+    expect(m.pushRegister).not.toHaveBeenCalled();
+  });
+  it('reports a failed registration', async () => {
+    m.pushRegister.mockResolvedValue({ ok: false });
+    expect((await call('push-register', 'POST', { token, platform: 'ios' }))?.status).toBe(502);
+  });
+  it('unregisters the token on logout and logs it', async () => {
+    m.pushDelete.mockResolvedValue({ ok: true, deleted: 1, error: null });
+    const result = await call('push-unregister', 'POST', { token, platform: 'ios' });
+    expect(result?.body).toEqual({ unregistered: true });
+    expect(m.pushDelete).toHaveBeenCalledWith(token, 'user');
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'pushUnregister' }));
+  });
+  it('does not report success for a token that belongs to someone else', async () => {
+    m.pushDelete.mockResolvedValue({ ok: true, deleted: 0, error: null });
+    expect((await call('push-unregister', 'POST', { token, platform: 'ios' }))?.body).toEqual({ unregistered: false });
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'pushUnregister', level: 'warn' }));
+  });
+});
+
+describe('native rider drive mode route (ORS)', () => {
+  const posOnly = { ...scope, can: (p: string) => p === 'pos.use' };
+  const route = { distanceM: 1200, durationS: 300, polyline: '_p~iF~ps|U_ulLnnqC', steps: [{ instruction: 'เลี้ยวซ้ายเข้า ถนนสุขุมวิท', maneuver: 'turn-left', distanceM: 200, end: { lat: 1, lng: 2 } }] };
+  it('returns the ORS route for my job with GPS origin', async () => {
+    m.riderRoute.mockResolvedValue({ route, error: null });
+    const result = await call('rider-route', 'POST', { id: orderId, origin: { lat: 13.7, lng: 100.5 } }, '', posOnly);
+    expect(result).toMatchObject({ status: 200, body: { route } });
+    expect(m.riderRoute).toHaveBeenCalledWith(orderId, { lat: 13.7, lng: 100.5 });
+  });
+  it('allows a null origin (no GPS) and rejects out-of-range coordinates', async () => {
+    m.riderRoute.mockResolvedValue({ route: null, error: 'ไม่รู้ตำแหน่งเริ่มต้น — เปิด GPS' });
+    expect(await call('rider-route', 'POST', { id: orderId, origin: null }, '', posOnly)).toMatchObject({ status: 409, body: { error: 'ไม่รู้ตำแหน่งเริ่มต้น — เปิด GPS' } });
+    expect((await call('rider-route', 'POST', { id: orderId, origin: { lat: 91, lng: 0 } }, '', posOnly))?.status).toBe(400);
+    expect(m.riderRoute).toHaveBeenCalledTimes(1);
   });
 });

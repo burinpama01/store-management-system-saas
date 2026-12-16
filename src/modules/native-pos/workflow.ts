@@ -11,6 +11,7 @@ import type { CashSession } from '@/modules/cashflow/types';
 import type { Order, SavedOrderTicket, Cart } from '@/modules/pos/types';
 import type { NativeLine, NativeOrder } from './contracts';
 import type { NativeCashSession } from './workflow-contracts';
+import { receiptExtras } from './receipt-details';
 
 const id = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const money = z.number().int().min(0).max(1000000000);
@@ -107,7 +108,15 @@ export async function nativeWorkflow(operation: string, method: string, url: URL
     if (result.error) return failure('โหลดรายละเอียดบิลไม่สำเร็จ', 502);
     if (!result.data || result.data.storeId !== scope.storeId || result.data.organizationId !== scope.organizationId) return failure('ไม่พบบิลในร้านนี้', 404);
     const order = result.data;
-    return response({ order: { ...nativeOrderDto(order), subtotalSatang: satang(order.subtotal), discountSatang: satang(order.discount), note: order.note, payments: order.payments.map(payment => ({ method: payment.method, status: payment.status, amountSatang: satang(payment.amount), ...(payment.receivedAmount !== undefined ? { receivedSatang: satang(payment.receivedAmount) } : {}), ...(payment.changeAmount !== undefined ? { changeSatang: satang(payment.changeAmount) } : {}) })) } });
+    const base = nativeOrderDto(order);
+    // ใบเสร็จแสดงตัวเลือกเสริมแยกบรรทัดพร้อมราคา (เหมือนร้านกาแฟเครือใหญ่)
+    // บิลเก่าที่ตัวเลือกไม่มีราคาบันทึกไว้ไม่ส่ง choices — แอปพิมพ์แบบเดิม (ไม่แสดงตัวเลือกเป็น ฿0 ผิด ๆ)
+    const lines = base.lines.map((line, index) => {
+      const modifiers = order.items[index].modifiers;
+      if (!modifiers.every(m => typeof m.option.priceAdjustment === 'number' && Number.isFinite(m.option.priceAdjustment))) return line;
+      return { ...line, choices: modifiers.map(m => ({ name: m.option.name, priceSatang: satang(m.option.priceAdjustment) })) };
+    });
+    return response({ order: { ...base, lines, ...(await receiptExtras(order, scope.storeTimezone)), subtotalSatang: satang(order.subtotal), discountSatang: satang(order.discount), note: order.note, payments: order.payments.map(payment => ({ method: payment.method, status: payment.status, amountSatang: satang(payment.amount), ...(payment.receivedAmount !== undefined ? { receivedSatang: satang(payment.receivedAmount) } : {}), ...(payment.changeAmount !== undefined ? { changeSatang: satang(payment.changeAmount) } : {}) })) } });
   }
   if (method === 'GET' && operation === 'tickets') {
     const { service } = await nativeTicketQuery(scope);

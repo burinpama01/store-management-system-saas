@@ -9,11 +9,15 @@
     "backgroundColor": "#ffffff",
     "ios": {
       "bundleIdentifier": "com.burin.storeos.pos",
-      "buildNumber": "25",
+      "buildNumber": "26",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocalNetworkUsageDescription": "StoreOS ใช้เครือข่ายภายในร้านเพื่อส่งงานไปยังเครื่องพิมพ์ที่คุณเลือก"
+      },
+      "googleServicesFile": "./GoogleService-Info.plist",
+      "entitlements": {
+        "aps-environment": "production"
       }
     },
     "plugins": [
@@ -32,6 +36,34 @@
           "resizeMode": "contain",
           "imageWidth": 220,
           "backgroundColor": "#ffffff"
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "@react-native-firebase/app",
+      "@react-native-firebase/messaging",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "useFrameworks": "dynamic"
+          }
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "StoreOS ใช้ตำแหน่งของคุณเพื่อนำทางไปส่งออเดอร์และแจ้งเมื่อถึงจุดส่ง เฉพาะตอนเปิดโหมดขับ",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false,
+          "isIosBackgroundLocationEnabled": false
         }
       ]
     ],

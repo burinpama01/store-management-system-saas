@@ -324,6 +324,20 @@ export async function listStorePushTokens(
 }
 
 /** ลบ token ที่ FCM ตอบว่า unregistered (เครื่องถอนแอป/token หมุนใหม่) */
+/** ผู้ใช้ออกจากระบบ: ลบ token ของเครื่องตัวเองเท่านั้น (ไม่ลบ token ของคนอื่นแม้รู้ค่า token) */
+export async function deleteOwnDevicePushToken(token: string, userId: string) {
+  const supabase = await createSupabaseServiceClient();
+  const { data, error } = await supabase
+    .from("device_push_tokens")
+    .delete()
+    .eq("token", token)
+    .eq("user_id", userId)
+    .select("token");
+
+  if (error) return { ok: false, deleted: 0, error: mapError(error) };
+  return { ok: true, deleted: data?.length ?? 0, error: null };
+}
+
 export async function deleteDevicePushTokens(tokens: string[]) {
   if (tokens.length === 0) return { ok: true, error: null };
   const supabase = await createSupabaseServiceClient();

@@ -17,6 +17,7 @@ export function BluetoothSettings() {
   const [dots, setDots] = useState<PaperDots>(384);
   const [saved, setSaved] = useState<SavedBtPrinter | null>(null);
   const [message, setMessage] = useState(''); const [diagnostics, setDiagnostics] = useState('');
+  const [connectingId, setConnectingId] = useState<string | null>(null);
   useEffect(() => {
     mounted.current = true;
     void loadBtPrinter(AsyncStorage).then(printer => { if (mounted.current && printer) { setSaved(printer); setDots(printer.dots); } });
@@ -53,8 +54,12 @@ export function BluetoothSettings() {
     });
   }
   async function connect(device: { id: string; name: string }) {
-    setConnected(null); setDiagnostics('');
-    const result = await (await getDriver()).connect(device.id);
+    setConnected(null); setDiagnostics(''); setConnectingId(device.id);
+    setMessage(`กำลังเชื่อมต่อ ${device.name}… (สูงสุด 10 วินาที)`);
+    let result: Awaited<ReturnType<BlePrinter['connect']>>;
+    try { result = await (await getDriver()).connect(device.id); }
+    catch (error) { throw new Error(`เชื่อมต่อ ${device.name} ไม่สำเร็จ: ${error instanceof Error ? error.message : 'ไม่ทราบสาเหตุ'} — ตรวจว่าเครื่องพิมพ์เปิดอยู่และไม่ได้ต่อกับเครื่องอื่น`); }
+    finally { if (mounted.current) setConnectingId(null); }
     if (!mounted.current) return;
     setConnected(result.ready ? { id: device.id, name: device.name } : null); setDiagnostics(result.diagnostics);
     setMessage(result.ready ? `เชื่อมต่อ ${result.name} แล้ว กรุณาพิมพ์ทดสอบ` : `เชื่อมต่อ ${result.name} ได้ แต่ยังไม่พบช่องพิมพ์ที่รู้จัก ส่งรายละเอียดด้านล่างให้ตรวจต่อ`);
@@ -64,10 +69,15 @@ export function BluetoothSettings() {
     const printer = await getDriver();
     await printer.ensure(connected.id);
     const { captureRaster } = await import('./capture');
+    const prepared = Date.now();
     const bytes = await captureRaster(preview, dots, false);
-    const result = await runPrintJob(() => printer.print(bytes));
+    const prepareMs = Date.now() - prepared;
+    let sent = { bytes: 0, ms: 0 };
+    const result = await runPrintJob(async () => { const r = await printer.print(bytes, dots); sent = r; return r; });
+    // Timing shows whether a slow print is the image or the Bluetooth link.
+    const timing = `เตรียมภาพ ${(prepareMs / 1000).toFixed(1)} วิ · ส่ง ${(sent.bytes / 1024).toFixed(1)} KB ใน ${(sent.ms / 1000).toFixed(1)} วิ`;
     if (mounted.current) setMessage(result.state === 'submitted'
-      ? 'ส่งข้อมูลทดสอบแล้ว ตรวจว่ากระดาษออกและภาษาไทยครบ ถ้าถูกต้องให้กด "ใช้เครื่องนี้พิมพ์ใบเสร็จ"'
+      ? `ส่งข้อมูลทดสอบแล้ว (${timing}) ตรวจว่ากระดาษออกและภาษาไทยครบ ถ้าถูกต้องให้กด "ใช้เครื่องนี้พิมพ์ใบเสร็จ"`
       : `ไม่ทราบผลการพิมพ์ ตรวจเครื่องก่อนส่งซ้ำ เพราะอาจพิมพ์ไปบางส่วนแล้ว ${result.error || ''}`);
   }
   async function save() {
@@ -84,16 +94,19 @@ export function BluetoothSettings() {
     <Text style={{ color: theme.muted, lineHeight: 23 }}>ค้นหาภายในแอป รองรับเครื่องพิมพ์ Bluetooth LE ที่ใช้ช่องพิมพ์มาตรฐาน ภาษาไทยส่งเป็นภาพ พิมพ์ทดสอบก่อนบันทึก ระบบไม่ส่งงานซ้ำอัตโนมัติ</Text>
     <Text style={{ color: theme.text }}>{saved ? `เครื่องพิมพ์ใบเสร็จ: ${btPrinterLabel(saved)}` : 'ยังไม่ได้เลือกเครื่องพิมพ์ Bluetooth สำหรับใบเสร็จ'}</Text>
     {button(busy ? 'กำลังทำงาน…' : 'ค้นหาเครื่องพิมพ์ Bluetooth', () => void action(scan))}
-    {devices.map(device => <View key={device.id} style={{ gap: 6 }}><Text style={{ color: theme.text }}>{device.name}</Text><Text style={{ fontSize: 12, color: theme.muted }}>{device.id}</Text>{button('เชื่อมต่อ ' + device.name, () => void action(() => connect(device)), false)}</View>)}
+    {message ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.text, lineHeight: 23, backgroundColor: theme.soft, padding: 12, borderRadius: 10 }}>{message}</Text> : null}
+    {connected ? <View style={{ gap: 10, padding: 12, borderRadius: 10, borderWidth: 1, borderColor: theme.primary }}>
+      <Text style={{ color: theme.text, fontWeight: '600' }}>✓ เชื่อมต่อแล้ว: {connected.name}</Text>
+      {button('พิมพ์ทดสอบภาษาไทยผ่าน Bluetooth', () => void action(printTest))}
+      {button('ใช้เครื่องนี้พิมพ์ใบเสร็จ', () => void action(save), false)}
+    </View> : null}
+    {devices.map(device => <View key={device.id} style={{ gap: 6 }}><Text style={{ color: theme.text }}>{device.name}{connected?.id === device.id ? ' · เชื่อมต่อแล้ว' : ''}</Text><Text style={{ fontSize: 12, color: theme.muted }}>{device.id}</Text>{button(connectingId === device.id ? 'กำลังเชื่อมต่อ ' + device.name + '…' : 'เชื่อมต่อ ' + device.name, () => void action(() => connect(device)), false)}</View>)}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{button('58 mm · 384 dots', () => setDots(384), dots === 384)}{button('80 mm · 576 dots', () => setDots(576), dots === 576)}</View>
     <ScrollView horizontal><View ref={preview} collapsable={false} style={{ width: dots, backgroundColor: '#fff', padding: 20 }}>
       <Text style={{ color: '#000', fontSize: 28, fontWeight: '700', textAlign: 'center' }}>StoreOS POS</Text>
       <Text style={{ color: '#000', fontSize: 22, lineHeight: 32, textAlign: 'center' }}>ทดสอบ Bluetooth ภาษาไทย{'\n'}กิ กี กึ กื กุ กู ก่ ก้ ก๊ ก๋{'\n'}ลาเต้ · หวานน้อย · แยกน้ำแข็ง{'\n'}0123456789 · ฿123.45{'\n'}เอกสารทดสอบ ไม่ใช่ใบเสร็จ</Text>
     </View></ScrollView>
-    {connected ? button('พิมพ์ทดสอบภาษาไทยผ่าน Bluetooth', () => void action(printTest)) : null}
-    {connected ? button('ใช้เครื่องนี้พิมพ์ใบเสร็จ', () => void action(save), false) : null}
     {saved ? button('เลิกใช้เครื่องพิมพ์ Bluetooth', () => void action(forget), false) : null}
-    {message ? <Text accessibilityRole="alert" style={{ color: theme.text, lineHeight: 23 }}>{message}</Text> : null}
     {diagnostics ? <Text selectable style={{ fontSize: 11, color: theme.muted }}>รายละเอียดช่องเชื่อมต่อ BLE{'\n'}{diagnostics}</Text> : null}
   </View>;
 }

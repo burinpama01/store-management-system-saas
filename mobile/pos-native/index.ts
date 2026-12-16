@@ -1,4 +1,5 @@
 import { registerRootComponent } from 'expo';
+import { installLatin1TextDecoder } from './src/printers/text-decoder';
 import * as SplashScreen from 'expo-splash-screen';
 import { Startup } from './src/Startup';
 import { MOTION } from './src/domain/motion';
@@ -7,4 +8,6 @@ import { MOTION } from './src/domain/motion';
 // ถ้าแอปโหลดไม่สำเร็จ (Startup แสดงหน้าวินิจฉัย) ตัวจับเวลานี้ปิด splash ให้เสมอ ไม่ให้ค้างจอโลโก้
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 setTimeout(() => { void SplashScreen.hideAsync().catch(() => undefined); }, MOTION.splashFallbackMs);
+// fast-png (ภาพใบพิมพ์) ต้องใช้ TextDecoder('latin1') ซึ่ง Expo ไม่มี — ไม่ติดตั้งแอปจะปิดตัวตอนพิมพ์
+installLatin1TextDecoder();
 registerRootComponent(Startup);

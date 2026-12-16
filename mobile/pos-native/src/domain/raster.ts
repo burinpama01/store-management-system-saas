@@ -19,22 +19,64 @@ export function hasInk(input: { width: number; height: number; channels: number;
 export function rasterEscPos(input: { width: number; height: number; channels: number; depth: number; data: ArrayLike<number> }, cut = false): Uint8Array {
   const { width, height, channels, depth, data } = input;
   if (depth !== 8 || ![1, 2, 3, 4].includes(channels) || !Number.isInteger(width) || width < 1 || width > 832 || !Number.isInteger(height) || height < 1 || height > 10000 || data.length !== width * height * channels) throw new Error('ภาพใบพิมพ์ไม่ถูกต้อง');
-  const stride = Math.ceil(width / 8); const chunks: number[] = [27, 64];
-  for (let start = 0; start < height; start += 128) {
-    const rows = Math.min(128, height - start);
-    chunks.push(29, 118, 48, 0, stride & 255, stride >> 8, rows & 255, rows >> 8);
-    for (let y = start; y < start + rows; y++) for (let byte = 0; byte < stride; byte++) {
-      let bits = 0;
-      for (let bit = 0; bit < 8; bit++) {
-        const x = byte * 8 + bit; if (x >= width) continue;
-        const offset = (y * width + x) * channels;
-        const alpha = channels === 2 || channels === 4 ? data[offset + channels - 1] / 255 : 1;
-        const gray = channels < 3 ? data[offset] : .299 * data[offset] + .587 * data[offset + 1] + .114 * data[offset + 2];
-        if (gray * alpha + 255 * (1 - alpha) < 160) bits |= 128 >> bit;
-      }
-      chunks.push(bits);
+  const stride = Math.ceil(width / 8);
+  const rows = new Uint8Array(stride * height); const blank = new Uint8Array(height).fill(1);
+  for (let y = 0; y < height; y++) for (let byte = 0; byte < stride; byte++) {
+    let bits = 0;
+    for (let bit = 0; bit < 8; bit++) {
+      const x = byte * 8 + bit; if (x >= width) continue;
+      const offset = (y * width + x) * channels;
+      const alpha = channels === 2 || channels === 4 ? data[offset + channels - 1] / 255 : 1;
+      const gray = channels < 3 ? data[offset] : .299 * data[offset] + .587 * data[offset + 1] + .114 * data[offset + 2];
+      if (gray * alpha + 255 * (1 - alpha) < 160) bits |= 128 >> bit;
+    }
+    rows[y * stride + byte] = bits; if (bits) blank[y] = 0;
+  }
+  const chunks: number[] = [27, 64];
+  // White rows are most of a receipt: feed the paper (ESC J, 1 dot each) instead of sending them,
+  // which shortens the job a lot over Bluetooth.
+  for (let y = 0; y < height;) {
+    let end = y; while (end < height && blank[end] === blank[y]) end++;
+    if (blank[y]) for (let left = end - y; left > 0; left -= 255) chunks.push(27, 74, Math.min(255, left));
+    else for (let start = y; start < end; start += 128) {
+      const count = Math.min(128, end - start);
+      chunks.push(29, 118, 48, 0, stride & 255, stride >> 8, count & 255, count >> 8);
+      for (let i = start * stride; i < (start + count) * stride; i++) chunks.push(rows[i]);
+    }
+    y = end;
+  }
+  chunks.push(27, 100, 4);
+  // No cutter (portable Bluetooth printers): the tear bar sits well above the print head, so
+  // feed another 200 dots (25 mm) or the last lines stay inside the printer when torn off.
+  if (cut) chunks.push(29, 86, 1); else chunks.push(27, 74, 200);
+  return Uint8Array.from(chunks);
+}
+/**
+ * iOS view-shot renders at the screen scale (2x/3x), so a 384-dot paper view comes back 768/1152
+ * pixels wide. Area-average it down to the printer width as 8-bit gray on white; a capture that is
+ * already `dots` wide is returned unchanged. Never upscales a narrower image.
+ */
+export function fitToPrinterWidth<T extends { width: number; height: number; channels: number; depth: number; data: ArrayLike<number> }>(input: T, dots: number): T | { width: number; height: number; channels: 1; depth: 8; data: Uint8Array } {
+  const { width, height, channels, depth, data } = input;
+  if (width === dots) return input;
+  if (depth !== 8 || ![1, 2, 3, 4].includes(channels) || width < dots || height < 1 || data.length !== width * height * channels) throw new Error('ภาพใบพิมพ์มีขนาดหรือรูปแบบไม่ตรงกับเครื่องพิมพ์');
+  const ratio = width / dots; const outHeight = Math.max(1, Math.round(height / ratio));
+  if (outHeight > 10000) throw new Error('ใบพิมพ์ยาวเกินไป');
+  const gray = (o: number) => {
+    const alpha = channels === 2 || channels === 4 ? data[o + channels - 1] / 255 : 1;
+    const g = channels < 3 ? data[o] : .299 * data[o] + .587 * data[o + 1] + .114 * data[o + 2];
+    return g * alpha + 255 * (1 - alpha);
+  };
+  const out = new Uint8Array(dots * outHeight);
+  const yRatio = height / outHeight;
+  for (let oy = 0; oy < outHeight; oy++) {
+    const y0 = Math.floor(oy * yRatio); const y1 = Math.max(y0 + 1, Math.min(height, Math.floor((oy + 1) * yRatio)));
+    for (let ox = 0; ox < dots; ox++) {
+      const x0 = Math.floor(ox * ratio); const x1 = Math.max(x0 + 1, Math.min(width, Math.floor((ox + 1) * ratio)));
+      let sum = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) sum += gray((y * width + x) * channels);
+      out[oy * dots + ox] = Math.round(sum / ((y1 - y0) * (x1 - x0)));
     }
   }
-  chunks.push(27, 100, 4); if (cut) chunks.push(29, 86, 1);
-  return Uint8Array.from(chunks);
+  return { width: dots, height: outHeight, channels: 1, depth: 8, data: out };
 }

@@ -32,7 +32,9 @@ export function PrinterSettings() {
     // Load optional native bridges only for an explicit print request, inside the error handler.
     const { printViewToLan } = await import('./lan-print');
     const result = await printViewToLan(preview, printer);
-    if (mounted.current) setMessage(result.state === 'submitted' ? 'ส่งข้อมูลแล้ว กรุณาตรวจว่ากระดาษออกและภาษาไทยครบ ถ้าถูกต้องให้กด "ใช้เครื่องนี้พิมพ์ใบเสร็จ"' : lanPrintMessage(result.state, result.error));
+    const { prepareMs, sendMs, bytes } = result.timing;
+    const timing = ` · เตรียมภาพ ${(prepareMs / 1000).toFixed(1)} วิ · ส่ง ${Math.round(bytes / 1024)} KB ใน ${(sendMs / 1000).toFixed(1)} วิ`;
+    if (mounted.current) setMessage((result.state === 'submitted' ? 'ส่งข้อมูลแล้ว กรุณาตรวจว่ากระดาษออกและภาษาไทยครบ ถ้าถูกต้องให้กด "ใช้เครื่องนี้พิมพ์ใบเสร็จ"' : lanPrintMessage(result.state, result.error)) + timing);
   });
   const save = () => guarded(async () => {
     const printer = await saveLanPrinter(AsyncStorage, current());

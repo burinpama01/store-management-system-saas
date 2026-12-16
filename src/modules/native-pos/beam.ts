@@ -20,6 +20,7 @@ function verify(row:Row|null,scope:NativeBeamScope,operationId:string,totalSatan
  if(!Number.isSafeInteger(totalSatang)||totalSatang<100||Math.round(Number(row.amount)*100)!==totalSatang)throw new Error('ยอด Beam ไม่ตรงกับบิลเดิม');
  if(row.pos_payment_id||row.order_id)throw new Error('Beam ผูกกับบิลแล้ว กรุณาตรวจบิลเดิมใน StoreOS');
 }
+export async function beamQrImage(payload:string|null,base64:string|null=null):Promise<string|null>{return image(payload,base64);}
 async function image(payload:string|null,base64:string|null=null):Promise<string|null>{
  if(payload){if(payload.length>10000)throw new Error('ข้อมูล QR ใหญ่เกินขอบเขต');return QRCode.toDataURL(payload,{errorCorrectionLevel:'M',width:400,margin:4});}
  if(base64){const value=base64.replace(/^data:image\/png;base64,/,'');if(value.length>2000000||!/^iVBORw0KGgo[A-Za-z0-9+/=\r\n]+$/.test(value))throw new Error('รูป QR Beam ไม่ถูกต้อง');return `data:image/png;base64,${value}`;}
