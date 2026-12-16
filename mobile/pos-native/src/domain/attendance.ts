@@ -86,8 +86,23 @@ export function requestStatusTh(status: string): string {
 /** นับวันของเดือนตามสถานะ (สรุปใต้ปฏิทิน) */
 export function statusCounts(days: NativeAttendanceView['days']): Array<{ status: Exclude<NativeAttendanceDayStatus, 'off'>; count: number }> {
   const counts = new Map<Exclude<NativeAttendanceDayStatus, 'off'>, number>();
-  for (const status of Object.values(days)) if (status !== 'off') counts.set(status, (counts.get(status) ?? 0) + 1);
+  for (const status of Object.values(days)) counts.set(status, (counts.get(status) ?? 0) + 1);
   return (Object.keys(DAY_STATUS) as Array<Exclude<NativeAttendanceDayStatus, 'off'>>)
     .filter(status => counts.has(status))
     .map(status => ({ status, count: counts.get(status)! }));
+}
+
+/**
+ * วันที่เลือกขอลงเวลาทั้งวันได้: ย้อนหลัง 7 วัน ไม่ซ้ำวันที่ลืมออก/คำขอค้าง
+ * เดือนนี้รู้สถานะ → เฉพาะวันที่ขาด/ครึ่งวัน (ลงครบ/สาย/ลา/วันหยุด/วันหยุดประจำ ไม่ต้องขอ)
+ * เดือนก่อน (ต้นเดือน) แอปไม่มีสถานะ → ให้เลือกได้ เซิร์ฟเวอร์ตรวจซ้ำ
+ */
+export function pickableBackdateDates(view: Pick<NativeAttendanceView, 'today' | 'month' | 'days' | 'openRecords' | 'requests'>): string[] {
+  const taken = new Set([...view.openRecords.map(r => r.date), ...view.requests.filter(r => r.status === 'pending').map(r => r.date)]);
+  return recentPastDates(view.today).filter(date => {
+    if (taken.has(date)) return false;
+    if (!date.startsWith(view.month)) return true;
+    const status = view.days[date];
+    return status === 'absent' || status === 'half_day';
+  });
 }

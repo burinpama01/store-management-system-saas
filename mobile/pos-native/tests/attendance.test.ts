@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backdateLeft, dateTh, geofenceCheck, monthGrid, outDateTime, parseClock, recentPastDates, statusCounts } from '../src/domain/attendance';
+import { backdateLeft, dateTh, geofenceCheck, monthGrid, outDateTime, parseClock, pickableBackdateDates, recentPastDates, statusCounts } from '../src/domain/attendance';
 
 describe('attendance domain', () => {
   it('builds a Monday-first month grid', () => {
@@ -44,6 +44,12 @@ describe('attendance domain', () => {
   it('formats and summarises', () => {
     expect(dateTh('2026-12-16')).toBe('16 ธ.ค.');
     expect(backdateLeft({ backdate: { rights: 3, used: 5 } })).toBe(0);
-    expect(statusCounts({ '2026-12-01': 'completed', '2026-12-02': 'late', '2026-12-03': 'completed', '2026-12-04': 'off' })).toEqual([{ status: 'completed', count: 2 }, { status: 'late', count: 1 }]);
+    expect(statusCounts({ '2026-12-01': 'completed', '2026-12-02': 'late', '2026-12-03': 'completed' })).toEqual([{ status: 'completed', count: 2 }, { status: 'late', count: 1 }]);
+  });
+
+  it('picks only absent/half days this month and allows last month early in the month', () => {
+    const base = { today: '2026-12-03', month: '2026-12', openRecords: [], requests: [] };
+    expect(pickableBackdateDates({ ...base, days: { '2026-12-01': 'absent', '2026-12-02': 'completed' } })).toEqual(['2026-12-01', '2026-11-30', '2026-11-29', '2026-11-28', '2026-11-27', '2026-11-26']);
+    expect(pickableBackdateDates({ ...base, days: { '2026-12-01': 'holiday' }, requests: [{ id: 'r', date: '2026-11-30', inTime: '09:00', outTime: '18:00', status: 'pending', forgotOut: false }] })).toEqual(['2026-11-29', '2026-11-28', '2026-11-27', '2026-11-26']);
   });
 });

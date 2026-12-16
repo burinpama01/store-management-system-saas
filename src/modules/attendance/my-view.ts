@@ -1,6 +1,6 @@
 import { getUserStores } from "@/modules/auth/session";
 import { countBackdateRequestsInMonth, listBackdateRequests } from "./backdate-requests";
-import { computeDayStatuses, employmentWindow, type DayStatus } from "./calendar";
+import { computeDayStatuses, employmentWindow } from "./calendar";
 import { getStoreLocalDate } from "./date";
 import { loadAttendanceGpsPolicy } from "./gps-policy-loader";
 import {
@@ -85,7 +85,7 @@ export async function loadMyAttendanceView(input: {
     employedFrom: window.from,
     employedTo: window.to,
   });
-  const days: Record<string, DayStatus> = {};
+  const days: NativeAttendanceView["days"] = {};
   for (const [date, status] of statuses) if (status !== "off") days[date] = status;
 
   return {

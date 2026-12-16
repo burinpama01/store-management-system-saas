@@ -190,7 +190,8 @@ export interface NativeAttendanceView {
   active: { id: string; clockInAt: string; clockInTime: string; otherBranch: boolean } | null;
   todayShifts: Array<{ in: string; out: string | null }>;
   gps: { required: boolean; center: { lat: number; lng: number } | null; radiusM: number | null };
-  days: Record<string, NativeAttendanceDayStatus>;
+  /** ไม่มี off (เซิร์ฟเวอร์ตัดทิ้ง) */
+  days: Record<string, Exclude<NativeAttendanceDayStatus, 'off'>>;
   backdate: { rights: number; used: number };
   openRecords: Array<{ id: string; date: string; clockInAt: string; clockInTime: string }>;
   requests: Array<{ id: string; date: string; inTime: string; outTime: string; status: string; forgotOut: boolean }>;

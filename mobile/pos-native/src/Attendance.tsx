@@ -13,7 +13,7 @@ import {
   monthGrid,
   outDateTime,
   parseClock,
-  recentPastDates,
+  pickableBackdateDates,
   requestStatusTh,
   statusCounts,
 } from './domain/attendance';
@@ -76,7 +76,8 @@ export function Attendance({ request, busy, perform }: Props) {
     const stop = () => { if (timer) clearInterval(timer); timer = null; };
     if (AppState.currentState === 'active') start();
     const sub = AppState.addEventListener('change', state => {
-      if (state === 'active') { void load().catch(() => undefined); start(); } else stop();
+      // กลับเข้าแอป: โหลดใหม่ + จับตำแหน่งใหม่ (พิกัดเก่าอาจไม่ใช่ที่เดิมแล้ว)
+      if (state === 'active') { void load().then(result => { if (result.gps.required && alive.current) void locate(); }).catch(() => undefined); start(); } else stop();
     });
     return () => { stop(); sub.remove(); };
   }, []);
@@ -100,6 +101,7 @@ export function Attendance({ request, busy, perform }: Props) {
   const requestForgotOut = (record: NativeAttendanceView['openRecords'][number]) => act(async () => {
     const out = parseClock(outTimes[record.id] ?? '');
     if (!out) throw new Error('กรอกเวลาออก เช่น 18:00');
+    if (out === record.clockInTime) throw new Error('เวลาออกต้องไม่เท่ากับเวลาเข้า');
     await request('attendance-backdate', { recordId: record.id, date: null, clockInAt: null, clockOutAt: outDateTime(record.date, record.clockInTime, out), note: '' });
     setOutTimes(previous => { const next = { ...previous }; delete next[record.id]; return next; });
     return `ส่งคำขอเวลาออกวันที่ ${dateTh(record.date)} แล้ว — รอผู้จัดการอนุมัติ`;
@@ -108,6 +110,7 @@ export function Attendance({ request, busy, perform }: Props) {
     const inTime = parseClock(fullDay.inTime); const out = parseClock(fullDay.outTime);
     if (!fullDay.date) throw new Error('เลือกวันที่');
     if (!inTime || !out) throw new Error('กรอกเวลาเข้าและเวลาออก เช่น 09:00 และ 18:00');
+    if (inTime === out) throw new Error('เวลาออกต้องไม่เท่ากับเวลาเข้า');
     await request('attendance-backdate', { recordId: null, date: fullDay.date, clockInAt: `${fullDay.date}T${inTime}`, clockOutAt: outDateTime(fullDay.date, inTime, out), note: fullDay.note.trim() });
     const date = fullDay.date;
     setFullDay({ open: false, date: null, inTime: '', outTime: '', note: '' });
@@ -118,8 +121,7 @@ export function Attendance({ request, busy, perform }: Props) {
     return 'ยกเลิกคำขอแล้ว';
   });
 
-  const takenDates = new Set([...view.openRecords.map(r => r.date), ...view.requests.filter(r => r.status === 'pending').map(r => r.date)]);
-  const pickableDates = recentPastDates(view.today).filter(date => !takenDates.has(date) && view.days[date] !== 'completed' && view.days[date] !== 'late');
+  const pickableDates = pickableBackdateDates(view);
 
   return <View style={{ gap: 14 }}>
     <View style={ui.rowBetween}>
@@ -156,7 +158,7 @@ export function Attendance({ request, busy, perform }: Props) {
       <View style={st.week}>{WEEKDAYS_TH.map(day => <Text key={day} style={[st.cell, st.head]}>{day}</Text>)}</View>
       {monthGrid(view.month).map((week, w) => <View key={w} style={st.week}>{week.map((date, d) => {
         const status = date ? view.days[date] : undefined;
-        const meta = status && status !== 'off' ? DAY_STATUS[status] : null;
+        const meta = status ? DAY_STATUS[status] : null;
         return <View key={d} accessibilityLabel={date ? `${dateTh(date)} ${meta?.label ?? ''}` : undefined} style={[st.cell, st.day, meta && { backgroundColor: meta.bg }, date === view.today && st.today]}>
           {date && <Text style={[st.dayText, meta && { color: meta.fg }]}>{Number(date.slice(8))}</Text>}
         </View>;
