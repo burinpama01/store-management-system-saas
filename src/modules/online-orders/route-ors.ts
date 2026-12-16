@@ -1,5 +1,6 @@
 // เส้นทางส่งของจาก OpenRouteService (โหมดขับในแอป iOS) — เรียกจาก server เท่านั้น (key ไม่ออกไปเครื่องลูกข่าย)
 // ต่างจาก Google Routes: แสดงบนแผนที่ใดก็ได้ (แอปใช้ Apple Maps) แต่ต้องให้เครดิต openrouteservice / OpenStreetMap
+// ปลายทางย้ายจาก api.openrouteservice.org (ปิด 2026-11-24, ตอบ 410) ไป api.heigit.org/openrouteservice · ORS 10.x ไม่รับ geometry_format (geometry เป็น encoded polyline อยู่แล้ว)
 // ORS ไม่รองรับภาษาไทย (ทดสอบใน HubOS docs/ors-limits.md) → ขอภาษาอังกฤษแล้วสร้างคำสั่งไทยเองจาก steps[].type
 // ไม่มีโปรไฟล์มอเตอร์ไซค์ → ใช้ driving-car · โควตาฟรี Directions 200 ครั้ง/วัน ต่อ key
 
@@ -98,7 +99,7 @@ export async function computeOrsRoute(
   const key = orsKey();
   if (!key) return { route: null, error: "ยังไม่ได้ตั้งค่า ORS key บนเซิร์ฟเวอร์" };
   try {
-    const res = await fetch("https://api.openrouteservice.org/v2/directions/driving-car/json", {
+    const res = await fetch("https://api.heigit.org/openrouteservice/v2/directions/driving-car/json", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json", Authorization: key },
       body: JSON.stringify({
@@ -110,7 +111,6 @@ export async function computeOrsRoute(
         language: "en",
         units: "m",
         geometry: true,
-        geometry_format: "encodedpolyline",
       }),
       signal: AbortSignal.timeout(10_000),
       cache: "no-store",

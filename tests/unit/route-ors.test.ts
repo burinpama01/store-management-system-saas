@@ -62,9 +62,10 @@ describe("เส้นทาง ORS สำหรับโหมดขับใ�
     const ok = await computeOrsRoute({ lat: 13.7, lng: 100.5 }, { lat: 13.8, lng: 100.6 });
     expect(ok.route?.steps).toHaveLength(3);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("https://api.openrouteservice.org/v2/directions/driving-car/json");
+    expect(url).toBe("https://api.heigit.org/openrouteservice/v2/directions/driving-car/json");
     expect(init.headers.Authorization).toBe("test-ors-key");
-    expect(JSON.parse(init.body)).toMatchObject({ coordinates: [[100.5, 13.7], [100.6, 13.8]], geometry_format: "encodedpolyline", language: "en" });
+    expect(JSON.parse(init.body)).toMatchObject({ coordinates: [[100.5, 13.7], [100.6, 13.8]], language: "en" });
+    expect(JSON.parse(init.body)).not.toHaveProperty("geometry_format");
     expect((await computeOrsRoute({ lat: 1, lng: 2 }, { lat: 3, lng: 4 })).error).toContain("โควตา");
   });
 });
