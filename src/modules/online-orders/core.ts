@@ -84,6 +84,46 @@ export function beamBillPending(o: { paymentMethod: OnlinePaymentMethod; status:
 }
 
 /**
+ * ลูกค้าเลือก "รับที่ร้าน" ผิด → ผจก./เจ้าของเปลี่ยนเป็น "ส่งถึงบ้าน" (ก่อนส่งของถึงมือลูกค้า)
+ * ค่าส่งไม่เปลี่ยน (ลูกค้าจ่ายไปแล้ว — ร้านรับค่าส่งเอง) · "พร้อมรับ" กลับเป็น "กำลังทำ" ให้คนส่งกดรับงานได้
+ */
+export const PICKUP_TO_DELIVERY_STATUSES: readonly OnlineOrderStatus[] = ["paid", "cod_pending", "accepted", "preparing", "ready"];
+export const SWITCH_FULFILLMENT_ROLES: readonly string[] = ["owner", "admin", "super_admin", "manager"];
+
+export function canSwitchToDelivery(o: { fulfillment: Fulfillment; status: OnlineOrderStatus }): boolean {
+  return o.fulfillment === "pickup" && PICKUP_TO_DELIVERY_STATUSES.includes(o.status);
+}
+
+export function canSwitchFulfillmentRole(role: string | null | undefined): boolean {
+  return SWITCH_FULFILLMENT_ROLES.includes(role ?? "");
+}
+
+/** สถานะหลังเปลี่ยนเป็นส่งถึงบ้าน — "พร้อมรับที่ร้าน" ไม่มีในเส้นทางส่ง จึงกลับเป็น "กำลังทำ" */
+export function statusAfterSwitchToDelivery(status: OnlineOrderStatus): OnlineOrderStatus {
+  return status === "ready" ? "preparing" : status;
+}
+
+/** อ่านพิกัดจาก "13.75, 100.5" หรือลิงก์ Google Maps (@lat,lng / q=lat,lng / ll=) — อ่านไม่ได้ = null */
+export function parseLatLngText(text: string): { lat: number; lng: number } | null {
+  let s = text.trim();
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    // % ผิดรูป — ใช้ข้อความเดิม
+  }
+  if (!s) return null;
+  const pats = [/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/, /[?&](?:q|ll|query|destination)=(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/, /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/];
+  for (const p of pats) {
+    const m = s.match(p);
+    if (!m) continue;
+    const lat = Number(m[1]);
+    const lng = Number(m[2]);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) return { lat, lng };
+  }
+  return null;
+}
+
+/**
  * ย้อนสถานะที่พนักงานกดเร็วไป — เฉพาะขั้นที่ยังไม่แตะเงิน/บิล/คนส่ง
  * พร้อมรับที่ร้าน → กำลังทำ (ไม่มีผลข้างเคียง: ไม่แจ้งลูกค้า ไม่ปิดบิล)
  * ไม่ย้อน "สำเร็จ" (ปิดบิล/รายได้คนส่ง/เงินปลายทางไปแล้ว) และ "กำลังไปส่ง" (ล็อกคนส่ง+รายได้แล้ว)

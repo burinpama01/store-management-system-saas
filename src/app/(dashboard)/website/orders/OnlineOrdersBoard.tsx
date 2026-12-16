@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Printer } from "@/modules/stores/types";
 import { useConfirm } from "@/shared/components/ui/useConfirm";
-import { STATUS_LABEL, beamBillPending, codRiderKey, nextStatuses, riderSettleMessage, undoStatus, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
+import { STATUS_LABEL, beamBillPending, canSwitchToDelivery, codRiderKey, nextStatuses, riderSettleMessage, undoStatus, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
 import { printKitchenForOrder, type StationPrinter } from "../../delivery/print-kitchen";
 import { RiderPicker } from "./RiderPicker";
+import { SwitchToDeliveryDialog } from "./SwitchToDeliveryDialog";
 import { CodBeamQrPanel, CodCollectPicker, CodFailButton } from "./CodControls";
 import {
   acceptOnlineOrderAction,
+  switchOnlineOrderToDeliveryAction,
   checkCodQrAction,
   listOnlineOrdersAction,
   settleCodCashAction,
@@ -50,6 +52,8 @@ export function OnlineOrdersBoard(props: {
   stationPrinters: StationPrinter[];
   paperWidth: "58mm" | "80mm";
   printers: Printer[];
+  /** ผจก./เจ้าของ: เปลี่ยนรับที่ร้าน → ส่งถึงบ้าน */
+  canSwitchFulfillment?: boolean;
 }) {
   const [orders, setOrders] = useState(props.initialOrders);
   const [filter, setFilter] = useState<"active" | "done">("active");
@@ -65,6 +69,8 @@ export function OnlineOrdersBoard(props: {
   const [collectingFor, setCollectingFor] = useState<OnlineOrderVM | null>(null);
   /** R3b: QR Beam เก็บปลายทาง */
   const [beamFor, setBeamFor] = useState<OnlineOrderVM | null>(null);
+  /** รับที่ร้าน → ส่งถึงบ้าน */
+  const [switchingFor, setSwitchingFor] = useState<OnlineOrderVM | null>(null);
 
   const reload = useCallback(async () => {
     const res = await listOnlineOrdersAction();
@@ -327,6 +333,11 @@ export function OnlineOrdersBoard(props: {
                   </button>
                 ) : null;
               })()}
+              {props.canSwitchFulfillment && canSwitchToDelivery(o) && (
+                <button type="button" disabled={busyId === o.id} onClick={() => setSwitchingFor(o)} className="btn-secondary">
+                  🛵 เปลี่ยนเป็นส่งถึงบ้าน
+                </button>
+              )}
               {nextStatuses(o.status, o.fulfillment, o.paymentMethod).includes("delivery_failed") && (
                 <CodFailButton
                   busy={busyId === o.id}
@@ -381,6 +392,36 @@ export function OnlineOrdersBoard(props: {
           busy={busyId === collectingFor.id}
           onPick={(method) => void move(collectingFor, "completed", undefined, undefined, method)}
           onClose={() => setCollectingFor(null)}
+        />
+      )}
+      {switchingFor && (
+        <SwitchToDeliveryDialog
+          orderCode={switchingFor.orderCode}
+          customerName={switchingFor.customerName}
+          customerPhone={switchingFor.customerPhone}
+          statusIsReady={switchingFor.status === "ready"}
+          busy={busyId === switchingFor.id}
+          onClose={() => setSwitchingFor(null)}
+          onSubmit={(input) => {
+            const o = switchingFor;
+            setBusyId(o.id);
+            setMessage(null);
+            startTransition(async () => {
+              const res = await switchOnlineOrderToDeliveryAction(o.id, input);
+              setBusyId(null);
+              if (res.ok) {
+                setSwitchingFor(null);
+                // คนส่งกดรับได้หลังร้านรับออเดอร์เท่านั้น (จ่ายแล้ว = เห็นแบบรอร้าน, เก็บปลายทางรอรับ = ยังไม่เห็น)
+                const ready = o.status === "accepted" || o.status === "preparing" || o.status === "ready";
+                setMessage(
+                  `${o.orderCode} เปลี่ยนเป็นส่งถึงบ้านแล้ว — ${ready ? "คนส่งกดรับงานได้ในหน้าคนส่ง" : "กด “รับออเดอร์” ก่อน คนส่งจึงรับงานได้"}`,
+                );
+              } else {
+                setMessage(res.error ?? "เปลี่ยนไม่สำเร็จ");
+              }
+              await reload();
+            });
+          }}
         />
       )}
       {ridingFor && (
