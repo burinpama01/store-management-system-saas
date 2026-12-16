@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Printer } from "@/modules/stores/types";
 import { useConfirm } from "@/shared/components/ui/useConfirm";
-import { STATUS_LABEL, codRiderKey, nextStatuses, riderSettleMessage, undoStatus, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
+import { STATUS_LABEL, beamBillPending, codRiderKey, nextStatuses, riderSettleMessage, undoStatus, type CodCollectMethod, type OnlineOrderStatus } from "@/modules/online-orders/core";
 import { printKitchenForOrder, type StationPrinter } from "../../delivery/print-kitchen";
 import { RiderPicker } from "./RiderPicker";
 import { CodBeamQrPanel, CodCollectPicker, CodFailButton } from "./CodControls";
@@ -79,7 +79,9 @@ export function OnlineOrdersBoard(props: {
   }, [reload]);
 
   // เงินสดเก็บปลายทางที่ยังไม่คืนร้าน = ยังต้องจัดการ (อยู่ในแท็บกำลังดำเนินการ)
-  const isDone = (o: OnlineOrderVM) => ["completed", "refunded", "delivery_failed"].includes(o.status) && !o.codCashPending;
+  // จ่าย Beam แต่บิลยังไม่ปิด (แม้สถานะ "สำเร็จ") = ยังต้องจัดการ — ยอดขายยังไม่เข้า POS
+  const isDone = (o: OnlineOrderVM) =>
+    ["completed", "refunded", "delivery_failed"].includes(o.status) && !o.codCashPending && !beamBillPending(o);
   const active = orders.filter((o) => !isDone(o));
   const shown = filter === "active" ? active : orders.filter(isDone);
   const waiting = orders.filter((o) => o.status === "paid" || o.status === "cod_pending").length;
@@ -106,6 +108,18 @@ export function OnlineOrdersBoard(props: {
         router.push(`/pos?online=${o.id}`);
         return;
       }
+      setBusyId(null);
+      await reload();
+    });
+  };
+
+  // ปิดบิลที่ค้างของออเดอร์ที่เลยขั้นรับไปแล้ว — ไม่พิมพ์ตั๋วครัวซ้ำ ไม่เปลี่ยนสถานะ
+  const closeBill = (o: OnlineOrderVM) => {
+    setBusyId(o.id);
+    setMessage(null);
+    startTransition(async () => {
+      const res = await acceptOnlineOrderAction(o.id);
+      setMessage(res.ok ? `ปิดบิล ${o.orderCode} แล้ว — ยอดขายเข้า POS` : (res.error ?? "ปิดบิลไม่สำเร็จ"));
       setBusyId(null);
       await reload();
     });
@@ -229,10 +243,18 @@ export function OnlineOrdersBoard(props: {
                       : `💵 เก็บเงินปลายทาง ${baht(o.total)}`}
               </p>
             )}
+            {beamBillPending(o) && o.status !== "accepted" && (
+              <p className="rounded bg-red-50 px-2 py-1 text-xs text-red-700">⚠️ บิลยังไม่ปิด — ยอดขาย/เงิน Beam ยังไม่เข้า POS กด “ปิดบิลอีกครั้ง”</p>
+            )}
             <div className="flex flex-wrap gap-2">
-              {o.status === "paid" || o.status === "cod_pending" || (o.status === "accepted" && !o.billClosed && o.paymentMethod !== "cod") ? (
+              {o.status === "paid" || o.status === "cod_pending" || (o.status === "accepted" && beamBillPending(o)) ? (
                 <button type="button" disabled={busyId === o.id} onClick={() => accept(o)} className="btn-primary">
                   {busyId === o.id ? "กำลังรับ..." : o.status === "accepted" ? "ปิดบิลอีกครั้ง" : "รับออเดอร์"}
+                </button>
+              ) : null}
+              {beamBillPending(o) && o.status !== "accepted" ? (
+                <button type="button" disabled={busyId === o.id} onClick={() => closeBill(o)} className="btn-primary">
+                  {busyId === o.id ? "กำลังปิดบิล..." : "ปิดบิลอีกครั้ง"}
                 </button>
               ) : null}
               {o.codCashPending ? (
@@ -281,7 +303,7 @@ export function OnlineOrdersBoard(props: {
                   </button>
                 );
               })()}
-              {nextStatuses(o.status, o.fulfillment, o.paymentMethod)
+              {(beamBillPending(o) ? [] : nextStatuses(o.status, o.fulfillment, o.paymentMethod))
                 .filter((to) => to !== "accepted" && to !== "delivery_failed")
                 .filter((to) => props.canCancel || to !== "refund_pending")
                 .map((to) => (
@@ -298,7 +320,7 @@ export function OnlineOrdersBoard(props: {
               {(() => {
                 // กด "พร้อมรับ" เร็วไป → ย้อนกลับเป็น "กำลังทำ" (ไม่แตะเงิน/บิล)
                 // บิล Beam ยังไม่ปิด = ห้ามขยับสถานะ (เหมือน POS) — เก็บปลายทางบิลเปิดค้างได้ตามปกติ
-                const back = o.paymentMethod === "cod" || o.billClosed ? undoStatus(o.status, o.fulfillment) : null;
+                const back = beamBillPending(o) ? null : undoStatus(o.status, o.fulfillment);
                 return back ? (
                   <button type="button" disabled={busyId === o.id} onClick={() => void move(o, back)} className="btn-secondary">
                     ↩ ย้อนเป็น{STATUS_LABEL[back]}

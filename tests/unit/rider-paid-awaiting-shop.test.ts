@@ -30,7 +30,8 @@ describe("หน้าคนส่ง — ออเดอร์จ่ายแ�
   it("รายการงานรอส่งใช้ riderJobStage และเรียงงานที่กดรับได้ขึ้นก่อน", () => {
     const src = read("src/app/rider/actions.ts");
     expect(src).toMatch(/\[\.\.\.claimable, \.\.\.awaitingShop\]/);
-    expect(src).toMatch(/awaitingShop: riderJobStage\(o\) === "awaiting_shop"/);
+    expect(src).toMatch(/awaitingShop: stage\(o, closed\) === "awaiting_shop"/);
+    expect(src).toMatch(/riderJobStage\(\{ \.\.\.o, billClosed:/);
   });
 
   it("server กันรับงานที่ร้านยังไม่รับ (กดผ่าน UI ไม่ได้ก็ยังกันซ้ำที่ server)", () => {

@@ -72,6 +72,18 @@ export function nextStatuses(
 }
 
 /**
+ * สถานะหลังร้านรับที่ต้องมีบิล POS ปิดด้วยเงิน Beam แล้ว (จ่าย Beam ล่วงหน้าเท่านั้น)
+ * ขั้นรับออเดอร์ = จองสถานะ accepted ก่อน แล้วค่อยสร้าง/ปิดบิล — ถ้าขั้นหลังล้ม บิลจะเปิดค้าง
+ * ห้ามเลื่อนสถานะต่อจนกว่าจะปิดบิลสำเร็จ ไม่งั้นออเดอร์ไปถึง "สำเร็จ" โดยยอดขายไม่เข้า
+ * (เก็บปลายทาง: บิลเปิดค้างจนรับเงินเป็นเรื่องปกติ — ไม่ใช้กติกานี้)
+ */
+export const BEAM_BILL_REQUIRED_STATUSES: readonly OnlineOrderStatus[] = ["accepted", "preparing", "ready", "out_for_delivery", "completed"];
+
+export function beamBillPending(o: { paymentMethod: OnlinePaymentMethod; status: OnlineOrderStatus; billClosed: boolean }): boolean {
+  return o.paymentMethod === "beam" && BEAM_BILL_REQUIRED_STATUSES.includes(o.status) && !o.billClosed;
+}
+
+/**
  * ย้อนสถานะที่พนักงานกดเร็วไป — เฉพาะขั้นที่ยังไม่แตะเงิน/บิล/คนส่ง
  * พร้อมรับที่ร้าน → กำลังทำ (ไม่มีผลข้างเคียง: ไม่แจ้งลูกค้า ไม่ปิดบิล)
  * ไม่ย้อน "สำเร็จ" (ปิดบิล/รายได้คนส่ง/เงินปลายทางไปแล้ว) และ "กำลังไปส่ง" (ล็อกคนส่ง+รายได้แล้ว)
@@ -98,9 +110,18 @@ export function canTransition(
  * - null: ไม่แสดง
  */
 export type RiderJobStage = "claimable" | "awaiting_shop";
-export function riderJobStage(o: { fulfillment: Fulfillment; status: OnlineOrderStatus; riderUserId: string | null }): RiderJobStage | null {
+export function riderJobStage(o: {
+  fulfillment: Fulfillment;
+  status: OnlineOrderStatus;
+  riderUserId: string | null;
+  /** จ่าย Beam: รับแล้วแต่บิลยังไม่ปิด = ยังเหมือนร้านไม่ได้รับ (server ไม่ให้ออกไปส่งจนปิดบิล) */
+  paymentMethod?: OnlinePaymentMethod;
+  billClosed?: boolean;
+}): RiderJobStage | null {
   if (o.fulfillment !== "delivery" || o.riderUserId) return null;
-  if (o.status === "accepted" || o.status === "preparing") return "claimable";
+  if (o.status === "accepted" || o.status === "preparing") {
+    return o.paymentMethod === "beam" && o.billClosed === false ? "awaiting_shop" : "claimable";
+  }
   if (o.status === "paid") return "awaiting_shop";
   return null;
 }
