@@ -3,19 +3,21 @@ import { AppState, Image, Linking, Text, TextInput, View } from 'react-native';
 import type { NativeRiderCodCheck, NativeRiderCodQr, NativeRiderJob, NativeRiderJobs } from '../../../src/modules/native-pos/parity-contracts';
 import { RIDER_BEAM_POLL_MS, RIDER_FAIL_REASON, RIDER_POLL_MS, riderActions, riderBeamNext, riderCashTotal } from './domain/rider';
 import { Btn, money, ui } from './ParityUi';
+import { DriveMode } from './DriveMode';
 import { theme } from './theme';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
 type Props = { request: Request; busy: boolean; perform: (work: () => Promise<void>) => Promise<void> };
 type Panel = { jobId: string; kind: 'collect' | 'fail' | 'beam' };
 
-/** หน้าคนส่งในแอป — งานรอส่ง/งานของฉัน ใช้กติกาเดียวกับหน้า /rider บนเว็บ (นำทางผ่านแอป Google Maps) */
+/** หน้าคนส่งในแอป — งานรอส่ง/งานของฉัน ใช้กติกาเดียวกับหน้า /rider บนเว็บ · โหมดขับแผนที่ในแอป หรือเปิดแอป Google Maps */
 export function RiderJobs({ request, busy, perform }: Props) {
   const alive = useRef(true); const version = useRef(0);
   const [jobs, setJobs] = useState<NativeRiderJobs | null>(null);
   const [tab, setTab] = useState<'mine' | 'available'>('mine');
   const [panel, setPanel] = useState<Panel | null>(null);
   const [reason, setReason] = useState(RIDER_FAIL_REASON);
+  const [driving, setDriving] = useState<NativeRiderJob | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; version.current++; }; }, []);
 
@@ -45,7 +47,7 @@ export function RiderJobs({ request, busy, perform }: Props) {
   const claim = (job: NativeRiderJob) => act(async () => {
     await request('rider-claim', { id: job.id });
     setTab('mine');
-    return `รับงาน ${job.code} แล้ว — กด "นำทาง" เพื่อเปิด Google Maps`;
+    return `รับงาน ${job.code} แล้ว — กด "โหมดขับ" เพื่อนำทาง`;
   });
   const complete = (job: NativeRiderJob, codMethod?: 'cash' | 'bank_transfer') => act(async () => {
     await request('rider-complete', { id: job.id, ...(codMethod ? { codMethod } : {}) });
@@ -63,6 +65,7 @@ export function RiderJobs({ request, busy, perform }: Props) {
   const cash = riderCashTotal(mine);
 
   return <View style={{ gap: 14 }}>
+    {driving && <DriveMode job={driving} request={request} onClose={() => setDriving(null)} onComplete={() => { const job = driving; setDriving(null); if (job.paymentMethod === 'cod') { setTab('mine'); setPanel({ jobId: job.id, kind: 'collect' }); } else void complete(job); }} />}
     <View style={ui.rowBetween}>
       <View><Text style={ui.title}>หน้าคนส่ง</Text><Text style={ui.muted}>งานส่งถึงบ้านจากสั่งออนไลน์ · อัปเดตทุก 30 วินาที</Text></View>
       <Btn secondary label="โหลดใหม่" disabled={busy} onPress={() => void act(async () => undefined)} />
@@ -93,7 +96,8 @@ export function RiderJobs({ request, busy, perform }: Props) {
         {job.riderPaySatang ? <Text style={[ui.small, { color: theme.primary }]}>รายได้พิเศษงานนี้ {money(job.riderPaySatang)} (เข้าเงินเดือนเมื่อส่งสำเร็จ)</Text> : null}
         <View style={ui.actions}>
           {actions.includes('claim') && <Btn label="รับงานนี้" disabled={busy} onPress={() => void claim(job)} />}
-          {job.mine && job.status === 'out_for_delivery' && <Btn label={job.navUrl ? 'นำทาง (Google Maps)' : 'นำทาง (ลูกค้าไม่ได้ปักหมุด)'} disabled={!job.navUrl} onPress={() => job.navUrl && void Linking.openURL(job.navUrl)} />}
+          {job.mine && job.status === 'out_for_delivery' && (job.dest ? <Btn label="โหมดขับ (แผนที่)" disabled={busy || open === 'beam'} onPress={() => { setPanel(null); setDriving(job); }} /> : <Text style={ui.small}>ลูกค้าไม่ได้ปักหมุด — ใช้ที่อยู่/โทรหาลูกค้า</Text>)}
+          {job.mine && job.status === 'out_for_delivery' && job.navUrl && <Btn secondary label="แอป Google Maps" onPress={() => void Linking.openURL(job.navUrl!)} />}
           {actions.includes('complete') && <Btn secondary label="ส่งสำเร็จ" disabled={busy || open === 'beam'} onPress={() => job.paymentMethod === 'cod' ? setPanel({ jobId: job.id, kind: 'collect' }) : void complete(job)} />}
           {actions.includes('fail') && <Btn secondary danger label="ส่งไม่สำเร็จ" disabled={busy || open === 'beam'} onPress={() => { setReason(RIDER_FAIL_REASON); setPanel({ jobId: job.id, kind: 'fail' }); }} />}
         </View>

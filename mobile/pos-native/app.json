@@ -55,6 +55,16 @@
             "useFrameworks": "dynamic"
           }
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "StoreOS ใช้ตำแหน่งของคุณเพื่อนำทางไปส่งออเดอร์และแจ้งเมื่อถึงจุดส่ง เฉพาะตอนเปิดโหมดขับ",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false,
+          "isIosBackgroundLocationEnabled": false
+        }
       ]
     ],
     "web": {

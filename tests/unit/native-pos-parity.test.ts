@@ -5,14 +5,14 @@ const m = vi.hoisted(() => ({
   verify: vi.fn(), passes: vi.fn(), prep: vi.fn(), reject: vi.fn(),
   onlineList: vi.fn(), onlineAccept: vi.fn(), onlineStatus: vi.fn(), onlinePending: vi.fn(), riders: vi.fn(), codSettle: vi.fn(), codRider: vi.fn(),
   claim: vi.fn(), result: vi.fn(),
-  riderJobs: vi.fn(), riderClaim: vi.fn(), riderComplete: vi.fn(), riderFail: vi.fn(), riderQr: vi.fn(), riderCheck: vi.fn(),
+  riderJobs: vi.fn(), riderClaim: vi.fn(), riderComplete: vi.fn(), riderFail: vi.fn(), riderQr: vi.fn(), riderCheck: vi.fn(), riderRoute: vi.fn(),
   receipt: vi.fn(), storeTables: vi.fn(), beamOptions: vi.fn(), billing: vi.fn(), memberSwitch: vi.fn(), passAccess: vi.fn(), covered: vi.fn(), onlineEnabled: vi.fn(),
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
 }));
 vi.mock('@/app/pos/actions', () => ({ listTablesForOpenAction: m.listTables, openTableAction: m.openTable, closeTableAction: m.closeTable, addItemsToTableAction: m.addItems, listTableBillsAction: m.listBills, settleWholeTableAction: m.settle, voidTableQrItemAction: m.voidItem, verifyPosMemberCodeAction: m.verify, listPosMemberPassesAction: m.passes }));
 vi.mock('@/app/(dashboard)/qr-orders/actions', () => ({ updatePrepStatusAction: m.prep, rejectQrOrderAction: m.reject }));
 vi.mock('@/app/(dashboard)/website/orders/actions', () => ({ listOnlineOrdersAction: m.onlineList, acceptOnlineOrderAction: m.onlineAccept, updateOnlineOrderStatusAction: m.onlineStatus, pendingOnlineOrdersAction: m.onlinePending, listRiderCandidatesAction: m.riders, settleCodCashAction: m.codSettle, settleRiderCodCashAction: m.codRider }));
-vi.mock('@/app/rider/actions', () => ({ listRiderJobsAction: m.riderJobs, claimRiderJobAction: m.riderClaim, completeRiderJobAction: m.riderComplete, failRiderJobAction: m.riderFail, startRiderCodQrAction: m.riderQr, checkRiderCodQrAction: m.riderCheck }));
+vi.mock('@/app/rider/actions', () => ({ listRiderJobsAction: m.riderJobs, claimRiderJobAction: m.riderClaim, completeRiderJobAction: m.riderComplete, failRiderJobAction: m.riderFail, startRiderCodQrAction: m.riderQr, checkRiderCodQrAction: m.riderCheck, getRiderRouteOrsAction: m.riderRoute }));
 vi.mock('@/app/(dashboard)/push-actions', () => ({ registerPushTokenAction: m.pushRegister }));
 vi.mock('@/modules/notifications/repository', () => ({ deleteOwnDevicePushToken: m.pushDelete }));
 vi.mock('@/app/api/print/direct-claim/route', () => ({ POST: m.claim }));
@@ -154,7 +154,7 @@ describe('native parity operations', () => {
     m.riderJobs.mockResolvedValue({ available: [{ ...job, mine: false, cashHeld: null, riderPayAmount: null }], mine: [job], shop: null, error: null });
     const body = (await call('rider-jobs', 'GET', undefined, '', posOnly))?.body as { available: Array<{ mine: boolean; cashHeldSatang: number | null }>; mine: Array<Record<string, unknown>> };
     expect(body.mine[0]).toMatchObject({ code: 'D1', totalSatang: 12550, cashHeldSatang: 12550, riderPaySatang: 1255, navUrl: job.navUrl, mine: true });
-    expect(body.mine[0]).not.toHaveProperty('dest');
+    expect(body.mine[0]).toMatchObject({ dest: { lat: 1, lng: 2 } });
     expect(body.available[0]).toMatchObject({ mine: false, cashHeldSatang: null });
     m.riderClaim.mockResolvedValue({ ok: false, error: 'มีคนรับงานนี้ไปแล้ว' });
     expect(await call('rider-claim', 'POST', { id: orderId }, '', posOnly)).toMatchObject({ status: 409 });
@@ -284,5 +284,22 @@ describe('native iOS push token', () => {
     m.pushDelete.mockResolvedValue({ ok: true, deleted: 0, error: null });
     expect((await call('push-unregister', 'POST', { token, platform: 'ios' }))?.body).toEqual({ unregistered: false });
     expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'pushUnregister', level: 'warn' }));
+  });
+});
+
+describe('native rider drive mode route (ORS)', () => {
+  const posOnly = { ...scope, can: (p: string) => p === 'pos.use' };
+  const route = { distanceM: 1200, durationS: 300, polyline: '_p~iF~ps|U_ulLnnqC', steps: [{ instruction: 'เลี้ยวซ้ายเข้า ถนนสุขุมวิท', maneuver: 'turn-left', distanceM: 200, end: { lat: 1, lng: 2 } }] };
+  it('returns the ORS route for my job with GPS origin', async () => {
+    m.riderRoute.mockResolvedValue({ route, error: null });
+    const result = await call('rider-route', 'POST', { id: orderId, origin: { lat: 13.7, lng: 100.5 } }, '', posOnly);
+    expect(result).toMatchObject({ status: 200, body: { route } });
+    expect(m.riderRoute).toHaveBeenCalledWith(orderId, { lat: 13.7, lng: 100.5 });
+  });
+  it('allows a null origin (no GPS) and rejects out-of-range coordinates', async () => {
+    m.riderRoute.mockResolvedValue({ route: null, error: 'ไม่รู้ตำแหน่งเริ่มต้น — เปิด GPS' });
+    expect(await call('rider-route', 'POST', { id: orderId, origin: null }, '', posOnly)).toMatchObject({ status: 409, body: { error: 'ไม่รู้ตำแหน่งเริ่มต้น — เปิด GPS' } });
+    expect((await call('rider-route', 'POST', { id: orderId, origin: { lat: 91, lng: 0 } }, '', posOnly))?.status).toBe(400);
+    expect(m.riderRoute).toHaveBeenCalledTimes(1);
   });
 });

@@ -138,6 +138,8 @@ export interface NativeRiderJob {
   note: string | null;
   /** ลิงก์นำทาง Google Maps (null = ลูกค้าไม่ได้ปักหมุด) */
   navUrl: string | null;
+  /** หมุดจุดส่ง (โหมดขับในแอป) — ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  dest?: { lat: number; lng: number } | null;
   items: string[];
   totalSatang: number;
   paymentMethod: 'beam' | 'cod';
@@ -149,6 +151,13 @@ export interface NativeRiderJob {
 export interface NativeRiderJobs { available: NativeRiderJob[]; mine: NativeRiderJob[] }
 export interface NativeRiderCodQr { gatewayPaymentId: string; totalSatang: number; status: string; imageUri: string | null; expiresAt: string | null }
 export interface NativeRiderCodCheck { status: string; done: boolean; error: string | null }
+/** เส้นทางโหมดขับ (ORS) — polyline แบบ encoded precision 5, ขั้นตอนเป็นภาษาไทย */
+export interface NativeRiderRoute {
+  distanceM: number;
+  durationS: number;
+  polyline: string;
+  steps: Array<{ instruction: string; maneuver: string | null; distanceM: number; end: { lat: number; lng: number } }>;
+}
 
 export interface NativeMemberTierCoupon { code: string; name: string; remaining: number; minSubtotalSatang: number; label: string }
 export interface NativeMemberVerification {

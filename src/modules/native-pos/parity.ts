@@ -44,6 +44,7 @@ import {
   listRiderJobsAction,
   startRiderCodQrAction,
   type RiderJobVM,
+  getRiderRouteOrsAction,
 } from '@/app/rider/actions';
 import { beamQrImage } from './beam';
 import { registerPushTokenAction } from '@/app/(dashboard)/push-actions';
@@ -75,6 +76,7 @@ import type {
   NativePromptPayQr,
   NativeRider,
   NativeRiderCodCheck,
+  NativeRiderRoute,
   NativeRiderCodQr,
   NativeRiderJob,
   NativeRiderJobs,
@@ -131,6 +133,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'rider-fail': 'POST',
   'rider-cod-qr': 'POST',
   'rider-cod-check': 'POST',
+  'rider-route': 'POST',
   'member-verify': 'POST',
   'member-passes': 'GET',
   'push-register': 'POST',
@@ -412,6 +415,7 @@ function riderJobDto(job: RiderJobVM): NativeRiderJob {
     addressNote: job.addressNote,
     note: job.note,
     navUrl: job.navUrl,
+    dest: job.dest,
     items: job.items,
     totalSatang: satang(job.total),
     paymentMethod: job.paymentMethod,
@@ -716,6 +720,16 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       if (!parsed.success) return fail('ไม่พบรายการชำระ');
       const check: NativeRiderCodCheck = await checkRiderCodQrAction(parsed.data.id, parsed.data.gatewayPaymentId);
       return ok(check);
+    }
+
+    case 'rider-route': {
+      const coord = z.number().finite();
+      const parsed = z.object({ id, origin: z.object({ lat: coord.min(-90).max(90), lng: coord.min(-180).max(180) }).strict().nullable() }).strict().safeParse(body);
+      if (!parsed.success) return fail('ไม่พบงาน');
+      const result = await getRiderRouteOrsAction(parsed.data.id, parsed.data.origin);
+      if (!result.route) return fail(result.error ?? 'ขอเส้นทางไม่สำเร็จ', 409);
+      const route: NativeRiderRoute = result.route;
+      return ok({ route });
     }
 
     // N5 — รหัสสมาชิก (ระดับ + คูปองตามระดับ) และแพ็กซื้อล่วงหน้า
