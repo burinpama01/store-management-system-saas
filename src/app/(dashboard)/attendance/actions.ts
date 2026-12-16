@@ -1,11 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getOrganizationBillingState } from "@/modules/billing/billing-service";
-import {
-  DEFAULT_BILLING_STATE,
-  getPlanFeatures,
-} from "@/modules/billing/types";
 import { requirePermission } from "@/modules/auth/guards";
 import { getCurrentUser, getUserStores, resolveCurrentStore } from "@/modules/auth/session";
 import {
@@ -13,7 +8,6 @@ import {
   getActiveRecordToday,
   clockIn,
   clockOut,
-  getAttendanceSettings,
   upsertAttendanceSettings,
   addManualAttendance,
   adjustAttendanceRecord,
@@ -49,7 +43,7 @@ import {
 import { buildDailySummaryMessage } from "@/modules/reports/daily-summary";
 import { logActionError, logSystemEvent } from "@/modules/system/event-log";
 import { decideBackdateRequest, submitBackdateRequest } from "@/modules/attendance/backdate-requests";
-import type { AttendanceGpsPolicy } from "@/modules/attendance/policy";
+import { loadAttendanceGpsPolicy } from "@/modules/attendance/gps-policy-loader";
 import { getStore } from "@/modules/stores/repository";
 import { checkClockOutChecklistGate } from "@/modules/operations/clock-out-gate";
 
@@ -62,41 +56,7 @@ async function getStoreContext() {
   return { user, ctx };
 }
 
-async function getAttendanceGpsPolicy(
-  storeId: string,
-  organizationId: string,
-): Promise<AttendanceGpsPolicy> {
-  const billingState =
-    (await getOrganizationBillingState(organizationId)) ??
-    DEFAULT_BILLING_STATE;
-  const features = getPlanFeatures(billingState);
-  if (!features.attendanceGps) return { gpsEnabled: false };
-
-  const settingsResult = await getAttendanceSettings(storeId, organizationId);
-  if (settingsResult.error) throw new Error(settingsResult.error.userMessage);
-
-  const settings = settingsResult.data;
-  // GPS is required only for stores that turned the geofence ON. When ON, a real captured
-  // location is mandatory; if a center/radius is also set, the location must be within it.
-  if (!settings?.geofenceEnabled) return { gpsEnabled: false };
-
-  if (
-    settings.geofenceCenterLat === undefined ||
-    settings.geofenceCenterLng === undefined ||
-    settings.geofenceRadiusMeters === undefined
-  ) {
-    return { gpsEnabled: true };
-  }
-
-  return {
-    gpsEnabled: true,
-    center: {
-      lat: settings.geofenceCenterLat,
-      lng: settings.geofenceCenterLng,
-    },
-    radiusMeters: settings.geofenceRadiusMeters,
-  };
-}
+const getAttendanceGpsPolicy = loadAttendanceGpsPolicy;
 
 function formatClockNotificationTime(value: string, timeZone: string) {
   try {

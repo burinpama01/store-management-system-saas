@@ -303,8 +303,8 @@ describe("attendance GPS policy", () => {
     expect(repository).toContain("createSupabaseServiceClient");
     expect(actions).toContain("saveAttendanceSettingsAction");
     expect(actions).toContain("getAttendanceGpsPolicy");
-    expect(actions).toContain("getAttendanceSettings(storeId, organizationId)");
-    expect(actions).toContain("if (settingsResult.error) throw new Error(settingsResult.error.userMessage);");
+    expect(readSrc("src/modules/attendance/gps-policy-loader.ts")).toContain("getAttendanceSettings(storeId, organizationId)");
+    expect(readSrc("src/modules/attendance/gps-policy-loader.ts")).toContain("if (settingsResult.error) throw new Error(settingsResult.error.userMessage);");
     expect(actions).toContain("getAttendanceGpsPolicy(ctx.storeId, ctx.organizationId)");
     expect(page).toContain("attendanceSettings");
     expect(manager).toContain("geofenceEnabled");

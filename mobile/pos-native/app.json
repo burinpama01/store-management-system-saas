@@ -59,7 +59,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "StoreOS ใช้ตำแหน่งของคุณเพื่อนำทางไปส่งออเดอร์และแจ้งเมื่อถึงจุดส่ง เฉพาะตอนเปิดโหมดขับ",
+          "locationWhenInUsePermission": "StoreOS ใช้ตำแหน่งของคุณเพื่อยืนยันว่าอยู่ที่ร้านตอนลงเวลาเข้า-ออกงาน (เฉพาะร้านที่เปิดยืนยันพื้นที่) และนำทางไปส่งออเดอร์ในโหมดขับ ใช้เฉพาะตอนเปิดแอปเท่านั้น",
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false,
           "motionUsagePermission": false,
