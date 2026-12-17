@@ -6,7 +6,7 @@ let sessionGeneration = 0;
 let sessionWrites: Promise<void> = Promise.resolve();
 const refreshes = new WeakMap<Session, Promise<void>>();
 const expiredMessage = 'เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่ บิลยังเก็บไว้';
-export class ApiError extends Error { constructor(message: string, public notCreated: boolean) { super(message); } }
+export class ApiError extends Error { constructor(message: string, public notCreated: boolean, public code?: string, public canManageBilling?: boolean) { super(message); } }
 export async function savedSession(): Promise<Session | null> {
   if (Platform.OS === 'web') return null;
   const raw = await SecureStore.getItemAsync(SESSION_KEY);
@@ -35,7 +35,7 @@ async function responseJson<T>(response: Response): Promise<T> {
   }
   if (!response.ok) {
     const message = body.error_description ?? body.error ?? body.msg;
-    throw new ApiError(typeof message === 'string' ? message : 'เชื่อมต่อไม่สำเร็จ', body.notCreated === true);
+    throw new ApiError(typeof message === 'string' ? message : 'เชื่อมต่อไม่สำเร็จ', body.notCreated === true, typeof body.code === 'string' ? body.code : undefined, body.canManageBilling === true);
   }
   return body as T;
 }

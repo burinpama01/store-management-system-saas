@@ -2,6 +2,7 @@
 // หลักการ: เรียก server action เดิมของเว็บ (ตรวจสิทธิ์/กติกา/ยอดเงินชุดเดียวกัน) แล้วแปลงเป็น DTO สตางค์ให้แอป
 import QRCode from 'qrcode';
 import { loadSalesTarget } from '@/modules/hr/advanced/sales-target';
+import { nativeBillingNotice } from './billing-notice';
 import { startsAtAttendance } from '@/modules/auth/attendance-landing';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -199,6 +200,8 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     attendance: scope.can('attendance.clock'),
     // พนักงานหน้างาน: เปิดแอปแล้วไปหน้าลงเวลาก่อน (กติกาเดียวกับหน้าแรกของเว็บ)
     attendanceHome: startsAtAttendance(scope.role, scope.can('attendance.clock')),
+    billingNotice: nativeBillingNotice(billing),
+    canManageBilling: scope.can('billing.manage'),
     ...(settings.data ? { receipt: receiptHeader(settings.data) } : {}),
   };
 }

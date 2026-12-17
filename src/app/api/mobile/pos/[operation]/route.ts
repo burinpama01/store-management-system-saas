@@ -10,6 +10,7 @@ import { prepareNativeBeam, checkNativeBeam } from '@/modules/native-pos/beam';
 import { isBeamReadyForStore } from '@/modules/payments/beam-service';
 import { getOrganizationBillingState } from '@/modules/billing/billing-service';
 import { hasBillingAccess } from '@/modules/billing/pricing';
+import { BILLING_INACTIVE_CODE } from '@/modules/native-pos/billing-notice';
 import { listCategories, listProducts } from '@/modules/catalog/repository';
 import { authoritativeCart, nativeProduct, satang } from '@/modules/native-pos/catalog';
 import { checkoutAndPayAction, listTodayOrdersAction, searchPosCustomersAction } from '@/app/pos/actions';
@@ -61,7 +62,8 @@ async function handle(request: Request, context: { params: Promise<{ operation: 
       const { ctx, resolved } = await getResolvedCurrentPermissions();
       if (ctx.role !== 'super_admin') {
         const billing = await getOrganizationBillingState(ctx.organizationId);
-        if (!billing || !hasBillingAccess(billing)) return json({ error: 'กรุณาตรวจสอบแพ็กเกจร้านก่อนใช้งาน' }, 403);
+        // ด่านนี้อยู่ก่อนทุก op = ยังไม่ได้สร้างอะไร → notCreated ให้แอปปล่อยบิลที่เพิ่งกดรับชำระได้ ไม่ค้าง
+        if (!billing || !hasBillingAccess(billing)) return json({ error: 'แพ็กเกจของร้านหมดอายุหรือยังไม่ได้ชำระ', code: BILLING_INACTIVE_CODE, notCreated: true, canManageBilling: resolved.can('billing.manage') }, 403);
       }
       if (loyaltyOperations.has(operation)) {
         if(ctx.storeId!==storeId||!resolved.can('pos.use'))return json({error:'ไม่มีสิทธิ์ใช้งาน POS ในร้านนี้'},403);
