@@ -45,16 +45,18 @@ export function Receipt({orderId,request,demo,storeName,header}:{orderId:string;
   }catch(e){if(version===generation.current)setError(e instanceof Error?e.message:'โหลดใบเสร็จไม่ได้');}finally{if(version===generation.current){setLoading(false);lock.current=false;}}
  }
  useEffect(()=>{void load();const timer=setInterval(()=>setNow(Date.now()),30000);return()=>{generation.current++;lock.current=false;clearInterval(timer)};},[orderId]);
+ // With a printer set up the paper preview below is the receipt itself: do not list the bill twice.
+ const paperShown=!!order&&order.status==='paid'&&!!(printer||btPrinter);
  return <View style={{backgroundColor:'#fff',padding:20,borderRadius:16,gap:14}}>
   <Text style={{color:theme.text,fontSize:24,fontWeight:'700'}}>ใบเสร็จ · {header?.storeName||storeName}</Text>{demo&&<Text>สาธิตเท่านั้น ไม่มีแต้มจริงหรือ QR รับแต้ม</Text>}
   {loading&&<ActivityIndicator color={theme.primary}/>}
-  {order&&<><Text style={{fontSize:20,fontWeight:'700'}}>{order.number}</Text><Text>{new Date(order.createdAt).toLocaleString('th-TH')} · {order.status}</Text>
+  {order&&!paperShown&&<><Text style={{fontSize:20,fontWeight:'700'}}>{order.number}</Text><Text>{new Date(order.createdAt).toLocaleString('th-TH')} · {order.status}</Text>
    {order.lines.map(l=><View key={l.key} style={{gap:4}}><Text>{l.name} × {l.quantity}</Text>{l.choiceLabel?<Text>{l.choiceLabel}</Text>:null}<Text>{money(l.unitSatang*l.quantity)}</Text>{l.note?<Text>{l.note}</Text>:null}</View>)}
    <Text>รวมสินค้า {money(order.subtotalSatang)}</Text><Text>ส่วนลด {money(order.discountSatang)}</Text><Text style={{fontSize:24,fontWeight:'700'}}>ยอดสุทธิ {money(order.totalSatang)}</Text>
    {order.payments.map((p,i)=><Text key={i}>{p.method} · {p.status} · {money(p.amountSatang)}{p.receivedSatang!==undefined?` · รับ ${money(p.receivedSatang)} ทอน ${money(p.changeSatang??0)}`:''}</Text>)}
    {receiptClaimVisible(order,receipt,now)&&receipt?.claim&&<View style={{gap:10,alignItems:'center'}}><Text style={{fontSize:20,fontWeight:'700'}}>สแกนรับ {receipt.claim.points} แต้ม</Text><Image accessibilityLabel="QR รับแต้มบนใบเสร็จ" source={{uri:receipt.claim.imageUri}} resizeMode="contain" style={{width:'100%',maxWidth:320,height:320}}/><Text>ใช้ได้ถึง {new Date(receipt.claim.expiresAt).toLocaleString('th-TH')}</Text></View>}
-   {receipt&&(!receipt.claim||!receiptClaimVisible(order,receipt,now))&&<Text style={{color:theme.muted}}>ไม่มี QR รับแต้มที่ใช้ได้สำหรับใบเสร็จนี้ · บิลผูกลูกค้าจะรับแต้มผ่านระบบเดิม</Text>}
   </>}
+  {order&&receipt&&!paperShown&&(!receipt.claim||!receiptClaimVisible(order,receipt,now))&&<Text style={{color:theme.muted}}>ไม่มี QR รับแต้มที่ใช้ได้สำหรับใบเสร็จนี้ · บิลผูกลูกค้าจะรับแต้มผ่านระบบเดิม</Text>}
   {order&&(printer||btPrinter)&&order.status==='paid'&&(()=>{const claim=receiptClaimVisible(order,receipt,now)&&receipt?.claim?receipt.claim:null;const twoPapers=!!(printer&&btPrinter&&printer.dots!==btPrinter.dots);const waitQr=(!!claim&&!qrReady)||(!!logoUri&&(!logoReady||(twoPapers&&!btLogoReady)));const off=printing||loading||waitQr;
    // Each printer prints a paper laid out at its own width (no scaling).
    const dots=printer?.dots??btPrinter?.dots??384;

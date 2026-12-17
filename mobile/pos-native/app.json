@@ -9,7 +9,7 @@
     "backgroundColor": "#ffffff",
     "ios": {
       "bundleIdentifier": "com.burin.storeos.pos",
-      "buildNumber": "28",
+      "buildNumber": "29",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,

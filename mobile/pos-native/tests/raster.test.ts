@@ -2,16 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { rasterEscPos, validateLanTarget } from '../src/domain/raster';
 it('packs pixels MSB-first, pads white, and composites transparent pixels on white', () => {
   const result = rasterEscPos({ width: 3, height: 1, channels: 4, depth: 8, data: [0,0,0,255, 0,0,0,0, 255,255,255,255] });
-  expect([...result]).toEqual([27,64,29,118,48,0,1,0,1,0,128,27,100,4,27,74,200]);
+  expect([...result]).toEqual([27,64,29,118,48,0,1,0,1,0,128,27,74,120]);
 });
 it('feeds paper for white rows instead of sending them as pixels', () => {
   // 8x4: ink, white, white, ink. Height 300 of white is split into 255 + 45 dot feeds.
   const ink = [0, 255, 255, 255, 255, 255, 255, 255];
   const white = new Array(8).fill(255);
   expect([...rasterEscPos({ width: 8, height: 4, channels: 1, depth: 8, data: [...ink, ...white, ...white, ...ink] })])
-    .toEqual([27,64, 29,118,48,0,1,0,1,0,128, 27,74,2, 29,118,48,0,1,0,1,0,128, 27,100,4, 27,74,200]);
+    .toEqual([27,64, 29,118,48,0,1,0,1,0,128, 27,74,2, 29,118,48,0,1,0,1,0,128, 27,74,120]);
   const tall = rasterEscPos({ width: 8, height: 300, channels: 1, depth: 8, data: new Array(8 * 300).fill(255) });
-  expect([...tall]).toEqual([27,64, 27,74,255, 27,74,45, 27,100,4, 27,74,200]);
+  expect([...tall]).toEqual([27,64, 27,74,255, 27,74,45, 27,74,120]);
 });
 it('rejects invalid images and sends only explicitly entered private network destinations', () => {
   expect(() => rasterEscPos({ width: 384, height: 2, channels: 4, depth: 8, data: [] })).toThrow();
@@ -40,6 +40,8 @@ describe('fitToPrinterWidth (iOS captures at 2x/3x screen scale)', () => {
 });
 it('feeds past the tear bar without a cutter, and cuts instead when there is one', () => {
   const one = { width: 8, height: 1, channels: 1, depth: 8, data: [0, 255, 255, 255, 255, 255, 255, 255] };
-  expect([...rasterEscPos(one, false)].slice(-6)).toEqual([27,100,4, 27,74,200]);
-  expect([...rasterEscPos(one, true)].slice(-6)).toEqual([27,100,4, 29,86,1]);
+  expect([...rasterEscPos(one, false)].slice(-3)).toEqual([27,74,120]);
+  expect([...rasterEscPos(one, true)].slice(-7)).toEqual([29,86,66,24, 29,86,1]);
+  // No fixed ESC d feed any more: the cutter command does the feeding.
+  expect([...rasterEscPos(one, true)].slice(-10, -7)).not.toEqual([27,100,4]);
 });

@@ -17,6 +17,7 @@ import { hasBillingAccess } from "@/modules/billing/pricing";
 import { headers } from "next/headers";
 import { isMissingTable } from "@/modules/hr/working-days-repository";
 import { getStoreLocalDate } from "@/modules/attendance/date";
+import { startsAtAttendance } from "@/modules/auth/attendance-landing";
 
 const ROLE_RANK: Record<Role, number> = {
   super_admin: 6,
@@ -272,10 +273,7 @@ export async function landingPathForCurrentUser(): Promise<string> {
   if (!permissions) return "/login";
   // พนักงานหน้างาน (ต่ำกว่า admin + มีสิทธิ์ลงเวลา): หน้าแรก = ลงเวลาเสมอ เปิดแอป/ล็อกอิน
   // มาเข้า-ออกงานได้ทันที (ไม่ล็อกไว้ — ไปหน้าอื่นเองได้หลังเข้างาน)
-  if (
-    ROLE_RANK[permissions.ctx.role] < ROLE_RANK.admin &&
-    permissions.resolved.can("attendance.clock")
-  ) {
+  if (startsAtAttendance(permissions.ctx.role, permissions.resolved.can("attendance.clock"))) {
     return "/attendance";
   }
   return "/dashboard";
@@ -314,10 +312,7 @@ export async function landingPathsForCurrentUser(): Promise<
   if (!permissions) {
     return { mobile: "/login", tablet: "/login", desktop: "/login" };
   }
-  if (
-    ROLE_RANK[permissions.ctx.role] < ROLE_RANK.admin &&
-    permissions.resolved.can("attendance.clock")
-  ) {
+  if (startsAtAttendance(permissions.ctx.role, permissions.resolved.can("attendance.clock"))) {
     return { mobile: "/attendance", tablet: "/attendance", desktop: "/attendance" };
   }
   if (permissions.resolved.can("pos.use")) {

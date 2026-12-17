@@ -94,6 +94,7 @@ function PosApp({ onReady }: { onReady: () => void }) {
   const [beamEnabled,setBeamEnabled]=useState(false);
   const [parity,setParity]=useState<NativeParityConfig|null>(null); const [ppQr,setPpQr]=useState<NativePromptPayQr|null>(null);
   const [member,setMember]=useState<NativeMemberVerification|null>(null); const memberRef=useRef<NativeMemberVerification|null>(null); memberRef.current=member;
+  const attendanceLanding = useRef<'pending' | 'done'>('done');
   const [tableTarget,setTableTarget]=useState<{id:string;label:string}|null>(null); const tableOp=useRef<{key:string;id:string}|null>(null);
   const [stationJobs,setStationJobs]=useState<Array<NativeStationTickets&{id:string}>>([]);
   const navTabs = tabs.filter(([id]) => ['sale', 'orders', 'more'].includes(id) || (id === 'delivery' && FEATURES.delivery) || (id === 'tables' && !!parity?.tables) || (id === 'online' && !!parity?.online) || (id === 'rider' && !!parity?.rider && !parity?.online));
@@ -212,7 +213,7 @@ function PosApp({ onReady }: { onReady: () => void }) {
       try { const saved = JSON.parse(raw); const recovered = restoreDraft(JSON.stringify(saved.draft), data.store.id, data.userId); if (!recovered) throw new Error(); restored = recovered; operation = saved.pending ?? null; if (operation?.input?.method==='beam')operation=restoreBeamPending(operation);else if (operation && (!operation.operationId || !operation.input || !['sending', 'unknown', 'partial'].includes(operation.state))) throw new Error(); }
       catch { throw new Error('ข้อมูลบิลที่เก็บไว้ไม่สมบูรณ์ กรุณาตรวจสอบก่อนเริ่มบิลใหม่'); }
     }
-    cartRef.current = restored; setCart(restored); setPending(operation); setBoot(data); setDemo(demoMode); setOrders([]); setDelivery(demoMode ? demoDelivery : []); setNextPage(null); setTab('sale'); setTableTarget(null); setStationJobs([]); setParity(null); setScreen(initialEntryScreen(true));
+    cartRef.current = restored; setCart(restored); setPending(operation); setBoot(data); setDemo(demoMode); setOrders([]); setDelivery(demoMode ? demoDelivery : []); setNextPage(null); setTab('sale'); setTableTarget(null); setStationJobs([]); setParity(null); attendanceLanding.current = 'pending'; setScreen(initialEntryScreen(true));
   }
   async function restoreSession() { await run(async () => { const saved = await savedSession(); if (!saved) return; setSession(saved); setBase(saved.base); await enter(await api<NativeBootstrap>(saved, null, 'bootstrap'), false); }); setStarting(false); }
   useEffect(() => { void restoreSession(); }, []);
@@ -222,7 +223,12 @@ function PosApp({ onReady }: { onReady: () => void }) {
   useEffect(() => {
     let active = true; setParity(null);
     if (isDemo || !session || !boot?.store) return;
-    api<NativeParityConfig>(session, boot.store.id, 'parity-config').then(config => { if (active) setParity(config); }).catch(() => undefined);
+    api<NativeParityConfig>(session, boot.store.id, 'parity-config').then(config => {
+      if (!active) return; setParity(config);
+      // พนักงานหน้างาน: เข้าร้านแล้วเปิดหน้าลงเวลาก่อน (เหมือนหน้าแรกของเว็บ) — ครั้งเดียวต่อการเข้าร้าน และไม่ทับบิลที่ค้างอยู่
+      if (attendanceLanding.current !== 'pending') return; attendanceLanding.current = 'done';
+      if (config.attendanceHome && config.attendance && !cartRef.current?.lines.length) openWork('attendance');
+    }).catch(() => undefined);
     return () => { active = false; };
   }, [session?.base, session?.userId, boot?.store?.id, boot?.userId, isDemo]);
   function cycleTileSize() { const next = nextTileSize(tileSize); setTileSize(next); void AsyncStorage.setItem(TILE_SIZE_KEY, next).catch(() => undefined); }

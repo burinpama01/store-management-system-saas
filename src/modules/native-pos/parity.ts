@@ -1,6 +1,7 @@
 // mobile API ของฟีเจอร์เทียบเว็บ v2 (N1–N5): โต๊ะ, ครัว/ตั๋วครัว, ออนไลน์/COD, พร้อมเพย์ร้าน, สมาชิก/แพ็ก
 // หลักการ: เรียก server action เดิมของเว็บ (ตรวจสิทธิ์/กติกา/ยอดเงินชุดเดียวกัน) แล้วแปลงเป็น DTO สตางค์ให้แอป
 import QRCode from 'qrcode';
+import { startsAtAttendance } from '@/modules/auth/attendance-landing';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
@@ -193,6 +194,8 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     memberCode: memberSwitch && ((loyalty && passAccess.privileges) || passAccess.grace),
     rider: scope.can('pos.use') && onlineStore,
     attendance: scope.can('attendance.clock'),
+    // พนักงานหน้างาน: เปิดแอปแล้วไปหน้าลงเวลาก่อน (กติกาเดียวกับหน้าแรกของเว็บ)
+    attendanceHome: startsAtAttendance(scope.role, scope.can('attendance.clock')),
     ...(settings.data ? { receipt: receiptHeader(settings.data) } : {}),
   };
 }

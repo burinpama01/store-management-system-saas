@@ -14,6 +14,8 @@ export interface NativeParityConfig {
   rider?: boolean;
   /** ลงเวลาเข้า-ออกงาน: ผู้ใช้มีสิทธิ์ attendance.clock; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   attendance?: boolean;
+  /** พนักงานหน้างาน (ต่ำกว่า admin) + attendance.clock: หน้าแรกของแอป = ลงเวลา; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  attendanceHome?: boolean;
   /** หัว/ท้ายใบเสร็จจากตั้งค่าใบเสร็จของร้าน (เหมือนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   receipt?: NativeReceiptHeader;
 }
