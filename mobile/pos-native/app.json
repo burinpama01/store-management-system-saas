@@ -9,7 +9,7 @@
     "backgroundColor": "#ffffff",
     "ios": {
       "bundleIdentifier": "com.burin.storeos.pos",
-      "buildNumber": "27",
+      "buildNumber": "28",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -62,7 +62,7 @@
           "locationWhenInUsePermission": "StoreOS ใช้ตำแหน่งของคุณเพื่อยืนยันว่าอยู่ที่ร้านตอนลงเวลาเข้า-ออกงาน (เฉพาะร้านที่เปิดยืนยันพื้นที่) และนำทางไปส่งออเดอร์ในโหมดขับ ใช้เฉพาะตอนเปิดแอปเท่านั้น",
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false,
-          "motionUsagePermission": false,
+          "motionUsagePermission": "StoreOS ไม่อ่านข้อมูลการเคลื่อนไหวหรือการออกกำลังกายของคุณ ระบบตำแหน่งที่ใช้ยืนยันการลงเวลาและนำทางส่งออเดอร์รองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้",
           "isIosBackgroundLocationEnabled": false
         }
       ]
