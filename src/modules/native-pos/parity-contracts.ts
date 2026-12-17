@@ -198,3 +198,16 @@ export interface NativeAttendanceView {
   openRecords: Array<{ id: string; date: string; clockInAt: string; clockInTime: string }>;
   requests: Array<{ id: string; date: string; inTime: string; outTime: string; status: string; forgotOut: boolean }>;
 }
+
+/** แถบเป้ายอดขาย/โบนัสวันนี้ (เหมือน SalesTargetBar ของเว็บ) — เงินเป็นบาท ไม่ใช่สตางค์ */
+export interface NativeSalesTarget {
+  enabled: boolean;
+  sales?: number;
+  currentBonus?: number;
+  nextTier?: { minSales: number; amount: number } | null;
+  remaining?: number;
+  topTier?: { minSales: number; amount: number } | null;
+  isRecord?: boolean;
+  recordBonus?: number;
+  bonusMode?: 'per_person' | 'split';
+}

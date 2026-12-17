@@ -1,6 +1,7 @@
 // mobile API ของฟีเจอร์เทียบเว็บ v2 (N1–N5): โต๊ะ, ครัว/ตั๋วครัว, ออนไลน์/COD, พร้อมเพย์ร้าน, สมาชิก/แพ็ก
 // หลักการ: เรียก server action เดิมของเว็บ (ตรวจสิทธิ์/กติกา/ยอดเงินชุดเดียวกัน) แล้วแปลงเป็น DTO สตางค์ให้แอป
 import QRCode from 'qrcode';
+import { loadSalesTarget } from '@/modules/hr/advanced/sales-target';
 import { startsAtAttendance } from '@/modules/auth/attendance-landing';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -61,7 +62,7 @@ import { filterQrOrdersForStations, listActiveQrOrders } from '@/modules/qr-orde
 import { listKitchenStations, resolveKitchenStationScope } from '@/modules/qr-ordering/kitchen-stations';
 import { getOrder } from '@/modules/pos/order-repository';
 import { listProducts } from '@/modules/catalog/repository';
-import { logSystemEvent } from '@/modules/system/event-log';
+import { logActionError, logSystemEvent } from '@/modules/system/event-log';
 import type { Cart } from '@/modules/pos/types';
 import type { QrOrderView } from '@/modules/qr-ordering/types';
 import { satang } from './catalog';
@@ -91,6 +92,7 @@ import type {
   NativeTableOpen,
   NativeTableSendResult,
   NativeTableSettleResult,
+  NativeSalesTarget,
 } from './parity-contracts';
 
 const id = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
@@ -147,6 +149,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'attendance-clock': 'POST',
   'attendance-backdate': 'POST',
   'attendance-backdate-cancel': 'POST',
+  'sales-target': 'GET',
 };
 export const parityOperations = new Set(Object.keys(ROUTES));
 
@@ -476,6 +479,17 @@ export async function nativeParity(operation: string, method: string, url: URL, 
   switch (operation) {
     case 'parity-config':
       return ok(await parityConfig(scope));
+
+    // แถบเป้ายอดขาย/โบนัสวันนี้ — ชุดเดียวกับเว็บ; ร้านไม่เปิด = { enabled: false } ไม่ยิง query ยอดขาย
+    case 'sales-target': {
+      try {
+        const target: NativeSalesTarget = await loadSalesTarget(scope.organizationId, scope.storeId);
+        return ok(target);
+      } catch (error) {
+        logActionError({ source: 'native-pos.sales-target', action: 'GET', error, storeId: scope.storeId, organizationId: scope.organizationId });
+        return ok({ enabled: false } satisfies NativeSalesTarget);
+      }
+    }
 
     // N1 — พร้อมเพย์ QR ของร้าน: แคชเชียร์ตรวจเงินเข้าแล้วกดยืนยัน (checkout method qr_promptpay)
     case 'promptpay-qr': {

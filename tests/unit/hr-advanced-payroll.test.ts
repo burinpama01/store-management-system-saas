@@ -481,11 +481,13 @@ describe("migration เงินเดือนขั้นสูง", () => {
   });
 
   it("แถบเป้ายอดขาย: ไม่เปิด = ไม่ยิง query ยอดขาย และไม่มี endpoint ดูย้อนหลัง", () => {
-    const route = readFileSync(join(process.cwd(), "src/app/api/hr/sales-target/route.ts"), "utf8");
+    // logic ย้ายไป sales-target.ts (ใช้ร่วมกับแอป POS) — route เรียก loadSalesTarget
+    expect(readFileSync(join(process.cwd(), "src/app/api/hr/sales-target/route.ts"), "utf8")).toContain("loadSalesTarget(");
+    const route = readFileSync(join(process.cwd(), "src/modules/hr/advanced/sales-target.ts"), "utf8");
     const gate = route.indexOf("if (!sw.salesTargetBar || !sw.salesBonus)");
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(route.indexOf("loadDailySales("));
-    expect(route).toContain("loadDailySales(ctx.storeId, today, today, channels)");
+    expect(route).toContain("loadDailySales(storeId, today, today, channels)");
   });
 });
 

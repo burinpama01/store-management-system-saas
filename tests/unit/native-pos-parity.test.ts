@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({
   riderJobs: vi.fn(), riderClaim: vi.fn(), riderComplete: vi.fn(), riderFail: vi.fn(), riderQr: vi.fn(), riderCheck: vi.fn(), riderRoute: vi.fn(),
   receipt: vi.fn(), storeTables: vi.fn(), beamOptions: vi.fn(), billing: vi.fn(), memberSwitch: vi.fn(), passAccess: vi.fn(), covered: vi.fn(), onlineEnabled: vi.fn(),
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
-  clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(),
+  clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(), salesTarget: vi.fn(), logError: vi.fn(),
 }));
 vi.mock('@/app/pos/actions', () => ({ listTablesForOpenAction: m.listTables, openTableAction: m.openTable, closeTableAction: m.closeTable, addItemsToTableAction: m.addItems, listTableBillsAction: m.listBills, settleWholeTableAction: m.settle, voidTableQrItemAction: m.voidItem, verifyPosMemberCodeAction: m.verify, listPosMemberPassesAction: m.passes }));
 vi.mock('@/app/(dashboard)/qr-orders/actions', () => ({ updatePrepStatusAction: m.prep, rejectQrOrderAction: m.reject }));
@@ -34,7 +34,8 @@ vi.mock('@/modules/qr-ordering/repository', () => ({ listActiveQrOrders: m.activ
 vi.mock('@/modules/qr-ordering/kitchen-stations', () => ({ listKitchenStations: m.stations, resolveKitchenStationScope: m.scope }));
 vi.mock('@/modules/pos/order-repository', () => ({ getOrder: m.order }));
 vi.mock('@/modules/catalog/repository', () => ({ listProducts: m.products }));
-vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log }));
+vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log, logActionError: m.logError }));
+vi.mock('@/modules/hr/advanced/sales-target', () => ({ loadSalesTarget: m.salesTarget }));
 
 import { applyPassLines, nativeParity, receiptHeader } from '@/modules/native-pos/parity';
 
@@ -344,5 +345,37 @@ describe('attendance (ลงเวลาในแอป)', () => {
     m.decideBackdate.mockResolvedValue({ error: null });
     expect((await call('attendance-backdate-cancel', 'POST', { id: recordId }, '', clockOnly))?.status).toBe(200);
     expect(m.decideBackdate).toHaveBeenCalledWith(recordId, 'cancel');
+  });
+});
+
+describe('sales-target (แถบยอดขายได้โบนัส)', () => {
+  it('ส่งผลเดียวกับเว็บสำหรับร้านนี้', async () => {
+    m.salesTarget.mockResolvedValue({ enabled: true, sales: 4200, currentBonus: 50, nextTier: { minSales: 5000, amount: 100 }, remaining: 800 });
+    const res = await call('sales-target');
+    expect(res?.status).toBe(200);
+    expect(res?.body).toMatchObject({ enabled: true, sales: 4200, remaining: 800 });
+    expect(m.salesTarget).toHaveBeenCalledWith('org', storeId);
+  });
+  it('ร้านไม่เปิด = enabled:false', async () => {
+    m.salesTarget.mockResolvedValue({ enabled: false });
+    expect((await call('sales-target'))?.body).toEqual({ enabled: false });
+  });
+  it('error = ซ่อนแถบ (enabled:false) และบันทึก log ไม่ทำให้หน้าขายพัง', async () => {
+    m.salesTarget.mockRejectedValue(new Error('db down'));
+    const res = await call('sales-target');
+    expect(res).toMatchObject({ status: 200, body: { enabled: false } });
+    expect(m.logError).toHaveBeenCalled();
+  });
+  it('ต้องมี pos.use และรับแค่ GET', async () => {
+    const none = { ...scope, can: () => false };
+    expect((await call('sales-target', 'GET', undefined, '', none))?.status).toBe(403);
+    expect((await call('sales-target', 'POST'))?.status).not.toBe(200);
+  });
+  it('parity-config ส่ง attendanceHome สำหรับพนักงานหน้างานที่ลงเวลาได้', async () => {
+    m.storeTables.mockResolvedValue({ data: [] }); m.stations.mockResolvedValue({ data: [] }); m.memberSwitch.mockResolvedValue(false); m.onlineEnabled.mockResolvedValue(false);
+    const staff = { ...scope, role: 'staff', can: (p: string) => p === 'attendance.clock' || p === 'pos.use' };
+    expect((await call('parity-config', 'GET', undefined, '', staff))?.body).toMatchObject({ attendance: true, attendanceHome: true });
+    const owner = { ...staff, role: 'owner' };
+    expect((await call('parity-config', 'GET', undefined, '', owner))?.body).toMatchObject({ attendance: true, attendanceHome: false });
   });
 });
