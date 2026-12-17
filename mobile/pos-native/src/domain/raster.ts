@@ -16,6 +16,10 @@ export function hasInk(input: { width: number; height: number; channels: number;
   }
   return false;
 }
+/** Extra paper (dots, 8 per mm) after the printer's cutter position, so the cut sits below the footer. */
+export const CUT_MARGIN_DOTS = 24;
+/** Feed after the last line on printers without a cutter, to get past the tear bar. */
+export const TEAR_FEED_DOTS = 120;
 export function rasterEscPos(input: { width: number; height: number; channels: number; depth: number; data: ArrayLike<number> }, cut = false): Uint8Array {
   const { width, height, channels, depth, data } = input;
   if (depth !== 8 || ![1, 2, 3, 4].includes(channels) || !Number.isInteger(width) || width < 1 || width > 832 || !Number.isInteger(height) || height < 1 || height > 10000 || data.length !== width * height * channels) throw new Error('ภาพใบพิมพ์ไม่ถูกต้อง');
@@ -45,10 +49,13 @@ export function rasterEscPos(input: { width: number; height: number; channels: n
     }
     y = end;
   }
-  chunks.push(27, 100, 4);
-  // No cutter (portable Bluetooth printers): the tear bar sits well above the print head, so
-  // feed another 200 dots (25 mm) or the last lines stay inside the printer when torn off.
-  if (cut) chunks.push(29, 86, 1); else chunks.push(27, 74, 200);
+  // Cutter (WiFi/LAN): GS V 66 n lets the printer feed exactly to its own cutter position plus n
+  // dots before cutting. A fixed feed (ESC d) cut through the footer on some printers.
+  // No cutter (portable Bluetooth): feed 120 dots (15 mm) so the last line clears the tear bar;
+  // 4 lines + 200 dots (~42 mm) left a long blank tail.
+  // GS V 1 after it is a fallback for printers that only know function A: they skip GS V 66 and still cut;
+  // printers that ran GS V 66 just cut again at the same place.
+  if (cut) chunks.push(29, 86, 66, CUT_MARGIN_DOTS, 29, 86, 1); else chunks.push(27, 74, TEAR_FEED_DOTS);
   return Uint8Array.from(chunks);
 }
 /**

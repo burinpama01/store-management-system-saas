@@ -842,8 +842,11 @@ describe("UX/UI regression guards", () => {
 
     expect(page).toContain("getPlanFeatures");
     expect(page).toContain("canUseGps={features.attendanceGps}");
-    expect(actions).toContain("getPlanFeatures");
-    expect(actions).toContain("features.attendanceGps");
+    // นโยบาย GPS ย้ายไป gps-policy-loader.ts (ใช้ร่วมกับแอป POS) — actions.ts เรียกผ่าน loadAttendanceGpsPolicy
+    const gpsLoader = read("src/modules/attendance/gps-policy-loader.ts");
+    expect(actions).toContain("loadAttendanceGpsPolicy");
+    expect(gpsLoader).toContain("getPlanFeatures");
+    expect(gpsLoader).toContain("features.attendanceGps");
     expect(actions).toContain("locationAllowed");
     expect(manager).toContain("canUseGps");
     expect(manager).toContain("GPS ถูกจำกัดตามแพ็กเกจ");

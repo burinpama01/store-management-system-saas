@@ -14,6 +14,8 @@ export interface NativeParityConfig {
   rider?: boolean;
   /** ลงเวลาเข้า-ออกงาน: ผู้ใช้มีสิทธิ์ attendance.clock; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   attendance?: boolean;
+  /** พนักงานหน้างาน (ต่ำกว่า admin) + attendance.clock: หน้าแรกของแอป = ลงเวลา; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  attendanceHome?: boolean;
   /** หัว/ท้ายใบเสร็จจากตั้งค่าใบเสร็จของร้าน (เหมือนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   receipt?: NativeReceiptHeader;
 }
@@ -195,4 +197,17 @@ export interface NativeAttendanceView {
   backdate: { rights: number; used: number };
   openRecords: Array<{ id: string; date: string; clockInAt: string; clockInTime: string }>;
   requests: Array<{ id: string; date: string; inTime: string; outTime: string; status: string; forgotOut: boolean }>;
+}
+
+/** แถบเป้ายอดขาย/โบนัสวันนี้ (เหมือน SalesTargetBar ของเว็บ) — เงินเป็นบาท ไม่ใช่สตางค์ */
+export interface NativeSalesTarget {
+  enabled: boolean;
+  sales?: number;
+  currentBonus?: number;
+  nextTier?: { minSales: number; amount: number } | null;
+  remaining?: number;
+  topTier?: { minSales: number; amount: number } | null;
+  isRecord?: boolean;
+  recordBonus?: number;
+  bonusMode?: 'per_person' | 'split';
 }

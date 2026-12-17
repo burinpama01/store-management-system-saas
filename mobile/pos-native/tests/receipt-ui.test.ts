@@ -12,15 +12,24 @@ function render(status:string,claimOrder='a',printer:any=undefined,bt:any=undefi
   if(name==='./domain/lan-printer')return {loadLanPrinter:async()=>null,lanPrinterLabel:()=>'192.168.1.20:9100 · 58 mm',lanPrintMessage:()=>''};
   if(name==='./printers/ReceiptPaper')return {ReceiptPaper:'ReceiptPaper'};
   if(name==='./domain/bt-printer')return {loadBtPrinter:async()=>null,btPrinterLabel:(p:any)=>`${p.name} · 58 mm`,btPrintMessage:()=>''};
-  if(name==='./domain/loyalty')return {receiptClaimVisible};if(name==='./theme')return {theme:{}};throw Error(name);
+  if(name==='./domain/loyalty')return {receiptClaimVisible};if(name==='./domain/receipt-export')return {paperScale:(a:number,d:number)=>a>0?Math.min(1,a/d):1};if(name==='./theme')return {theme:{}};throw Error(name);
  }});
  return exports.Receipt({orderId:'a',request:vi.fn(),demo:false,storeName:'ร้านสาธิต'});
 }
 function flatten(n:any):any[]{return !n?[]:[n,...(n.children??[]).flat(Infinity).flatMap(flatten)];}
-it('contains the loyalty QR inside the paid receipt with order number and total',()=>{
- const nodes=flatten(render('paid'));expect(nodes.filter(n=>n.type==='Image')).toHaveLength(1);
+it('shows a paid bill once, as the receipt paper with its loyalty QR, even without a printer',()=>{
+ const nodes=flatten(render('paid'));
  expect(nodes.filter(n=>n.type==='View').some(n=>(n.children??[]).flat(Infinity).some((c:any)=>typeof c==='string'))).toBe(false);
- const text=nodes.filter(n=>n.type==='Text').map(n=>n.children.flat(Infinity).join('')).join(' ');expect(text).toContain('ใบเสร็จ');expect(text).toContain('B001');expect(text).toContain('45.00');expect(text).toContain('5');
+ const papers=nodes.filter(n=>n.type==='ReceiptPaper');expect(papers).toHaveLength(1);
+ expect(papers[0].props.order.number).toBe('B001');expect(papers[0].props.claim.points).toBe(5);
+ // The text list is not rendered next to the paper (no duplicate receipt).
+ const text=nodes.filter(n=>n.type==='Text').map(n=>n.children.flat(Infinity).join('')).join(' ');expect(text).toContain('ใบเสร็จ');expect(text).not.toContain('รวมสินค้า');
+ expect(nodes.filter(n=>n.type==='Image')).toHaveLength(0);
+});
+it('offers image and PDF export for paid bills only',()=>{
+ const labels=(n:any[])=>n.map(x=>x.props?.accessibilityLabel).filter(Boolean);
+ expect(labels(flatten(render('paid','other')))).toEqual(expect.arrayContaining(['ส่งใบเสร็จเป็นรูปภาพ','ส่งใบเสร็จเป็นไฟล์ PDF']));
+ expect(labels(flatten(render('pending')))).not.toContain('ส่งใบเสร็จเป็นรูปภาพ');
 });
 it('does not render loyalty QR for unpaid or mismatched receipts',()=>{expect(flatten(render('pending')).some(n=>n.type==='Image')).toBe(false);expect(flatten(render('paid','b')).some(n=>n.type==='Image')).toBe(false);});
 

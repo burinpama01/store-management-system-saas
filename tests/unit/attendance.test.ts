@@ -60,7 +60,8 @@ describe("multi-branch clock-out fix (source assertions)", () => {
   });
 
   it("staff (below admin, can clock) land on the attendance page", () => {
-    expect(guards).toContain('ROLE_RANK[permissions.ctx.role] < ROLE_RANK.admin');
+    // กติกาอยู่ใน startsAtAttendance (ใช้ร่วมกับ parity-config.attendanceHome ของแอป POS)
+    expect(guards).toContain('startsAtAttendance(permissions.ctx.role, permissions.resolved.can("attendance.clock"))');
     expect(guards).toContain('return "/attendance"');
   });
 
