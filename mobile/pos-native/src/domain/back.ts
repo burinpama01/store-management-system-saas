@@ -4,9 +4,9 @@
  * ลำดับ: ปิดช่องค้นหา → กลับแท็บหลัก (ขาย หรือ ลงเวลาสำหรับพนักงานหน้างาน) → หน้าแรกของร้าน → ปล่อยให้ระบบปิดแอป
  * (แผ่นงาน/โมดัลจัดการเองด้วย onRequestClose ก่อนถึงตรงนี้)
  */
-export type BackAction = { kind: 'search' } | { kind: 'tab'; tab: string } | { kind: 'home' } | { kind: 'exit' };
+export type BackAction<T extends string = string> = { kind: 'search' } | { kind: 'tab'; tab: T } | { kind: 'home' } | { kind: 'exit' };
 
-export function backAction(state: { screen: string; tab: string; searching: boolean; homeTab: string; busy: boolean }): BackAction {
+export function backAction<T extends string>(state: { screen: string; tab: T; searching: boolean; homeTab: T; busy: boolean }): BackAction<T> {
   if (state.screen === 'home' || state.screen === 'store-picker') return { kind: 'exit' };
   if (state.searching) return { kind: 'search' };
   // ระหว่างส่งคำขอ (รับเงิน/บันทึก) ห้ามพาออกจากหน้า — กินปุ่มไว้เฉย ๆ ด้วยการกลับแท็บเดิม

@@ -35,6 +35,12 @@ describe("order alert push (Android channel + sound)", () => {
     },
   );
 
+  it("React Native POS app on Android (no StoreOSApp UA ⇒ appVersion null) gets a visible notification, not data-only", () => {
+    const body = buildFcmMessage({ token: "tok", platform: "android", appVersion: null }, { type: "new_qr_order", message: "ออเดอร์ใหม่" });
+    expect(body.message.notification).toEqual({ title: "StoreOS", body: "ออเดอร์ใหม่" });
+    expect(body.message.data?.alert).toBeUndefined();
+  });
+
   it("other notifications keep the default channel/sound", () => {
     const body = buildFcmMessage("tok", { type: "stock_alert", message: "ของใกล้หมด" });
     expect(body.message.android).toEqual({ priority: "high" });

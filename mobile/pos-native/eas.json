@@ -8,6 +8,9 @@
       "distribution": "store",
       "ios": {
         "resourceClass": "default"
+      },
+      "android": {
+        "buildType": "apk"
       }
     }
   },

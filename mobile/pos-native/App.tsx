@@ -280,11 +280,11 @@ function PosApp({ onReady }: { onReady: () => void }) {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      const action = backAction({ screen, tab, searching, homeTab: homeTabFor(parity, isDemo), busy: busyRef.current });
+      const action = backAction<Tab>({ screen, tab, searching, homeTab: homeTabFor(parity, isDemo), busy: busyRef.current });
       if (action.kind === 'exit') return false;
       if (action.kind === 'search') finishSearch();
       else if (action.kind === 'home') { finishSearch(); setSheet(null); setScreen('home'); }
-      else if (action.tab !== tab) openWork(action.tab as Tab);
+      else if (action.tab !== tab) openWork(action.tab);
       return true;
     });
     return () => subscription.remove();
