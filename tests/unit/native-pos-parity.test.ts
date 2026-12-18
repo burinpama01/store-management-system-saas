@@ -268,10 +268,21 @@ describe('native iOS push token', () => {
     expect(result?.status).toBe(200);
     expect(m.pushRegister).toHaveBeenCalledWith({ token, platform: 'ios' });
   });
-  it('rejects malformed tokens and non-iOS platforms', async () => {
+  it('rejects malformed tokens and unknown platforms', async () => {
     expect((await call('push-register', 'POST', { token: 'bad token!', platform: 'ios' }))?.status).toBe(400);
-    expect((await call('push-register', 'POST', { token, platform: 'android' }))?.status).toBe(400);
+    expect((await call('push-register', 'POST', { token, platform: 'web' }))?.status).toBe(400);
+    expect((await call('push-register', 'POST', { token }))?.status).toBe(400);
     expect(m.pushRegister).not.toHaveBeenCalled();
+  });
+  it('registers an Android token as android (notification block, not the web-shell data-only alert)', async () => {
+    m.pushRegister.mockResolvedValue({ ok: true });
+    expect((await call('push-register', 'POST', { token, platform: 'android' }))?.status).toBe(200);
+    expect(m.pushRegister).toHaveBeenCalledWith({ token, platform: 'android' });
+  });
+  it('logs an Android logout with its platform', async () => {
+    m.pushDelete.mockResolvedValue({ ok: true, deleted: 1, error: null });
+    await call('push-unregister', 'POST', { token, platform: 'android' });
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'pushUnregister', context: { platform: 'android' } }));
   });
   it('reports a failed registration', async () => {
     m.pushRegister.mockResolvedValue({ ok: false });
@@ -394,6 +405,13 @@ describe('parity-config คำเตือนแพ็กเกจ', () => {
     m.billing.mockResolvedValue({ plan: 'standard', status: 'active', currentPeriodEnd: '2099-01-01T00:00:00Z' });
     const update = ((await call('parity-config'))?.body as { appUpdate: { latestBuild: number; minBuild: number; url: string } }).appUpdate;
     expect(update.url).toBe('https://apps.apple.com/app/id6819038725');
+    expect(Number.isInteger(update.latestBuild) && update.latestBuild >= update.minBuild).toBe(true);
+  });
+  it('ส่งรุ่นแอป Android (APK ผ่านเว็บ) แยกจาก iOS', async () => {
+    m.storeTables.mockResolvedValue({ data: [] }); m.stations.mockResolvedValue({ data: [] }); m.memberSwitch.mockResolvedValue(false); m.onlineEnabled.mockResolvedValue(false);
+    m.billing.mockResolvedValue({ plan: 'standard', status: 'active', currentPeriodEnd: '2099-01-01T00:00:00Z' });
+    const update = ((await call('parity-config'))?.body as { appUpdateAndroid: { latestBuild: number; minBuild: number; url: string } }).appUpdateAndroid;
+    expect(update.url).toBe('https://store-os-manage.vercel.app/download/android-pos');
     expect(Number.isInteger(update.latestBuild) && update.latestBuild >= update.minBuild).toBe(true);
   });
 });

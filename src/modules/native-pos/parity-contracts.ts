@@ -22,12 +22,14 @@ export interface NativeParityConfig {
   canManageBilling?: boolean;
   /** รุ่นแอป iOS ล่าสุด/ต่ำสุดที่รองรับ — แอปใช้ชวนอัปเดต; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   appUpdate?: NativeAppUpdate;
+  /** รุ่นแอป Android (APK แจกผ่านเว็บ) ล่าสุด/ต่ำสุด — แอป Android ใช้ชวนอัปเดต; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  appUpdateAndroid?: NativeAppUpdate;
   /** หัว/ท้ายใบเสร็จจากตั้งค่าใบเสร็จของร้าน (เหมือนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   receipt?: NativeReceiptHeader;
 }
 
 export interface NativeAppUpdate {
-  /** CFBundleVersion ล่าสุดที่ปล่อยแล้ว */
+  /** build ล่าสุดที่ปล่อยแล้ว (iOS CFBundleVersion / Android versionCode) */
   latestBuild: number;
   /** ต่ำกว่านี้ต้องอัปเดต (เตือนทุกครั้ง) */
   minBuild: number;

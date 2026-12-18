@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Image, Keyboard, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
@@ -22,7 +22,8 @@ import {Receipt} from './src/Receipt';
 import { SalesTargetBar } from './src/SalesTargetBar';
 import { BillingBanner } from './src/BillingBanner';
 import { billingBlockText, billingNoticeText, isBillingInactive } from './src/domain/billing';
-import { APP_UPDATE_PROMPT_KEY, localDay, parseBuild, updatePrompt } from './src/domain/app-update';
+import { backAction, homeTabFor } from './src/domain/back';
+import { APP_UPDATE_PROMPT_KEY, localDay, platformUpdate, updatePrompt } from './src/domain/app-update';
 import { CASH_GATE_TEXT, cashGateFrom, type CashGate } from './src/domain/cash-gate';
 import { BeamPayment } from './src/BeamPayment';
 import { OnlineAlert } from './src/OnlineAlert';
@@ -55,6 +56,8 @@ function PrinterSettings() { return <React.Suspense fallback={<Text>กำลั
 
 const money = (satang: number) => `฿${(satang / 100).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const tabs = [['sale', 'ขายสินค้า', '▦'], ['delivery', 'เดลิเวอรี', '↗'], ['orders', 'บิลวันนี้', '≡'], ['printers', 'เครื่องพิมพ์', '▤'], ['settings', 'ตั้งค่า', '⚙'], ['cash', 'กะเงินสด', '฿'], ['tickets', 'บิลพัก', '▣'], ['tables', 'โต๊ะ', '⊞'], ['kitchen', 'คิวครัว', '♨'], ['online', 'ออนไลน์', '⇪'], ['rider', 'คนส่ง', '➤'], ['attendance', 'ลงเวลา', '⏱'], ['more', 'เพิ่มเติม', '•••']] as const;
+/** แพลตฟอร์มของ token แจ้งเตือน — เซิร์ฟเวอร์ใช้เลือกรูปแบบข้อความ FCM */
+const PUSH_PLATFORM = Platform.OS === 'android' ? 'android' : 'ios';
 const MORE_TABS = ['printers', 'settings', 'cash', 'tickets', 'kitchen', 'rider', 'attendance'];
 type Tab = typeof tabs[number][0];
 type Pending = PendingPayment;
@@ -167,7 +170,7 @@ function PosApp({ onReady }: { onReady: () => void }) {
   useEffect(() => {
     if (!session || !pushStoreId) return;
     let stop: (() => void) | null = null; let cancelled = false;
-    void startPush(token => api(session, pushStoreId, 'push-register', { token, platform: 'ios' }))
+    void startPush(token => api(session, pushStoreId, 'push-register', { token, platform: PUSH_PLATFORM }))
       .then(unsubscribe => { if (cancelled) unsubscribe(); else stop = unsubscribe; })
       .catch(() => undefined);
     return () => { cancelled = true; stop?.(); };
@@ -175,7 +178,7 @@ function PosApp({ onReady }: { onReady: () => void }) {
   async function leavePush() {
     const storeId = boot?.store?.id ?? cart?.storeId ?? null;
     if (!session || isDemo) return;
-    await stopPush(storeId ? token => api(session, storeId, 'push-unregister', { token, platform: 'ios' }) : null).catch(() => undefined);
+    await stopPush(storeId ? token => api(session, storeId, 'push-unregister', { token, platform: PUSH_PLATFORM }) : null).catch(() => undefined);
   }
 
   async function workflowRequest<T>(operation: string, body?: unknown): Promise<T> {
@@ -259,12 +262,12 @@ function PosApp({ onReady }: { onReady: () => void }) {
   useEffect(() => { if (tab === 'sale' && screen === 'sale') void checkCashGate(); else cashGateLoad.current++; }, [tab, screen, session?.base, session?.userId, boot?.store?.id, boot?.userId, isDemo]);
   // ชวนอัปเดตแอป: ครั้งแรกของวันที่เข้าร้าน/กลับมาเปิดแอป (iPad หน้าร้านมักเปิดค้างข้ามวัน) — ต่ำกว่า minBuild เตือนทุกครั้ง
   useEffect(() => {
-    const info = parity?.appUpdate; if (Platform.OS !== 'ios' || !info) return;
+    const { installed, info } = platformUpdate(Platform.OS, parity, Constants.platform); if (!info) return;
     let showing = false;
     const check = async () => {
       if (showing) return;
       const today = localDay(); const last = await AsyncStorage.getItem(APP_UPDATE_PROMPT_KEY).catch(() => null);
-      const prompt = updatePrompt(parseBuild(Constants.platform?.ios?.buildNumber), info, last, today); if (!prompt || showing) return;
+      const prompt = updatePrompt(installed, info, last, today); if (!prompt || showing) return;
       showing = true; if (!prompt.required) await AsyncStorage.setItem(APP_UPDATE_PROMPT_KEY, today).catch(() => undefined);
       const open = () => { showing = false; void Linking.openURL(prompt.url).catch(() => undefined); };
       Alert.alert(prompt.title, prompt.body, prompt.required ? [{ text: 'อัปเดตตอนนี้', onPress: open }] : [{ text: 'ไว้ทีหลัง', style: 'cancel', onPress: () => { showing = false; } }, { text: 'อัปเดต', onPress: open }]);
@@ -272,7 +275,20 @@ function PosApp({ onReady }: { onReady: () => void }) {
     void check();
     const subscription = AppState.addEventListener('change', state => { if (state === 'active') void check(); });
     return () => subscription.remove();
-  }, [parity?.appUpdate?.latestBuild, parity?.appUpdate?.minBuild, parity?.appUpdate?.url]);
+  }, [parity?.appUpdate?.latestBuild, parity?.appUpdate?.minBuild, parity?.appUpdate?.url, parity?.appUpdateAndroid?.latestBuild, parity?.appUpdateAndroid?.minBuild, parity?.appUpdateAndroid?.url]);
+  // Android: ปุ่มย้อนกลับไม่ปิดแอปกลางหน้าขาย (iOS ไม่มีปุ่มนี้ — listener ไม่ถูกเรียก)
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      const action = backAction({ screen, tab, searching, homeTab: homeTabFor(parity, isDemo), busy: busyRef.current });
+      if (action.kind === 'exit') return false;
+      if (action.kind === 'search') finishSearch();
+      else if (action.kind === 'home') { finishSearch(); setSheet(null); setScreen('home'); }
+      else if (action.tab !== tab) openWork(action.tab as Tab);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [screen, tab, searching, parity?.attendanceHome, parity?.attendance, isDemo]);
   function cycleTileSize() { const next = nextTileSize(tileSize); setTileSize(next); void AsyncStorage.setItem(TILE_SIZE_KEY, next).catch(() => undefined); }
   async function chooseStore() { await writes.current.idle(); if (isDemo) { setScreen('home'); return; } if (!session) return; const data = await api<NativeBootstrap>(session, null, 'bootstrap'); setBoot(data); setScreen('store-picker'); setSheet(null); }
   function openWork(id: Tab) { finishSearch(); setTab(id); setScreen(id); setSheet(null); }

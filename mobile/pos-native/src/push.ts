@@ -1,6 +1,6 @@
 /**
  * Push แจ้งเตือน (FCM) — ไฟล์นี้ใช้กับเว็บ/แพลตฟอร์มอื่น: ไม่ทำอะไร
- * แอป iOS ใช้ push.ios.ts (Metro เลือกไฟล์ตามแพลตฟอร์มให้เอง)
+ * แอป iOS/Android ใช้ push.native.ts (Metro เลือกไฟล์ตามแพลตฟอร์มให้เอง)
  */
 export type SendToken = (token: string) => Promise<unknown>;
 
