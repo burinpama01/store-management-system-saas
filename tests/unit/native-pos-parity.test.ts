@@ -23,7 +23,7 @@ vi.mock('@/app/(dashboard)/attendance/actions', () => ({ clockInAction: m.clockI
 vi.mock('@/modules/attendance/my-view', () => ({ loadMyAttendanceView: m.myView }));
 vi.mock('@/modules/payments/beam-service', () => ({ getBeamPosOptions: m.beamOptions }));
 vi.mock('@/modules/billing/billing-service', () => ({ getOrganizationBillingState: m.billing }));
-vi.mock('@/modules/billing/types', () => ({ DEFAULT_BILLING_STATE: {}, canUseFeature: (_: unknown, feature: string) => feature !== 'nothing' }));
+vi.mock('@/modules/billing/types', () => ({ DEFAULT_BILLING_STATE: {}, canUseFeature: (_: unknown, feature: string) => feature !== 'nothing', isExpiringState: () => false }));
 vi.mock('@/modules/members/access', () => ({ canUseMemberPrivileges: () => true }));
 vi.mock('@/modules/members/repository', () => ({ isMemberCodeEnabled: m.memberSwitch }));
 vi.mock('@/modules/prepaid-passes/grace', () => ({ resolveMemberPassAccess: m.passAccess }));
@@ -328,7 +328,7 @@ describe('attendance (ลงเวลาในแอป)', () => {
     expect(res?.status).toBe(200);
     expect(fdEntries(m.clockIn.mock.calls[0][0])).toEqual({ lat: '13.7563', lng: '100.5018', accuracy: '12', locationLabel: '13.75630,100.50180' });
     m.clockOut.mockResolvedValue({ error: 'กรุณาปิดรอบเงินสดก่อนออกงาน' });
-    expect(await call('attendance-clock', 'POST', { action: 'out', location: null }, '', clockOnly)).toMatchObject({ status: 409, body: { error: 'กรุณาปิดรอบเงินสดก่อนออกงาน' } });
+    expect(await call('attendance-clock', 'POST', { action: 'out', location: null }, '', clockOnly)).toMatchObject({ status: 409, body: { error: 'กรุณาปิดรอบเงินสดก่อนออกงาน', code: 'cash_session_open' } });
     expect(fdEntries(m.clockOut.mock.calls[0][0])).toEqual({});
     expect((await call('attendance-clock', 'POST', { action: 'in', location: { lat: 91, lng: 0, accuracy: null } }, '', clockOnly))?.status).toBe(400);
   });
@@ -377,5 +377,23 @@ describe('sales-target (แถบยอดขายได้โบนัส)', (
     expect((await call('parity-config', 'GET', undefined, '', staff))?.body).toMatchObject({ attendance: true, attendanceHome: true });
     const owner = { ...staff, role: 'owner' };
     expect((await call('parity-config', 'GET', undefined, '', owner))?.body).toMatchObject({ attendance: true, attendanceHome: false });
+  });
+});
+
+describe('parity-config คำเตือนแพ็กเกจ', () => {
+  it('ส่ง billingNotice และ canManageBilling ให้แอปเลือกข้อความ', async () => {
+    m.storeTables.mockResolvedValue({ data: [] }); m.stations.mockResolvedValue({ data: [] }); m.memberSwitch.mockResolvedValue(false); m.onlineEnabled.mockResolvedValue(false);
+    m.billing.mockResolvedValue({ plan: 'standard', status: 'past_due', currentPeriodEnd: '2027-01-01T00:00:00Z' });
+    expect((await call('parity-config'))?.body).toMatchObject({ billingNotice: { kind: 'past_due', daysLeft: null }, canManageBilling: false });
+    const owner = { ...scope, role: 'owner', can: (p: string) => p === 'billing.manage' || allow.has(p) };
+    m.billing.mockResolvedValue({ plan: 'standard', status: 'active', currentPeriodEnd: '2099-01-01T00:00:00Z' });
+    expect((await call('parity-config', 'GET', undefined, '', owner))?.body).toMatchObject({ billingNotice: null, canManageBilling: true });
+  });
+  it('ส่งรุ่นแอป iOS ล่าสุดให้แอปชวนอัปเดต (ลิงก์ App Store ของแอปนี้)', async () => {
+    m.storeTables.mockResolvedValue({ data: [] }); m.stations.mockResolvedValue({ data: [] }); m.memberSwitch.mockResolvedValue(false); m.onlineEnabled.mockResolvedValue(false);
+    m.billing.mockResolvedValue({ plan: 'standard', status: 'active', currentPeriodEnd: '2099-01-01T00:00:00Z' });
+    const update = ((await call('parity-config'))?.body as { appUpdate: { latestBuild: number; minBuild: number; url: string } }).appUpdate;
+    expect(update.url).toBe('https://apps.apple.com/app/id6819038725');
+    expect(Number.isInteger(update.latestBuild) && update.latestBuild >= update.minBuild).toBe(true);
   });
 });

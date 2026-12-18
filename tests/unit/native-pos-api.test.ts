@@ -135,7 +135,11 @@ describe('native API authorization and checkout', () => {
     expect(mocks.checkout).not.toHaveBeenCalled();
   });
   it('enforces subscription and permission before any checkout', async () => {
-    mocks.billing.mockResolvedValueOnce({ active: false }); expect((await request('checkout', body)).status).toBe(403);
+    mocks.billing.mockResolvedValueOnce({ active: false });
+    const blocked = await request('checkout', body);
+    // แพ็กเกจหมด: รหัสเฉพาะ + notCreated (ด่านอยู่ก่อนทุก op) ให้แอปปล่อยบิลได้ไม่ค้าง
+    expect(blocked.status).toBe(403);
+    expect(await blocked.json()).toMatchObject({ code: 'billing_inactive', notCreated: true });
     mocks.permissions.mockResolvedValueOnce({ ctx: { storeId: store, organizationId: 'org', role: 'cashier' }, resolved: { can: () => false } });
     expect((await request('checkout', body)).status).toBe(403); expect(mocks.checkout).not.toHaveBeenCalled();
   });

@@ -2,6 +2,9 @@
 // หลักการ: เรียก server action เดิมของเว็บ (ตรวจสิทธิ์/กติกา/ยอดเงินชุดเดียวกัน) แล้วแปลงเป็น DTO สตางค์ให้แอป
 import QRCode from 'qrcode';
 import { loadSalesTarget } from '@/modules/hr/advanced/sales-target';
+import { nativeBillingNotice } from './billing-notice';
+import { nativeAppUpdate } from './ios-version';
+import { clockOutBlockCode } from '@/modules/attendance/clock-out-block';
 import { startsAtAttendance } from '@/modules/auth/attendance-landing';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -199,6 +202,9 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     attendance: scope.can('attendance.clock'),
     // พนักงานหน้างาน: เปิดแอปแล้วไปหน้าลงเวลาก่อน (กติกาเดียวกับหน้าแรกของเว็บ)
     attendanceHome: startsAtAttendance(scope.role, scope.can('attendance.clock')),
+    billingNotice: nativeBillingNotice(billing),
+    canManageBilling: scope.can('billing.manage'),
+    appUpdate: nativeAppUpdate(),
     ...(settings.data ? { receipt: receiptHeader(settings.data) } : {}),
   };
 }
@@ -805,7 +811,8 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       }
       const clockIn = parsed.data.action === 'in';
       const result = clockIn ? await clockInAction(fd) : await clockOutAction(fd);
-      if (result.error) return fail(result.error, 409);
+      // รหัสบอกชนิดการบล็อกออกงาน ให้แอปเปิด dialog ที่ตรงเรื่อง (เช่น ไปปิดกะเงินสด)
+      if (result.error) return { body: { error: result.error, code: clockIn ? undefined : clockOutBlockCode(result.error) }, status: 409 };
       await log(scope, clockIn ? 'attendanceClockIn' : 'attendanceClockOut', clockIn ? 'ลงชื่อเข้างานจากแอป' : 'ลงชื่อออกงานจากแอป', {
         withLocation: !!loc,
         accuracy: loc?.accuracy ?? null,

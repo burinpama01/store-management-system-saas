@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Location from 'expo-location';
 import type { NativeAttendanceView } from '../../../src/modules/native-pos/parity-contracts';
 import {
+  clockOutBlockDialog,
   ATTENDANCE_POLL_MS,
   DAY_STATUS,
   FIX_MAX_AGE_MS,
@@ -21,7 +22,7 @@ import { Btn, ui } from './ParityUi';
 import { theme } from './theme';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
-type Props = { request: Request; busy: boolean; perform: (work: () => Promise<void>) => Promise<void> };
+type Props = { request: Request; busy: boolean; perform: (work: () => Promise<void>) => Promise<void>; onOpenCash?: () => void };
 type ClockFix = { lat: number; lng: number; accuracy: number | null; at: number };
 type GpsState = { fix: ClockFix | null; status: 'idle' | 'locating' | 'denied' | 'failed' };
 
@@ -37,7 +38,7 @@ async function currentFix(): Promise<{ fix: ClockFix | null; denied: boolean }> 
 }
 
 /** ลงเวลาเข้า-ออกงานของตัวเอง — กติกาเดียวกับหน้า /attendance บนเว็บ (เซิร์ฟเวอร์ตรวจทุกข้อ) */
-export function Attendance({ request, busy, perform }: Props) {
+export function Attendance({ request, busy, perform, onOpenCash }: Props) {
   const alive = useRef(true); const version = useRef(0);
   const [view, setView] = useState<NativeAttendanceView | null>(null);
   const [gps, setGps] = useState<GpsState>({ fix: null, status: 'idle' });
@@ -61,7 +62,14 @@ export function Attendance({ request, busy, perform }: Props) {
   const act = (work: () => Promise<string | void>) => perform(async () => {
     setMessage(null);
     try { const text = await work(); if (text && alive.current) setMessage({ text, error: false }); }
-    catch (error) { if (alive.current) setMessage({ text: error instanceof Error ? error.message : 'ทำรายการไม่สำเร็จ', error: true }); }
+    catch (error) {
+      const text = error instanceof Error ? error.message : 'ทำรายการไม่สำเร็จ';
+      // ออกงานไม่ได้เพราะยังไม่ปิดกะ/เช็กลิสต์: เด้ง dialog พร้อมทางไปทำต่อ แทนข้อความแดงที่มองข้ามง่าย
+      const dialog = clockOutBlockDialog((error as { code?: unknown } | null)?.code, text);
+      if (dialog && alive.current) Alert.alert(dialog.title, dialog.body, dialog.openCash && onOpenCash ? [{ text: 'ไว้ทีหลัง', style: 'cancel' }, { text: 'ไปปิดกะเงินสด', onPress: onOpenCash }] : [{ text: 'ตกลง' }]);
+      // dialog อธิบายแล้ว ไม่ต้องซ้ำด้วยข้อความแดงที่ค้างหลังปิด dialog
+      else if (alive.current) setMessage({ text, error: true });
+    }
     await load().catch(() => undefined);
   });
 
@@ -148,7 +156,7 @@ export function Attendance({ request, busy, perform }: Props) {
       </View>}
 
       {working
-        ? <Btn label="ลงชื่อออกงาน" disabled={busy || gps.status === 'locating'} onPress={() => void clock('out')} />
+        ? <Btn label="ลงชื่อออกงาน" disabled={busy || gps.status === 'locating'} onPress={() => Alert.alert('ลงชื่อออกงาน?', `เข้างานตั้งแต่ ${view.active!.clockInTime} น. · ยืนยันออกงานตอนนี้`, [{ text: 'ยกเลิก', style: 'cancel' }, { text: 'ออกงาน', style: 'destructive', onPress: () => void clock('out') }])} />
         : <Btn label="ลงชื่อเข้างาน" disabled={busy || gps.status === 'locating'} onPress={() => void clock('in')} />}
       <Text style={ui.small}>{view.gps.required ? 'ร้านนี้เปิดยืนยันพื้นที่ แอปขอตำแหน่งเฉพาะตอนลงเวลา' : 'ร้านนี้ไม่ได้เปิดยืนยันพื้นที่ แอปไม่เก็บตำแหน่ง'}</Text>
     </View>

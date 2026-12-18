@@ -16,8 +16,25 @@ export interface NativeParityConfig {
   attendance?: boolean;
   /** พนักงานหน้างาน (ต่ำกว่า admin) + attendance.clock: หน้าแรกของแอป = ลงเวลา; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   attendanceHome?: boolean;
+  /** คำเตือนแพ็กเกจ (ใกล้หมด/ค้างชำระ) null = ไม่ต้องเตือน; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  billingNotice?: NativeBillingNotice | null;
+  /** ผู้ใช้จัดการแพ็กเกจได้ (billing.manage) — ใช้เลือกข้อความ เจ้าของ vs พนักงาน */
+  canManageBilling?: boolean;
+  /** รุ่นแอป iOS ล่าสุด/ต่ำสุดที่รองรับ — แอปใช้ชวนอัปเดต; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  appUpdate?: NativeAppUpdate;
   /** หัว/ท้ายใบเสร็จจากตั้งค่าใบเสร็จของร้าน (เหมือนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   receipt?: NativeReceiptHeader;
+}
+
+export interface NativeAppUpdate {
+  /** CFBundleVersion ล่าสุดที่ปล่อยแล้ว */
+  latestBuild: number;
+  /** ต่ำกว่านี้ต้องอัปเดต (เตือนทุกครั้ง) */
+  minBuild: number;
+  version: string;
+  notes: string;
+  /** https เท่านั้น */
+  url: string;
 }
 
 export interface NativeReceiptHeader {
@@ -210,4 +227,10 @@ export interface NativeSalesTarget {
   isRecord?: boolean;
   recordBonus?: number;
   bonusMode?: 'per_person' | 'split';
+}
+
+export interface NativeBillingNotice {
+  kind: 'expiring' | 'past_due';
+  /** วันที่เหลือ (ปัดขึ้น) — null เมื่อไม่มีกำหนดหมดอายุ */
+  daysLeft: number | null;
 }
