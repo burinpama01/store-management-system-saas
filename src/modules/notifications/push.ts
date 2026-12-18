@@ -1,6 +1,7 @@
 import { createSign } from "node:crypto";
 import { isOutdated } from "@/modules/mobile/android-version";
 import type { NotificationPayload } from "./types";
+import { logSystemEvent } from "@/modules/system/event-log";
 
 /**
  * FCM HTTP v1 client — เซ็น JWT ด้วย service account (env FIREBASE_SERVICE_ACCOUNT)
@@ -233,7 +234,35 @@ export async function sendFcmToDevice(
   if (response.ok) return "sent";
   // 404 UNREGISTERED / 400 invalid token → ลบ token ออกจากระบบ
   if (response.status === 404 || response.status === 400) return "unregistered";
+  // เดิมไม่รู้ว่าส่งไม่ถึงเพราะอะไร (iOS ส่งไม่ถึงทุกครั้งตั้งแต่ build 26) — เก็บรหัสจาก FCM เช่น
+  // THIRD_PARTY_AUTH_ERROR = APNs key/Team ID ใน Firebase ไม่ตรงกับแอป, SENDER_ID_MISMATCH = token คนละโปรเจกต์
+  await logFcmFailure(response, device, input).catch(() => undefined);
   return "failed";
+}
+
+/** อ่านรหัส error ของ FCM (ไม่เก็บ token) แล้วบันทึกลง system_event_logs */
+async function logFcmFailure(response: Response, device: string | PushDeviceTarget, input: NotificationPayload) {
+  let fcmStatus: string | null = null;
+  let errorCode: string | null = null;
+  let detail: string | null = null;
+  try {
+    const body = (await response.json()) as { error?: { status?: string; message?: string; details?: Array<{ errorCode?: string }> } };
+    fcmStatus = body.error?.status ?? null;
+    errorCode = body.error?.details?.find((d) => d.errorCode)?.errorCode ?? null;
+    detail = body.error?.message?.slice(0, 200) ?? null;
+  } catch {
+    // body ไม่ใช่ JSON — เก็บแค่ HTTP status
+  }
+  const platform = typeof device === "string" ? null : device.platform;
+  await logSystemEvent({
+    level: "warn",
+    source: "notifications.push",
+    action: "fcmSendFailed",
+    message: `ส่ง Push ${input.type} ไม่ถึง${platform ? ` (${platform})` : ""}: ${errorCode ?? fcmStatus ?? response.status}`,
+    organizationId: input.organizationId ?? null,
+    storeId: input.storeId ?? null,
+    context: { httpStatus: response.status, fcmStatus, errorCode, detail, platform, type: input.type },
+  });
 }
 
 /** สำหรับ unit test เท่านั้น */

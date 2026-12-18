@@ -53,3 +53,12 @@ describe('attendance domain', () => {
     expect(pickableBackdateDates({ ...base, days: { '2026-12-01': 'holiday' }, requests: [{ id: 'r', date: '2026-11-30', inTime: '09:00', outTime: '18:00', status: 'pending', forgotOut: false }] })).toEqual(['2026-11-29', '2026-11-28', '2026-11-27', '2026-11-26']);
   });
 });
+
+describe('clockOutBlockDialog', () => {
+  it('maps server block codes to dialogs and ignores other errors', async () => {
+    const { clockOutBlockDialog } = await import('../src/domain/attendance');
+    expect(clockOutBlockDialog('cash_session_open', 'x')).toMatchObject({ title: 'ยังไม่ได้ปิดกะเงินสด', openCash: true });
+    expect(clockOutBlockDialog('checklist_pending', 'ทำเช็กลิสต์ A')).toEqual({ title: 'ยังทำเช็กลิสต์ไม่ครบ', body: 'ทำเช็กลิสต์ A', openCash: false });
+    expect(clockOutBlockDialog(undefined, 'อื่น')).toBeNull();
+  });
+});

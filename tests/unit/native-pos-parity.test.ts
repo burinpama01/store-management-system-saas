@@ -328,7 +328,7 @@ describe('attendance (ลงเวลาในแอป)', () => {
     expect(res?.status).toBe(200);
     expect(fdEntries(m.clockIn.mock.calls[0][0])).toEqual({ lat: '13.7563', lng: '100.5018', accuracy: '12', locationLabel: '13.75630,100.50180' });
     m.clockOut.mockResolvedValue({ error: 'กรุณาปิดรอบเงินสดก่อนออกงาน' });
-    expect(await call('attendance-clock', 'POST', { action: 'out', location: null }, '', clockOnly)).toMatchObject({ status: 409, body: { error: 'กรุณาปิดรอบเงินสดก่อนออกงาน' } });
+    expect(await call('attendance-clock', 'POST', { action: 'out', location: null }, '', clockOnly)).toMatchObject({ status: 409, body: { error: 'กรุณาปิดรอบเงินสดก่อนออกงาน', code: 'cash_session_open' } });
     expect(fdEntries(m.clockOut.mock.calls[0][0])).toEqual({});
     expect((await call('attendance-clock', 'POST', { action: 'in', location: { lat: 91, lng: 0, accuracy: null } }, '', clockOnly))?.status).toBe(400);
   });

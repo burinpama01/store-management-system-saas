@@ -3,6 +3,7 @@
 import QRCode from 'qrcode';
 import { loadSalesTarget } from '@/modules/hr/advanced/sales-target';
 import { nativeBillingNotice } from './billing-notice';
+import { clockOutBlockCode } from '@/modules/attendance/clock-out-block';
 import { startsAtAttendance } from '@/modules/auth/attendance-landing';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -808,7 +809,8 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       }
       const clockIn = parsed.data.action === 'in';
       const result = clockIn ? await clockInAction(fd) : await clockOutAction(fd);
-      if (result.error) return fail(result.error, 409);
+      // รหัสบอกชนิดการบล็อกออกงาน ให้แอปเปิด dialog ที่ตรงเรื่อง (เช่น ไปปิดกะเงินสด)
+      if (result.error) return { body: { error: result.error, code: clockIn ? undefined : clockOutBlockCode(result.error) }, status: 409 };
       await log(scope, clockIn ? 'attendanceClockIn' : 'attendanceClockOut', clockIn ? 'ลงชื่อเข้างานจากแอป' : 'ลงชื่อออกงานจากแอป', {
         withLocation: !!loc,
         accuracy: loc?.accuracy ?? null,
