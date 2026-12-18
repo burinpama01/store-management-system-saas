@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { cashGateFrom } from '../src/domain/cash-gate';
+import { localDay, parseBuild, updatePrompt } from '../src/domain/app-update';
+
+const info = { latestBuild: 31, minBuild: 25, version: '1.1.1', notes: 'แก้ใบเสร็จ', url: 'https://apps.apple.com/app/id6819038725' };
+
+describe('ชวนอัปเดตแอป', () => {
+  it('อ่านเลข build จาก CFBundleVersion เท่านั้น', () => {
+    expect(parseBuild('30')).toBe(30); expect(parseBuild(' 30 ')).toBe(30);
+    for (const bad of [null, undefined, '', '1.1.0', '0', 'abc', -3]) expect(parseBuild(bad)).toBeNull();
+  });
+  it('ชวนวันละครั้งเมื่อมีรุ่นใหม่ และไม่เตือนเมื่อเป็นรุ่นล่าสุดแล้ว', () => {
+    expect(updatePrompt(31, info, null, '2026-12-18')).toBeNull();
+    expect(updatePrompt(32, info, null, '2026-12-18')).toBeNull();
+    const p = updatePrompt(30, info, '2026-12-17', '2026-12-18')!;
+    expect(p).toMatchObject({ required: false, title: 'มี StoreOS POS รุ่นใหม่', url: info.url });
+    expect(p.body).toContain('1.1.1'); expect(p.body).toContain('แก้ใบเสร็จ');
+    expect(updatePrompt(30, info, '2026-12-18', '2026-12-18')).toBeNull();
+  });
+  it('รุ่นต่ำกว่า minBuild เตือนทุกครั้งแม้วันนี้เตือนไปแล้ว', () => {
+    expect(updatePrompt(24, info, '2026-12-18', '2026-12-18')).toMatchObject({ required: true, title: 'ต้องอัปเดต StoreOS POS' });
+  });
+  it('ข้อมูลไม่ครบหรือลิงก์ไม่ปลอดภัย = ไม่เตือน', () => {
+    expect(updatePrompt(null, info, null, '2026-12-18')).toBeNull();
+    expect(updatePrompt(30, undefined, null, '2026-12-18')).toBeNull();
+    expect(updatePrompt(30, { ...info, url: 'http://x' }, null, '2026-12-18')).toBeNull();
+    expect(updatePrompt(30, { ...info, latestBuild: Number.NaN }, null, '2026-12-18')).toBeNull();
+  });
+  it('minBuild = 0 ไม่บังคับอัปเดตไม่ว่าลง build ไหน', () => {
+    expect(parseBuild(0)).toBeNull();
+    expect(updatePrompt(1, { ...info, minBuild: 0 }, null, '2026-12-18')?.required).toBe(false);
+  });
+  it('วันที่ตามเวลาเครื่อง', () => { expect(localDay(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05'); });
+});
+
+describe('บังคับเปิดกะเงินสดก่อนขาย', () => {
+  it('บังคับเฉพาะยังไม่เปิดกะและมีสิทธิ์บันทึกเงินสด (เหมือนเว็บ)', () => {
+    expect(cashGateFrom({ session: null, canRecord: true })).toBe('needed');
+    expect(cashGateFrom({ session: null, canRecord: false })).toBe('open');
+    expect(cashGateFrom({ session: { id: 'c1' }, canRecord: true })).toBe('open');
+    expect(cashGateFrom(null)).toBe('unknown');
+    expect(cashGateFrom(undefined)).toBe('unknown');
+    expect(cashGateFrom({ session: null })).toBe('open');
+    expect(cashGateFrom({ session: { id: 'x' }, canRecord: false })).toBe('open');
+  });
+});

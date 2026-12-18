@@ -20,8 +20,21 @@ export interface NativeParityConfig {
   billingNotice?: NativeBillingNotice | null;
   /** ผู้ใช้จัดการแพ็กเกจได้ (billing.manage) — ใช้เลือกข้อความ เจ้าของ vs พนักงาน */
   canManageBilling?: boolean;
+  /** รุ่นแอป iOS ล่าสุด/ต่ำสุดที่รองรับ — แอปใช้ชวนอัปเดต; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  appUpdate?: NativeAppUpdate;
   /** หัว/ท้ายใบเสร็จจากตั้งค่าใบเสร็จของร้าน (เหมือนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   receipt?: NativeReceiptHeader;
+}
+
+export interface NativeAppUpdate {
+  /** CFBundleVersion ล่าสุดที่ปล่อยแล้ว */
+  latestBuild: number;
+  /** ต่ำกว่านี้ต้องอัปเดต (เตือนทุกครั้ง) */
+  minBuild: number;
+  version: string;
+  notes: string;
+  /** https เท่านั้น */
+  url: string;
 }
 
 export interface NativeReceiptHeader {

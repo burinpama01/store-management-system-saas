@@ -3,6 +3,7 @@
 import QRCode from 'qrcode';
 import { loadSalesTarget } from '@/modules/hr/advanced/sales-target';
 import { nativeBillingNotice } from './billing-notice';
+import { nativeAppUpdate } from './ios-version';
 import { clockOutBlockCode } from '@/modules/attendance/clock-out-block';
 import { startsAtAttendance } from '@/modules/auth/attendance-landing';
 import { NextRequest } from 'next/server';
@@ -203,6 +204,7 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     attendanceHome: startsAtAttendance(scope.role, scope.can('attendance.clock')),
     billingNotice: nativeBillingNotice(billing),
     canManageBilling: scope.can('billing.manage'),
+    appUpdate: nativeAppUpdate(),
     ...(settings.data ? { receipt: receiptHeader(settings.data) } : {}),
   };
 }

@@ -1,0 +1,32 @@
+import type { NativeAppUpdate } from '../../../../src/modules/native-pos/parity-contracts';
+
+/** วันล่าสุดที่ชวนอัปเดตไปแล้ว (YYYY-MM-DD เวลาเครื่อง) — ชวนแบบไม่บังคับวันละครั้ง */
+export const APP_UPDATE_PROMPT_KEY = 'storeos.appUpdate.lastPromptDay';
+
+export interface UpdatePrompt { required: boolean; title: string; body: string; url: string }
+
+/** CFBundleVersion เป็นข้อความ — คืน null เมื่ออ่านไม่ได้ (Expo Go / web) เพื่อไม่ชวนอัปเดตผิด ๆ */
+export function parseBuild(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value.trim()) : NaN;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
+export function localDay(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * ต้องชวนอัปเดตไหม: เก่ากว่า minBuild = บังคับ (เตือนทุกครั้ง), เก่ากว่า latestBuild = ชวนวันละครั้ง
+ * ข้อมูลไม่ครบหรือลิงก์ไม่ใช่ https = ไม่เตือน (ห้ามขวางการขายเพราะข้อมูลเสีย)
+ */
+export function updatePrompt(installed: number | null, info: NativeAppUpdate | null | undefined, lastPromptDay: string | null, today: string): UpdatePrompt | null {
+  if (installed === null || !info || !/^https:\/\//.test(info.url)) return null;
+  const latest = parseBuild(info.latestBuild); const min = parseBuild(info.minBuild) ?? 0;
+  if (latest === null || installed >= latest) return null;
+  const required = installed < min;
+  if (!required && lastPromptDay === today) return null;
+  const notes = info.notes?.trim() ? `\n${info.notes.trim()}` : '';
+  return required
+    ? { required, title: 'ต้องอัปเดต StoreOS POS', body: `รุ่นที่ใช้อยู่เก่าเกินไปและอาจทำรายการไม่สำเร็จ · อัปเดตเป็นรุ่น ${info.version} ก่อนใช้งานต่อ${notes}`, url: info.url }
+    : { required, title: 'มี StoreOS POS รุ่นใหม่', body: `รุ่น ${info.version} (build ${latest}) พร้อมให้อัปเดตแล้ว${notes}`, url: info.url };
+}
