@@ -65,6 +65,13 @@
         }
       ],
       [
+        "./plugins/with-order-alert-sound",
+        {
+          "android": "./assets/sounds/alert_new_order.mp3",
+          "ios": "./assets/sounds/AlertNewOrder.caf"
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "ios": {

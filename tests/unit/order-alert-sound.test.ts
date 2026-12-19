@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   ORDER_ALERT_ANDROID_CHANNEL,
   ORDER_ALERT_ANDROID_SOUND,
+  ORDER_ALERT_IOS_SOUND,
   ANDROID_INSISTENT_ORDER_ALERT_MIN_VERSION,
   INSISTENT_ORDER_ALERT,
   buildFcmMessage,
@@ -69,6 +70,35 @@ describe("order alert push (Android channel + sound)", () => {
     const gradle = read("mobile/android/app/build.gradle");
     const versionName = gradle.match(/versionName "([^"]+)"/)?.[1] ?? "0";
     expect(isOutdated(versionName, ANDROID_INSISTENT_ORDER_ALERT_MIN_VERSION)).toBe(false);
+  });
+});
+
+describe("StoreOS POS app (React Native) order alert sound", () => {
+  const app = "mobile/pos-native";
+  it.each(["new_qr_order", "new_buffet_order", "new_delivery_order", "new_online_order"] as const)(
+    "%s plays the 30-second AlertNewOrder.caf on iOS (also for the data-only Android shell app)",
+    (type) => {
+      expect(buildFcmMessage("tok", { type, message: "x" }).message.apns.payload.aps.sound).toBe(ORDER_ALERT_IOS_SOUND);
+      const insistent = buildFcmMessage({ token: "t", platform: "android", appVersion: "9.9.9" }, { type, message: "x" });
+      expect(insistent.message.apns.payload.aps.sound).toBe(ORDER_ALERT_IOS_SOUND);
+    },
+  );
+  it("other notifications keep the default iOS sound", () => {
+    expect(buildFcmMessage("tok", { type: "stock_alert", message: "x" }).message.apns.payload.aps.sound).toBe("default");
+  });
+  it("ships the same sound files and channel id the web sends", () => {
+    expect(ORDER_ALERT_IOS_SOUND).toBe("AlertNewOrder.caf");
+    expect(existsSync(join(root, `${app}/assets/sounds/${ORDER_ALERT_IOS_SOUND}`))).toBe(true);
+    // ไฟล์ Android = ไฟล์เดียวกับหน้าเว็บและแอปเปลือกเว็บ (และแอป JDC)
+    expect(readFileSync(join(root, `${app}/assets/sounds/${ORDER_ALERT_ANDROID_SOUND}.mp3`)).equals(readFileSync(join(root, "public/sounds/alert-new-order.mp3")))).toBe(true);
+    const kotlin = read(`${app}/modules/order-alert/android/src/main/java/expo/modules/orderalert/OrderAlertModule.kt`);
+    expect(kotlin).toContain(`CHANNEL_ID = "${ORDER_ALERT_ANDROID_CHANNEL}"`);
+    expect(kotlin).toContain(`SOUND = "${ORDER_ALERT_ANDROID_SOUND}"`);
+    expect(kotlin).toContain("IMPORTANCE_HIGH");
+    const plugin = read(`${app}/plugins/with-order-alert-sound.js`);
+    expect(plugin).toContain(`'${ORDER_ALERT_ANDROID_SOUND}.mp3'`);
+    const config = JSON.parse(read(`${app}/app.json`)) as { expo: { plugins: unknown[] } };
+    expect(config.expo.plugins).toContainEqual(["./plugins/with-order-alert-sound", { android: `./assets/sounds/${ORDER_ALERT_ANDROID_SOUND}.mp3`, ios: `./assets/sounds/${ORDER_ALERT_IOS_SOUND}` }]);
   });
 });
 

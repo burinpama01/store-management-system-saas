@@ -116,6 +116,12 @@ async function getAccessToken(account: FirebaseServiceAccount): Promise<string |
  */
 export const ORDER_ALERT_ANDROID_CHANNEL = "storeos_orders";
 export const ORDER_ALERT_ANDROID_SOUND = "alert_new_order";
+/**
+ * เสียงออเดอร์ใหม่บน iOS: AlertNewOrder.caf (≈29 วิ) อยู่ใน bundle ของแอป POS (React Native)
+ * iOS ดังครั้งเดียวต่อ push (ไม่ใช่ Critical Alert) จึงใช้ไฟล์ยาวไม่เกิน 30 วิ
+ * แอปรุ่นที่ยังไม่มีไฟล์นี้ iOS ใช้เสียงปกติแทนเอง
+ */
+export const ORDER_ALERT_IOS_SOUND = "AlertNewOrder.caf";
 const ORDER_PUSH_TYPES: ReadonlySet<NotificationPayload["type"]> = new Set([
   "new_qr_order",
   "new_buffet_order",
@@ -166,6 +172,8 @@ export function buildFcmMessage(
     typeof device === "string" ? { token: device, platform: "android", appVersion: null } : device;
   const title = input.title?.trim() || "StoreOS";
   const body = input.message.trim();
+  const isOrder = ORDER_PUSH_TYPES.has(input.type);
+  const apns = { payload: { aps: { sound: isOrder ? ORDER_ALERT_IOS_SOUND : "default" } } };
   const data: Record<string, string> = {
     type: input.type,
     ...(input.storeId ? { storeId: input.storeId } : {}),
@@ -177,7 +185,7 @@ export function buildFcmMessage(
       message: {
         token: target.token,
         android: { priority: "high" },
-        apns: { payload: { aps: { sound: "default" } } },
+        apns,
         data: { ...data, alert: INSISTENT_ORDER_ALERT, title, body },
       },
     };
@@ -197,7 +205,7 @@ export function buildFcmMessage(
             },
           }
         : { priority: "high" },
-      apns: { payload: { aps: { sound: "default" } } },
+      apns,
       data,
     },
   };

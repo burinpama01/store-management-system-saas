@@ -1,6 +1,7 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import { AuthorizationStatus, deleteToken, getMessaging, getToken, onTokenRefresh, requestPermission } from '@react-native-firebase/messaging';
 import type { SendToken } from './push';
+import { ensureOrderAlertChannel } from '../modules/order-alert';
 
 export type { SendToken } from './push';
 
@@ -26,6 +27,8 @@ async function allowed(): Promise<boolean> {
  */
 export async function startPush(send: SendToken): Promise<() => void> {
   if (!(await allowed())) return () => undefined;
+  // ช่องเสียงออเดอร์ต้องมีก่อน push แรกมาถึง (โมดูลสร้างตอนแอปเริ่มแล้ว เรียกซ้ำเผื่อไว้)
+  ensureOrderAlertChannel();
   const messaging = getMessaging();
   const token = await getToken(messaging);
   // เซิร์ฟเวอร์ไม่ได้ token = ไม่ถือว่าลงทะเบียนแล้ว (เปิดแอป/เข้าร้านครั้งถัดไปลองใหม่)

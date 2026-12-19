@@ -14,7 +14,8 @@ type Props = {
   onOpen: () => void;
 };
 
-const ALERT_SOUND = require('../assets/online-order-alert.wav');
+// เสียงเดียวกับ push ออเดอร์ใหม่ (Android ช่อง storeos_orders / แอป JDC / หน้าเว็บ)
+const ALERT_SOUND = require('../assets/sounds/alert_new_order.mp3');
 
 /** แถบ + เสียง + สั่น เมื่อมีออเดอร์ออนไลน์รอรับ (ทำงานเฉพาะตอนแอปเปิดอยู่หน้าจอ) */
 export function OnlineAlert({ request, viewingOnline, onOpen }: Props) {
