@@ -11,5 +11,9 @@ export interface NativeReceiptExtras {
   tableNumber?: string;
   /** มีเมื่อร้านเปิดแสดง VAT ในตั้งค่าใบเสร็จ (VAT รวมในราคา) */
   vat?: { ratePercent: number; vatSatang: number; beforeVatSatang: number };
+  /** บิลผูกลูกค้าที่ได้แต้ม (เหมือนใบเสร็จเว็บ): แต้มที่ได้จากบิลนี้ + คงเหลือ ณ ตอนเปิดใบเสร็จ */
+  loyalty?: { pointsEarned: number; pointsBalance?: number };
+  /** ภารกิจสะสมที่บิลนี้ถูกนับ — ข้อความจัดรูปแล้วจากเซิร์ฟเวอร์ (สูงสุด 3) */
+  missions?: { name: string; progress: string; note: string }[];
 }
 export interface NativeOrderDetail extends NativeOrder, NativeReceiptExtras { subtotalSatang: number; discountSatang: number; note?: string; payments: { method: string; status: string; amountSatang: number; receivedSatang?: number; changeSatang?: number }[] }

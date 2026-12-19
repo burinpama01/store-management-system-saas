@@ -1,4 +1,4 @@
-// ข้อมูลเสริมบนใบเสร็จของแอป POS (เลขคิวของวัน, แคชเชียร์, โต๊ะ, VAT) — ทุกฟิลด์ optional:
+// ข้อมูลเสริมบนใบเสร็จของแอป POS (เลขคิวของวัน, แคชเชียร์, โต๊ะ, VAT, แต้ม/ภารกิจของลูกค้า) — ทุกฟิลด์ optional:
 // ดึงไม่ได้ก็พิมพ์ใบเสร็จได้ตามปกติ ไม่ทำให้ order-detail ล้ม
 import { getReceiptSettings } from '@/modules/stores/repository';
 import { createSupabaseServerClient, createSupabaseServiceClient } from '@/server/integrations/supabase/server';
@@ -6,6 +6,7 @@ import { storeDateTimeToUtc, toStoreDateTimeLocal } from '@/shared/utils/datetim
 import type { Order } from '@/modules/pos/types';
 import type { NativeReceiptExtras } from './workflow-contracts';
 import { satang } from './catalog';
+import { missionReceiptRows } from '@/modules/printing/mission-lines';
 
 /** VAT ที่รวมอยู่ในราคา (สูตรเดียวกับใบเสร็จเว็บ) เป็นสตางค์ */
 export function vatBreakdown(totalSatang: number, ratePercent: number): NativeReceiptExtras['vat'] {
@@ -50,6 +51,19 @@ async function cashierName(order: Order): Promise<string | undefined> {
   return display ? display.slice(0, 40) : undefined;
 }
 
+const finitePoints = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * แต้มบนใบเสร็จ — กติกาเดียวกับใบเสร็จเว็บ (printing/receipt-lines.ts): พิมพ์เมื่อบิลได้แต้ม > 0
+ * และพิมพ์แต้มคงเหลือเฉพาะเมื่อได้แต้ม (บิลไม่ได้แต้มไม่โชว์ยอดคงเหลือของลูกค้า)
+ */
+export function receiptLoyalty(order: Pick<Order, 'loyaltyPointsEarned' | 'loyaltyPointsBalance'>): NativeReceiptExtras['loyalty'] {
+  const earned = order.loyaltyPointsEarned;
+  if (!finitePoints(earned) || earned <= 0) return undefined;
+  const balance = order.loyaltyPointsBalance;
+  return { pointsEarned: earned, ...(finitePoints(balance) ? { pointsBalance: balance } : {}) };
+}
+
 export async function receiptExtras(order: Order, timeZone = 'Asia/Bangkok'): Promise<NativeReceiptExtras> {
   const [queue, cashier, settings] = await Promise.all([
     queueNumber(order, timeZone).catch(() => undefined),
@@ -57,10 +71,14 @@ export async function receiptExtras(order: Order, timeZone = 'Asia/Bangkok'): Pr
     getReceiptSettings(order.storeId).catch(() => null),
   ]);
   const vat = settings?.data?.showVatBreakdown ? vatBreakdown(satang(order.total), settings.data.vatRate) : undefined;
+  const loyalty = receiptLoyalty(order);
+  const missions = missionReceiptRows(order.missionProgress);
   return {
     ...(queue ? { queueNumber: queue } : {}),
     ...(cashier ? { cashierName: cashier } : {}),
     ...(order.tableNumber ? { tableNumber: order.tableNumber } : {}),
     ...(vat ? { vat } : {}),
+    ...(loyalty ? { loyalty } : {}),
+    ...(missions.length ? { missions } : {}),
   };
 }
