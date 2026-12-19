@@ -41,3 +41,8 @@ export function nativeDisplaySnapshot(input: {
     updatedAt: (input.now ?? new Date()).toISOString(),
   };
 }
+
+/** สไลด์โฆษณาที่จอในแอปแสดงได้ตอนนี้ (รูปภาพเท่านั้น — วิดีโอข้ามไป จนกว่าแอปจะมีตัวเล่นวิดีโอ) */
+export function displayImageSlides(ads: { slides: ReadonlyArray<{ id: string; mediaType: 'image' | 'video'; url: string; fit: 'cover' | 'contain' }> } | null | undefined) {
+  return (ads?.slides ?? []).filter(slide => slide.mediaType === 'image' && /^https:\/\//i.test(slide.url));
+}

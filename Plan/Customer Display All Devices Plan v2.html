@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แผนจอฝั่งลูกค้า ทุกอุปกรณ์ ทุกรูปแบบการต่อ v2</title>
+<style>
+  :root { --bg:#faf6f1; --card:#fff; --ink:#2f2620; --muted:#7a6b5f; --line:#eadfd4; --brand:#a9492a; --soft:#fbe9e1; --ok:#2f7d5b; --warn:#b7791f; --info:#2c6e8f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Sarabun","Noto Sans Thai",system-ui,sans-serif; background:var(--bg); color:var(--ink); line-height:1.65; }
+  main { max-width:1120px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font-size:30px; margin:0 0 4px; } h2 { font-size:21px; margin:38px 0 12px; } h3 { margin:0 0 6px; font-size:17px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .status { display:inline-block; background:var(--soft); color:var(--brand); padding:4px 12px; border-radius:20px; font-weight:600; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; }
+  .tag { font-size:12px; font-weight:700; padding:2px 9px; border-radius:10px; white-space:nowrap; }
+  .ok { background:#e3f3eb; color:var(--ok); } .new { background:var(--soft); color:var(--brand); } .opt { background:#e4f0f6; color:var(--info); } .na { background:#eee; color:#888; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; font-size:14.5px; }
+  th { background:#f3ebe3; font-size:14px; }
+  .matrix td:first-child { font-weight:700; width:170px; }
+  .flow { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:14px; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
+  .arrow { color:var(--muted); }
+  .mock { display:flex; gap:14px; flex-wrap:wrap; }
+  .screen { width:260px; height:165px; border-radius:14px; border:6px solid #2f2620; background:#fff; padding:10px; font-size:12px; }
+  .row { display:flex; justify-content:space-between; border-bottom:1px dashed var(--line); padding:3px 0; }
+  .total { font-size:20px; font-weight:800; color:var(--brand); text-align:right; margin-top:6px; }
+  .qr { width:60px; height:60px; background:repeating-linear-gradient(45deg,#2f2620 0 4px,#fff 4px 8px); margin:6px auto; border-radius:4px; }
+  .ad { height:100%; border-radius:8px; background:linear-gradient(135deg,#a9492a,#e0a36b); color:#fff; display:flex; align-items:center; justify-content:center; font-size:17px; font-weight:700; }
+  .vfd { width:260px; height:70px; background:#0d1f17; border-radius:8px; color:#5dfc9c; font-family:monospace; font-size:15px; padding:10px 14px; line-height:1.4; }
+  .cap { font-size:12px; color:var(--muted); margin-top:4px; text-align:center; }
+  .settings { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; max-width:430px; font-size:14px; }
+  .opt-row { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); }
+  .pill { background:var(--soft); color:var(--brand); border-radius:10px; padding:2px 10px; font-weight:600; }
+  .q { background:#fff8e6; border:1px solid #f1dfb0; border-radius:12px; padding:14px 18px; }
+  li { margin-bottom:6px; }
+</style>
+</head>
+<body>
+<main>
+  <span class="status">สถานะ: แทนที่ด้วย v3 (เพิ่ม iPad → คอมพิวเตอร์เป็นจอลูกค้า) · 2026-12-19</span>
+  <h1>จอฝั่งลูกค้า — ทุกอุปกรณ์ ทุกรูปแบบการต่อ v2</h1>
+  <p class="sub">ร้านแต่ละร้านใช้ไม่เหมือนกัน: ระบบต้องรองรับ <b>ต่อสาย / จอในตัวเครื่อง</b>, <b>ผ่านเครือข่าย (อีกเครื่อง)</b> และ <b>อุปกรณ์จอลูกค้าเฉพาะรุ่น</b> จากเครื่องขายทั้ง 4 แบบ: โปรแกรม StoreOS POS (Windows) · เว็บ POS · แอป Android (รวม POS 2 จอ) · แอป iPad</p>
+  <p>v2 เพิ่มจาก v1: โปรแกรม Windows POS (มีจอที่สองแล้ว), ต่อจอผ่านสายบน Android/iPad, จับคู่ผ่านเครือข่ายจากทุกเครื่องขาย, จอตัวเลข/VFD, การเลือกโหมดต่อเครื่อง</p>
+
+  <h2>1. หน้าจอที่ลูกค้าเห็น (ใช้ร่วมทุกโหมด)</h2>
+  <div class="mock">
+    <div><div class="screen"><div class="ad">โฆษณาร้าน / วิดีโอ</div></div><div class="cap">ว่าง: โฆษณา + QR สะสมแต้ม</div></div>
+    <div><div class="screen"><b>รายการของคุณ</b><div class="row"><span>ลาเต้ (หวานน้อย)</span><span>฿75</span></div><div class="row"><span>ชีสเค้ก</span><span>฿120</span></div><div class="total">฿195.00</div></div><div class="cap">กำลังขาย</div></div>
+    <div><div class="screen" style="text-align:center"><b>สแกนจ่าย</b><div class="qr"></div><div class="total" style="text-align:center">฿195.00</div></div><div class="cap">จ่ายเงิน → ชำระแล้ว</div></div>
+    <div><div class="vfd">ชีสเค้ก     120.00<br>TOTAL       195.00</div><div class="cap">จอตัวเลข / VFD 2 บรรทัด</div></div>
+  </div>
+  <p>ข้อมูลชุดเดียว: <code>CustomerDisplaySnapshot</code> (<code>src/modules/grocery-pos/customer-display.ts</code>) สถานะ idle / scanning / checkout / paid · หน้าจอเว็บ <code>/pos/display</code> · ตั้งค่าโฆษณาเดิม (ตั้งค่า → จอลูกค้า)</p>
+
+  <h2>2. ตารางรองรับ: เครื่องขาย × รูปแบบการต่อ</h2>
+  <table class="matrix">
+    <tr><th>เครื่องขาย</th><th>① ต่อสาย / จอในตัวเครื่อง</th><th>② ผ่านเครือข่าย (จอลูกค้าเป็นอีกเครื่อง)</th><th>③ อุปกรณ์จอลูกค้าเฉพาะ</th></tr>
+    <tr><td>โปรแกรม StoreOS POS (Windows)</td>
+      <td><span class="tag ok">มีแล้ว v1.3.0</span> เปิดเองเมื่อพบจอที่สอง (HDMI/VGA/จอที่สองของเครื่อง POS Windows) แสดง <code>/pos/display</code> ผ่าน WebView2 + BroadcastChannel</td>
+      <td><span class="tag new">ใหม่</span> ส่ง snapshot ไปช่องจับคู่ (ผ่านหน้าเว็บในโปรแกรม ใช้โค้ดเว็บร่วม)</td>
+      <td><span class="tag opt">เสริม</span> จอ VFD / pole display ต่อ USB-COM (ชุดคำสั่ง CD5220/ESC-POS) — โปรแกรม Windows ส่งตรง</td></tr>
+    <tr><td>เว็บ POS (เบราว์เซอร์)</td>
+      <td><span class="tag ok">มีแล้ว</span> เปิด <code>/pos/display</code> หน้าต่างที่สอง ลากไปจอที่สอง (ต้องลากเอง)</td>
+      <td><span class="tag new">ใหม่</span> ส่งไปช่องจับคู่</td>
+      <td><span class="tag na">ไม่รองรับ</span> เบราว์เซอร์สั่งพอร์ตอนุกรมเชื่อถือไม่ได้ → แนะนำใช้โปรแกรม Windows</td></tr>
+    <tr><td>แอป Android<br>(มือถือ/แท็บเล็ต/POS)</td>
+      <td><span class="tag new">ใหม่</span> POS 2 จอ (จอหลังสีเต็มจอ) + มือถือ/แท็บเล็ตต่อ HDMI/USB-C — Android Presentation API ตัวเดียวกัน</td>
+      <td><span class="tag new">ใหม่</span> ส่งไปช่องจับคู่</td>
+      <td><span class="tag opt">เสริม</span> จอลูกค้าตัวเลขในตัวเครื่อง (Sunmi/iMin LCD) ผ่าน SDK ผู้ผลิต — ตามรุ่นที่ร้านมีจริง</td></tr>
+    <tr><td>แอป iPad / iPhone</td>
+      <td><span class="tag new">ใหม่</span> ต่อจอ USB-C/HDMI หรือ AirPlay ไปทีวี — iOS external screen</td>
+      <td><span class="tag new">ใหม่</span> ส่งไปช่องจับคู่ (ทางหลักของ iPad)</td>
+      <td><span class="tag na">-</span></td></tr>
+  </table>
+  <p><b>ฝั่งจอลูกค้าในโหมด ②</b> เป็นอะไรก็ได้: เบราว์เซอร์บนแท็บเล็ต/มือถือ/ทีวี/คอมพิวเตอร์ (เปิด <code>/display</code> สแกน QR จับคู่ — ไม่ต้องลงแอป) · แอป StoreOS POS เปิด "ใช้เครื่องนี้เป็นจอลูกค้า" · โปรแกรม Windows เปิดโหมดจอลูกค้าอย่างเดียว</p>
+
+  <h2>3. สถาปัตยกรรม</h2>
+  <div class="flow"><span class="box">บิล (โปรแกรม/เว็บ/แอป)</span><span class="arrow">→</span><span class="box"><code>buildCustomerDisplaySnapshot()</code> ชุดเดียว</span><span class="arrow">→</span><span class="box">ตัวส่ง (เลือกได้หลายตัวพร้อมกัน)</span></div>
+  <div class="grid" style="margin-top:14px">
+    <div class="card"><h3>① ในเครื่อง</h3><ul>
+      <li>เว็บ/Windows: BroadcastChannel (มีแล้ว)</li>
+      <li>Android: Presentation บนจอที่ไม่ใช่จอหลัก (<code>DisplayManager</code>) โฮสต์ React root "CustomerDisplay"</li>
+      <li>iOS: <code>UIScreen</code>/scene ภายนอก โฮสต์ root เดียวกัน</li>
+      <li>โมดูล native ตัวเดียว 2 แพลตฟอร์ม — ลองไลบรารี <code>react-native-external-display</code> (อัปเดตล่าสุด 2024) ถ้าไม่รองรับ RN 0.86 New Arch เขียน Expo module เอง</li></ul></div>
+    <div class="card"><h3>② เครือข่าย (จับคู่)</h3><ul>
+      <li>เครื่องขายกด "จับคู่จอลูกค้า" → QR + รหัส 6 หลัก (อายุ 10 นาที)</li>
+      <li>จอลูกค้าสแกน/พิมพ์รหัส → ได้ token ยาวผูกร้าน+เครื่องขาย เก็บไว้ จำได้ เปิดเครื่องมาต่อเอง</li>
+      <li>ส่ง snapshot ผ่าน Supabase Realtime broadcast ช่องต่อเครื่องขาย — ไม่เขียน DB ต่อข้อความ ไม่ผ่าน Vercel (ไม่กระทบโควตา)</li>
+      <li>หลุดแล้วต่อใหม่ + ขอ snapshot ล่าสุดเมื่อกลับมา · ยกเลิกการจับคู่ได้จากหลังร้าน</li></ul></div>
+    <div class="card"><h3>③ อุปกรณ์เฉพาะ</h3><ul>
+      <li>VFD/pole display (Windows): แปลง snapshot → 2 บรรทัด 20 ตัวอักษร ส่งผ่าน COM</li>
+      <li>Sunmi/iMin จอตัวเลข/LCD เล็ก (Android): ผ่าน SDK ผู้ผลิต</li>
+      <li>ทำตามรุ่นที่ร้านมีจริงเท่านั้น (ต้องมีเครื่องทดสอบ)</li></ul></div>
+  </div>
+
+  <h2>4. การตั้งค่าในแต่ละเครื่อง</h2>
+  <div class="settings">
+    <b>จอลูกค้า (ตั้งที่เครื่องนี้)</b>
+    <div class="opt-row"><span>โหมด</span><span class="pill">อัตโนมัติ</span></div>
+    <div class="opt-row"><span>จอในตัว / ต่อสาย</span><span>เปิดเมื่อพบจอที่สอง</span></div>
+    <div class="opt-row"><span>จอที่จับคู่ผ่านเครือข่าย</span><span>2 เครื่อง · <u>จัดการ</u></span></div>
+    <div class="opt-row"><span>จอตัวเลข / VFD</span><span>COM3 · ทดสอบ</span></div>
+    <div class="opt-row" style="border:0"><span>ทดสอบแสดงผล</span><span class="pill">ส่งตัวอย่าง</span></div>
+  </div>
+  <p>"อัตโนมัติ" = ใช้ทุกช่องทางที่มี (จอที่สองถ้าพบ + ทุกจอที่จับคู่ไว้ + VFD ถ้าตั้งไว้) · เลือกปิดทีละช่องทางได้ · ร้านเปิด/ปิดฟีเจอร์รวมที่หลังร้านเหมือนเดิม</p>
+
+  <h2>5. ลำดับงาน</h2>
+  <table>
+    <tr><th>เฟส</th><th>งาน</th><th>ครอบคลุม</th><th>Verify</th></tr>
+    <tr><td>E0</td><td>Spike: Android Presentation (emulator จำลองจอที่สองได้ด้วย <code>overlay_display_devices</code>) + ทดลองไลบรารี vs โมดูลเอง · Spike Realtime broadcast ความหน่วง</td><td>ตัดสินวิธี</td><td>จอที่สองบน emulator แสดง React view; ความหน่วง &lt; 1 วิ</td></tr>
+    <tr><td>E1</td><td>ย้ายสัญญา snapshot ไป shared + หน้าจอลูกค้าใน RN (idle/ขาย/จ่าย/ชำระแล้ว + โฆษณา) + ตั้งค่าโหมด</td><td>พื้นฐานแอป</td><td>unit test + ภาพหน้าจอ</td></tr>
+    <tr><td>E2</td><td>① Android: POS 2 จอ + ต่อ HDMI/USB-C (Presentation)</td><td>Android ต่อสาย/ในตัว</td><td>emulator 2 จอ → APK เบต้า → เครื่องจริงร้าน</td></tr>
+    <tr><td>E3</td><td>② จับคู่ผ่านเครือข่าย: API ออกรหัส/token, หน้า <code>/display</code>, ตัวส่งจากเว็บ + โปรแกรม Windows + แอป, จัดการ/ยกเลิกที่หลังร้าน, log</td><td>ทุกเครื่องขาย × จออีกเครื่อง</td><td>เว็บ→แท็บเล็ต, แอป→เบราว์เซอร์, iPad→Android, ตัดเน็ตแล้วต่อใหม่</td></tr>
+    <tr><td>E4</td><td>① iOS: iPad ต่อจอ/AirPlay (ใช้ root เดียวกับ E2)</td><td>iPad ต่อสาย</td><td>รวมกับ iOS build ถัดไป (ประหยัดโควตา)</td></tr>
+    <tr><td>E5</td><td>③ VFD บนโปรแกรม Windows (+ bump เวอร์ชัน + Release)</td><td>pole display</td><td>เครื่อง VFD จริง</td></tr>
+    <tr><td>E6</td><td>③ จอตัวเลขในตัว Sunmi/iMin ตามรุ่นที่ร้านมี</td><td>รุ่นเฉพาะ</td><td>เครื่องจริง</td></tr>
+  </table>
+  <p>ทุกเฟส: log ลง system_event_logs (เปิด/ปิดจอ, จับคู่/ยกเลิก, หลุด/ต่อใหม่, ส่ง VFD ไม่สำเร็จ) · code review ก่อน merge · deploy/merge/build ถามก่อนเสมอ</p>
+
+  <h2>6. ความเสี่ยง</h2>
+  <ul>
+    <li><b>โควตา build:</b> Android ทดสอบด้วย build ในเครื่องได้ไม่จำกัด · iOS เหลือน้อย → E4 รวมกับ build ที่จำเป็นอยู่แล้ว</li>
+    <li><b>ผ่านเครือข่ายต้องมีเน็ตทั้งสองเครื่อง</b> — ร้านที่เน็ตไม่เสถียรควรใช้แบบต่อสาย; ทางเลือกในอนาคต: ส่งตรงในวง LAN (โปรแกรม Windows เป็นเซิร์ฟเวอร์ในร้าน) ไม่อยู่ในแผนนี้</li>
+    <li><b>ความปลอดภัย:</b> token สุ่มยาว ผูกร้าน+เครื่อง ยกเลิกได้ · จอลูกค้าเห็นเฉพาะบิลปัจจุบัน + โฆษณา · ไม่ส่งข้อมูลสมาชิกเกินชื่อ/แต้มที่หน้าเว็บแสดงอยู่แล้ว</li>
+    <li><b>อุปกรณ์เฉพาะรุ่น</b> ทดสอบไม่ได้ถ้าไม่มีเครื่อง — ทำเฉพาะรุ่นที่ร้านมีจริง</li>
+  </ul>
+
+  <h2>7. คำถามก่อนเริ่ม</h2>
+  <div class="q"><ol>
+    <li>เครื่อง POS Android 2 จอ เป็นยี่ห้อ/รุ่นอะไร และจอหลังเป็นจอสีเต็มจอ หรือจอตัวเลข?</li>
+    <li>มีร้านไหนใช้จอ VFD/pole display (จอตัวเลขเขียวบนเสา) กับคอมพิวเตอร์อยู่ไหม?</li>
+    <li>ลำดับ E0 → E1 → E2 → E3 (Android ต่อสายก่อน แล้วจับคู่ผ่านเครือข่ายสำหรับ iPad) โอเคไหม หรืออยากให้ทำ E3 ก่อนเพราะใช้ได้ทุกเครื่อง?</li>
+  </ol></div>
+</main>
+</body>
+</html>

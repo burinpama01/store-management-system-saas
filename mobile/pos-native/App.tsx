@@ -25,6 +25,8 @@ import { billingBlockText, billingNoticeText, isBillingInactive } from './src/do
 import { backAction, homeTabFor } from './src/domain/back';
 import { customerScreen } from './modules/customer-display';
 import { publishDisplay } from './src/customer-display/store';
+import { CustomerDisplaySettings } from './src/customer-display/CustomerDisplaySettings';
+const CUSTOMER_DISPLAY_KEY = 'storeos.customerDisplay.enabled';
 import { displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS } from './src/domain/customer-display';
 import { APP_UPDATE_PROMPT_KEY, localDay, platformUpdate, updatePrompt } from './src/domain/app-update';
 import { CASH_GATE_TEXT, cashGateFrom, type CashGate } from './src/domain/cash-gate';
@@ -44,7 +46,7 @@ import { cartCounts, nextTileSize, parseTileSize, quickSaleLine, saleLayout, TIL
 import { FEATURES, LEGAL_LINKS } from './src/features';
 import { PressScale, ScreenTransition } from './src/Motion';
 import { AppSplash } from './src/Splash';
-import type { NativeMemberVerification, NativeParityConfig, NativePromptPayQr, NativeStationTickets, NativeTableSendResult } from '../../src/modules/native-pos/parity-contracts';
+import type { NativeCustomerDisplayConfig, NativeMemberVerification, NativeParityConfig, NativePromptPayQr, NativeStationTickets, NativeTableSendResult } from '../../src/modules/native-pos/parity-contracts';
 import { checkoutLines, clearPasses, localTotalSatang } from './src/domain/parity';
 import { Tables } from './src/Tables';
 import { KitchenQueue } from './src/KitchenQueue';
@@ -94,6 +96,8 @@ function PosApp({ onReady }: { onReady: () => void }) {
   const [customer,setCustomer] = useState<NativeCustomer|null>(null); const [quoted,setQuoted]=useState<ConfirmedSale|null>(null);
   const [receiptOrderId,setReceiptOrderId]=useState<string|null>(null);
   const [paidAt,setPaidAt]=useState<number|null>(null);
+  const [displayOn,setDisplayOn]=useState(true);
+  const [displayConfig,setDisplayConfig]=useState<NativeCustomerDisplayConfig|null>(null);
   function changeSales(input:NativeSalesInput, selected?:NativeCustomer|null){
     let value=input;
     // การยืนยันรหัสสมาชิกผูกกับลูกค้าคนเดียว — เปลี่ยน/ล้างลูกค้า = ยกเลิกการยืนยันและแพ็กในบิล
@@ -420,20 +424,33 @@ function PosApp({ onReady }: { onReady: () => void }) {
   useEffect(() => {
     const now = Date.now();
     const status = displayStatus({ lineCount: displayLines?.length ?? 0, paying: displayPaying, paidAt, now });
-    publishDisplay({ storeName: displayStore, demo: isDemo, snapshot: nativeDisplaySnapshot({ lines: displayLines ?? [], totalSatang: total, status, qr: method === 'qr_promptpay' ? ppQr : null }) });
+    publishDisplay({ storeName: displayStore, demo: isDemo, ads: displayConfig?.ads ?? null, snapshot: nativeDisplaySnapshot({ lines: displayLines ?? [], totalSatang: total, status, qr: method === 'qr_promptpay' ? ppQr : null }) });
     if (status !== 'paid' || paidAt === null) return;
     const timer = setTimeout(() => setPaidAt(null), Math.max(0, DISPLAY_PAID_FLASH_MS - (now - paidAt)));
     return () => clearTimeout(timer);
-  }, [displayLines, displayPaying, paidAt, total, method, ppQr, displayStore, isDemo]);
+  }, [displayLines, displayPaying, paidAt, total, method, ppQr, displayStore, isDemo, displayConfig]);
   // เปิดจอลูกค้าเองเมื่อพบจอที่สอง (POS 2 จอ / ต่อ HDMI) และเมื่อเสียบจอระหว่างใช้งาน
   const signedIn = !!boot?.store;
+  useEffect(() => { void AsyncStorage.getItem(CUSTOMER_DISPLAY_KEY).then(raw => setDisplayOn(raw !== '0')).catch(() => undefined); }, []);
+  // ค่าจอลูกค้าของร้าน (เปิดตามแพ็กเกจ + โฆษณา) — ดึงใหม่ทุก 5 นาทีเหมือนจอเว็บ; โหมดสาธิตไม่มีโฆษณา
+  const displayStoreId = boot?.store?.id;
+  useEffect(() => {
+    if (!customerScreen.supported || !signedIn || isDemo || !session || !displayStoreId) { setDisplayConfig(null); return; }
+    let alive = true;
+    const load = () => api<NativeCustomerDisplayConfig>(session, displayStoreId, 'customer-display').then(config => { if (alive) setDisplayConfig(config); }).catch(() => undefined);
+    void load();
+    const timer = setInterval(load, 5 * 60_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, [signedIn, isDemo, session, displayStoreId]);
+  const displayAllowed = displayOn && displayConfig?.enabled !== false;
   useEffect(() => {
     if (!customerScreen.supported || !signedIn) return;
+    if (!displayAllowed) { void customerScreen.hide().catch(() => undefined); return; }
     const open = () => { if (customerScreen.displays().length && !customerScreen.isShowing()) void customerScreen.show().catch(() => undefined); };
     open();
     const sub = customerScreen.onChange(event => { if (event.displays.length && !event.showing) open(); });
     return () => { sub.remove(); void customerScreen.hide().catch(() => undefined); };
-  }, [signedIn]);
+  }, [signedIn, displayAllowed]);
   const header = <View style={[s.header, (compact || searching) && { paddingVertical: 8 }]}><View style={{ flex: 1, minWidth: 0 }}><Text style={[s.title, { fontSize: compact || searching ? 18 : 24 }]}>{tabs.find(t => t[0] === tab)?.[1] ?? 'ขายสินค้า'}{(compact || searching) && (isDemo ? ' · สาธิต' : ` · ${boot?.store?.name ?? ''}`)}</Text>{!compact && !searching && <Text style={s.muted}>{boot?.store?.name}</Text>}</View>{!compact && !searching && <View style={s.badge}><View style={[s.dot, { backgroundColor: isDemo ? theme.warning : theme.success }]} /><Text style={s.badgeText}>{isDemo ? 'โหมดสาธิต' : 'ข้อมูลร้านโหลดแล้ว'}</Text></View>}</View>;
     if (starting) return <SessionLoading />;
   if (!boot?.store || !cart || screen === 'store-picker') return <EntryLayout motionKey={session && boot ? 'store-picker' : 'login'}><Brand /><Text style={e.heading}>{session && boot ? 'เลือกร้านของคุณ' : 'ยินดีต้อนรับกลับมา'}</Text><Text style={e.muted}>เข้าสู่ร้านของคุณ เพื่อดูสินค้า บิล และออเดอร์ในที่เดียว</Text><BillingBanner text={billingBlock ? billingBlockText(billingBlock.canManage) : null} />{busy && <ActivityIndicator color={theme.primary} />}{message ? <Text accessibilityRole="alert" style={e.error}>{message}</Text> : null}{session && boot ? <>{boot.stores.map(store => <EntryButton key={store.id} label={store.name} disabled={busy} onPress={() => void run(async () => enter(await api<NativeBootstrap>(session, store.id, 'bootstrap'), false))} />)}{!boot.stores.length && <Text style={e.muted}>บัญชีนี้ยังไม่มีร้านที่เข้าถึงได้</Text>}{cart && <EntryButton secondary label="กลับร้านเดิม / บิลเดิม" disabled={busy} onPress={() => void run(async () => { const data = await api<NativeBootstrap>(session, cart.storeId, 'bootstrap'); await enter(data, false); })} />}</> : <><EntryField label="อีเมล" autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" placeholder="อีเมลที่ใช้กับ StoreOS" value={email} onChangeText={setEmail} editable={!busy} /><EntryField label="รหัสผ่าน" secureTextEntry autoComplete="current-password" placeholder="รหัสผ่านของคุณ" value={password} onChangeText={setPassword} editable={!busy} /><EntryButton label="เข้าสู่ระบบ" disabled={busy || !base || !email.trim() || !password} onPress={() => void run(async () => { const next = await login(base.trim(), email.trim(), password); setPassword(''); setSession(next); await enter(await api<NativeBootstrap>(next, null, 'bootstrap'), false); })} /></>}{session && !boot && <EntryButton secondary label="ลองโหลดข้อมูลร้านอีกครั้ง" disabled={busy} onPress={() => void run(async () => enter(await api<NativeBootstrap>(session, null, 'bootstrap'), false))} />}{FEATURES.demoMode && <><EntryButton secondary label="ลองหน้าขายแบบสาธิต" disabled={busy} onPress={() => void run(() => enter(demo, true))} /><Text style={e.hint}>โหมดสาธิตไม่เชื่อมระบบจริง และไม่บันทึกยอดขายจริง</Text></>}{!session && <Text style={e.hint}>ใช้บัญชีเดียวกับระบบหลังร้าน StoreOS · เจ้าของร้านเพิ่มพนักงานได้ที่หน้าเว็บ</Text>}{FEATURES.serverOverride && <><Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }} style={e.link} onPress={() => setAdvanced(value => !value)}><Text style={e.linkText}>ตั้งค่าการเชื่อมต่อร้าน {advanced ? '⌄' : '›'}</Text></Pressable>{advanced && <EntryField label="ที่อยู่ระบบ StoreOS" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={base} onChangeText={setBase} editable={!busy} />}</>}{session && <EntryButton secondary label="ออกจากระบบ" disabled={busy} onPress={() => void run(async () => { await writes.current.idle(); await leavePush(); await saveSession(null); setSession(null); setBoot(null); setCart(null); cartRef.current = null; setPending(null); setDemo(false); setPassword(''); })} />}</EntryLayout>;
@@ -454,7 +471,7 @@ const counts = cartCounts(cart.lines);
     {tab === 'attendance' && parity?.attendance && !isDemo && <Attendance key={`${cart.userId}.${cart.storeId}`} request={workflowRequest} busy={busy} perform={run} onOpenCash={() => openWork('cash')} />}
     {['cash', 'tickets', 'orders'].includes(tab) && <PosWorkflow key={`${cart.userId}.${cart.storeId}`} mode={tab as 'cash' | 'tickets' | 'orders'} request={workflowRequest} cart={cart} pending={!!pending} busy={busy} demo={isDemo} storeName={boot.store.name} receiptHeader={isDemo?null:parity?.receipt} perform={run} park={parkBill} resume={resumeBill} abandon={abandonClaimedBill} />}
     {tab === 'printers' && <><Text style={s.sectionTitle}>เชื่อมต่อเครื่องพิมพ์</Text><Text style={s.muted}>พิมพ์ผ่าน AirPrint, เครื่องพิมพ์ใบเสร็จ Bluetooth หรือ WiFi ในเครือข่ายร้าน · ไม่มีเครื่องพิมพ์ก็ขายและดูใบเสร็จบนจอได้</Text><View style={s.orderCard}><Text style={s.sectionTitle}>{Platform.OS === 'ios' ? 'AirPrint' : 'ระบบพิมพ์ของอุปกรณ์'}</Text><Text style={s.muted}>เปิดหน้าต่างเลือกรุ่นที่ระบบมองเห็น แล้วทดสอบเอกสารภาษาไทย</Text><Button label="เลือกเครื่องและพิมพ์ทดสอบ" disabled={busy} onPress={() => void run(printTest)} /></View>{FEATURES.bluetoothPrinter && <React.Suspense fallback={<Text>กำลังโหลด Bluetooth…</Text>}><DeferredBluetoothSettings /></React.Suspense>}{FEATURES.lanPrinter && <PrinterSettings />}</>}
-    {tab === 'settings' && <><Text style={s.sectionTitle}>{boot.store.name}</Text><Text style={s.muted}>{isDemo ? 'ข้อมูลสาธิต' : 'เชื่อมต่อกับบัญชี StoreOS ของร้าน'}</Text><View style={s.orderCard}><Text style={s.sectionTitle}>บิลอยู่กับร้านและผู้ใช้</Text><Text style={s.muted}>การสลับหน้าและออกจากแอปจะเก็บบิลไว้ในอุปกรณ์ บิลนี้ยังไม่ใช่ออเดอร์ที่บันทึกในเซิร์ฟเวอร์จนกว่าจะรับชำระสำเร็จ</Text></View><Button label="เปลี่ยนร้าน / กลับหน้าเริ่มต้น" secondary disabled={busy} onPress={() => void run(async () => { await writes.current.idle(); setBoot(null); setCart(null); cartRef.current = null; setSheet(null); setDemo(false); if (session) setBoot(await api<NativeBootstrap>(session, null, 'bootstrap')); })} /><Button label="ออกจากระบบ" secondary disabled={busy} onPress={() => void run(async () => { await writes.current.idle(); await leavePush(); await saveSession(null); setSession(null); setBoot(null); setCart(null); cartRef.current = null; setDemo(false); setPassword(''); })} /><View style={s.orderCard}><Text style={s.sectionTitle}>ข้อมูลและความเป็นส่วนตัว</Text>{LEGAL_LINKS.map(([label, url]) => <Button key={url} secondary label={label} onPress={() => void Linking.openURL(url)} />)}</View></>}
+    {tab === 'settings' && <><Text style={s.sectionTitle}>{boot.store.name}</Text><CustomerDisplaySettings enabled={displayOn} featureOn={isDemo ? true : displayConfig ? displayConfig.enabled : null} onToggle={next => { setDisplayOn(next); void AsyncStorage.setItem(CUSTOMER_DISPLAY_KEY, next ? '1' : '0').catch(() => undefined); }} /><Text style={s.muted}>{isDemo ? 'ข้อมูลสาธิต' : 'เชื่อมต่อกับบัญชี StoreOS ของร้าน'}</Text><View style={s.orderCard}><Text style={s.sectionTitle}>บิลอยู่กับร้านและผู้ใช้</Text><Text style={s.muted}>การสลับหน้าและออกจากแอปจะเก็บบิลไว้ในอุปกรณ์ บิลนี้ยังไม่ใช่ออเดอร์ที่บันทึกในเซิร์ฟเวอร์จนกว่าจะรับชำระสำเร็จ</Text></View><Button label="เปลี่ยนร้าน / กลับหน้าเริ่มต้น" secondary disabled={busy} onPress={() => void run(async () => { await writes.current.idle(); setBoot(null); setCart(null); cartRef.current = null; setSheet(null); setDemo(false); if (session) setBoot(await api<NativeBootstrap>(session, null, 'bootstrap')); })} /><Button label="ออกจากระบบ" secondary disabled={busy} onPress={() => void run(async () => { await writes.current.idle(); await leavePush(); await saveSession(null); setSession(null); setBoot(null); setCart(null); cartRef.current = null; setDemo(false); setPassword(''); })} /><View style={s.orderCard}><Text style={s.sectionTitle}>ข้อมูลและความเป็นส่วนตัว</Text>{LEGAL_LINKS.map(([label, url]) => <Button key={url} secondary label={label} onPress={() => void Linking.openURL(url)} />)}</View></>}
     </ScrollView>}</ScreenTransition></View></View></KeyboardAvoidingView>
     <Modal visible={sheet !== null && sheet !== 'cart'} transparent animationType="fade" onRequestClose={() => !busy && setSheet(null)}><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={s.scrim}><ScreenTransition motionKey={String(sheet)} variant="pop" style={s.modal}><View style={s.rowBetween}><Text style={s.sectionTitle}>{sheet === 'product' ? product?.name : sheet === 'payment' ? 'ตรวจสอบและรับชำระ' : sheet === 'sales' ? 'ลูกค้า / ส่วนลด / คูปอง' : sheet === 'receipt' ? 'ใบเสร็จ' : 'AI ช่วยเพิ่มสินค้า'}</Text><Button secondary label="ปิด" disabled={busy} onPress={() => setSheet(null)} /></View><ScrollView keyboardShouldPersistTaps="handled">{message ? <Text style={s.error}>{message}</Text> : null}
     {sheet === 'sales' && <SalesTools value={sales} customer={customer} disabled={busy || workflowLocked || !!pending} demo={isDemo} change={changeSales} request={workflowRequest} perform={run} />}

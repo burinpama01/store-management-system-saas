@@ -36,3 +36,14 @@ it('never shows the previous bill on the idle or thank-you screen', () => {
   expect(nativeDisplaySnapshot({ lines, totalSatang: 27000, status: 'paid' }).items).toEqual([]);
   expect(nativeDisplaySnapshot({ lines: [], totalSatang: 0, status: 'idle' }).items).toEqual([]);
 });
+
+it('idle ads: images only, https only (videos wait for a player in the app)', async () => {
+  const { displayImageSlides } = await import('../src/domain/customer-display');
+  const ads = { intervalSeconds: 8, slides: [
+    { id: 'a', mediaType: 'image' as const, url: 'https://x/a.jpg', fit: 'cover' as const },
+    { id: 'b', mediaType: 'video' as const, url: 'https://x/b.mp4', fit: 'cover' as const },
+    { id: 'c', mediaType: 'image' as const, url: 'http://x/c.jpg', fit: 'contain' as const },
+  ] };
+  expect(displayImageSlides(ads).map(s => s.id)).toEqual(['a']);
+  expect(displayImageSlides(null)).toEqual([]);
+});

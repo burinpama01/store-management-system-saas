@@ -236,3 +236,9 @@ export interface NativeBillingNotice {
   /** วันที่เหลือ (ปัดขึ้น) — null เมื่อไม่มีกำหนดหมดอายุ */
   daysLeft: number | null;
 }
+
+/** จอลูกค้าในแอป: ปิดตามแพ็กเกจ หรือเปิดพร้อมโฆษณาตอนว่าง (ads null = ไม่แสดงโฆษณา) */
+export interface NativeCustomerDisplayConfig {
+  enabled: boolean;
+  ads?: { intervalSeconds: number; slides: Array<{ id: string; mediaType: 'image' | 'video'; url: string; fit: 'cover' | 'contain' }> } | null;
+}

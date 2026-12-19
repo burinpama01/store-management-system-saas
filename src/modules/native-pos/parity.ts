@@ -65,6 +65,9 @@ import { getStorePrintMode } from '@/modules/printing/direct-print-repository';
 import { filterQrOrdersForStations, listActiveQrOrders } from '@/modules/qr-ordering/repository';
 import { listKitchenStations, resolveKitchenStationScope } from '@/modules/qr-ordering/kitchen-stations';
 import { getOrder } from '@/modules/pos/order-repository';
+import { getCustomerDisplaySettings } from '@/modules/settings/repository';
+import { withLiveStoreAds } from '@/modules/ad-self-serve/server';
+import { DEFAULT_CUSTOMER_DISPLAY_SETTINGS } from '@/modules/settings/customer-display';
 import { listProducts } from '@/modules/catalog/repository';
 import { logActionError, logSystemEvent } from '@/modules/system/event-log';
 import type { Cart } from '@/modules/pos/types';
@@ -84,6 +87,7 @@ import type {
   NativeReceiptHeader,
   NativePrepStatus,
   NativePromptPayQr,
+  NativeCustomerDisplayConfig,
   NativeRider,
   NativeRiderCodCheck,
   NativeRiderRoute,
@@ -154,6 +158,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'attendance-backdate': 'POST',
   'attendance-backdate-cancel': 'POST',
   'sales-target': 'GET',
+  'customer-display': 'GET',
 };
 export const parityOperations = new Set(Object.keys(ROUTES));
 
@@ -487,6 +492,23 @@ export async function nativeParity(operation: string, method: string, url: URL, 
   switch (operation) {
     case 'parity-config':
       return ok(await parityConfig(scope));
+
+    // จอลูกค้าบนแอป (จอที่สอง/จับคู่): ฟีเจอร์ customerDisplay + โฆษณาชุดเดียวกับ /pos/display
+    case 'customer-display': {
+      const billing = (await getOrganizationBillingState(scope.organizationId)) ?? DEFAULT_BILLING_STATE;
+      if (!canUseFeature(billing, 'customerDisplay')) return ok({ enabled: false } satisfies NativeCustomerDisplayConfig);
+      const res = await getCustomerDisplaySettings(scope.storeId, scope.organizationId);
+      if (res.error) {
+        logActionError({ source: 'native-pos.customer-display', action: 'GET', error: res.error.message, storeId: scope.storeId, organizationId: scope.organizationId });
+        return ok({ enabled: true, ads: null } satisfies NativeCustomerDisplayConfig);
+      }
+      const settings = (await withLiveStoreAds(res.data, scope.storeId, scope.organizationId)) ?? DEFAULT_CUSTOMER_DISPLAY_SETTINGS;
+      const slides = [...(settings.topSlotEnabled ? settings.topSlides : []), ...(settings.adLayout === 'split' && settings.bottomSlotEnabled ? settings.bottomSlides : [])];
+      return ok({
+        enabled: true,
+        ads: settings.adEnabled ? { intervalSeconds: settings.slideIntervalSeconds, slides: slides.map(slide => ({ id: slide.id, mediaType: slide.mediaType, url: new URL(slide.url, url.origin).toString(), fit: slide.fit })) } : null,
+      } satisfies NativeCustomerDisplayConfig);
+    }
 
     // แถบเป้ายอดขาย/โบนัสวันนี้ — ชุดเดียวกับเว็บ; ร้านไม่เปิด = { enabled: false } ไม่ยิง query ยอดขาย
     case 'sales-target': {

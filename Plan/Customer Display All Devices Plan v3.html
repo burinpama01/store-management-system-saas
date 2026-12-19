@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แผนจอฝั่งลูกค้า ทุกอุปกรณ์ ทุกรูปแบบการต่อ v3</title>
+<style>
+  :root { --bg:#faf6f1; --card:#fff; --ink:#2f2620; --muted:#7a6b5f; --line:#eadfd4; --brand:#a9492a; --soft:#fbe9e1; --ok:#2f7d5b; --warn:#b7791f; --info:#2c6e8f; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Sarabun","Noto Sans Thai",system-ui,sans-serif; background:var(--bg); color:var(--ink); line-height:1.65; }
+  main { max-width:1120px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { font-size:30px; margin:0 0 4px; } h2 { font-size:21px; margin:38px 0 12px; } h3 { margin:0 0 6px; font-size:17px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .status { display:inline-block; background:var(--soft); color:var(--brand); padding:4px 12px; border-radius:20px; font-weight:600; font-size:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; }
+  .tag { font-size:12px; font-weight:700; padding:2px 9px; border-radius:10px; white-space:nowrap; }
+  .ok { background:#e3f3eb; color:var(--ok); } .new { background:var(--soft); color:var(--brand); } .opt { background:#e4f0f6; color:var(--info); } .na { background:#eee; color:#888; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; font-size:14.5px; }
+  th { background:#f3ebe3; font-size:14px; }
+  .matrix td:first-child { font-weight:700; width:170px; }
+  .flow { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:14px; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 12px; }
+  .arrow { color:var(--muted); }
+  .mock { display:flex; gap:14px; flex-wrap:wrap; }
+  .screen { width:260px; height:165px; border-radius:14px; border:6px solid #2f2620; background:#fff; padding:10px; font-size:12px; }
+  .row { display:flex; justify-content:space-between; border-bottom:1px dashed var(--line); padding:3px 0; }
+  .total { font-size:20px; font-weight:800; color:var(--brand); text-align:right; margin-top:6px; }
+  .qr { width:60px; height:60px; background:repeating-linear-gradient(45deg,#2f2620 0 4px,#fff 4px 8px); margin:6px auto; border-radius:4px; }
+  .ad { height:100%; border-radius:8px; background:linear-gradient(135deg,#a9492a,#e0a36b); color:#fff; display:flex; align-items:center; justify-content:center; font-size:17px; font-weight:700; }
+  .vfd { width:260px; height:70px; background:#0d1f17; border-radius:8px; color:#5dfc9c; font-family:monospace; font-size:15px; padding:10px 14px; line-height:1.4; }
+  .cap { font-size:12px; color:var(--muted); margin-top:4px; text-align:center; }
+  .settings { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; max-width:430px; font-size:14px; }
+  .opt-row { display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); }
+  .pill { background:var(--soft); color:var(--brand); border-radius:10px; padding:2px 10px; font-weight:600; }
+  .q { background:#fff8e6; border:1px solid #f1dfb0; border-radius:12px; padding:14px 18px; }
+  li { margin-bottom:6px; }
+  .done { background:#e3f3eb; color:var(--ok); }
+  .scn { border-left:5px solid var(--brand); }
+  .pc { width:300px; height:180px; border-radius:6px; border:8px solid #2f2620; border-bottom-width:18px; background:#fff; padding:10px; font-size:12px; }
+</style>
+</head>
+<body>
+<main>
+  <span class="status">สถานะ: กำลังทำ — E0 เสร็จ (0b432e78) · อัปเดต 2026-12-19 · แทน v2</span>
+  <h1>จอฝั่งลูกค้า — ทุกอุปกรณ์ ทุกรูปแบบการต่อ v3</h1>
+  <p class="sub">v3 เพิ่มจาก v2: <b>ใช้ iPad รับออเดอร์ + คอมพิวเตอร์เป็นจอลูกค้า</b> · ใส่คำตอบของผู้ใช้ (POS ส่วนใหญ่จอสีเต็ม, ยังไม่มีร้านใช้ VFD, iPad รับออเดอร์ + Android เป็นจอที่ 2) · จัดลำดับเฟสใหม่</p>
+
+  <h2>1. คำตอบที่ได้ (ใช้กำหนดแผน)</h2>
+  <ul>
+    <li>เครื่อง POS 2 จอส่วนใหญ่เป็น <b>จอสีเต็ม</b> → ใช้ Presentation แสดงหน้าจอลูกค้าเต็มรูปแบบ (จอตัวเลข Sunmi/iMin ลดเป็นงานเสริม)</li>
+    <li>ร้านจริงใช้ <b>iPad รับออเดอร์</b> แล้วให้อีกเครื่องเป็นจอลูกค้า: <b>Android</b> หรือ <b>คอมพิวเตอร์</b> (ใหม่ใน v3)</li>
+    <li>ยังไม่พบร้านใช้ VFD → <b>เลื่อน E5 ออกไป</b> (ทำเมื่อมีร้านใช้จริง)</li>
+  </ul>
+
+  <h2>2. สถานการณ์ที่ต้องรองรับ (เรียงตามความสำคัญ)</h2>
+  <div class="grid">
+    <div class="card scn"><h3>A. POS Android 2 จอ</h3><p>จอหลังของเครื่องเป็นจอลูกค้า · ในเครื่อง ไม่ใช้เน็ต</p><span class="tag done">E0 ใช้ได้บน emulator</span></div>
+    <div class="card scn"><h3>B. iPad รับออเดอร์ → Android เป็นจอลูกค้า</h3><p>แท็บเล็ต/มือถือ/POS Android เปิดแอป → "ใช้เครื่องนี้เป็นจอลูกค้า" → จับคู่กับ iPad</p><span class="tag new">E3</span></div>
+    <div class="card scn"><h3>C. iPad รับออเดอร์ → คอมพิวเตอร์เป็นจอลูกค้า <span class="tag new">ใหม่ v3</span></h3><p>คอมพิวเตอร์ Windows ในร้าน (จอเดียวหันหาลูกค้า หรือจอที่สองของเครื่องแคชเชียร์) แสดงบิลจาก iPad</p><span class="tag new">E3 + E3W</span></div>
+    <div class="card scn"><h3>D. คอมพิวเตอร์ขายเอง + จอที่สอง</h3><p>โปรแกรม StoreOS POS (Windows) v1.3.0</p><span class="tag ok">มีแล้ว</span></div>
+  </div>
+
+  <h2>3. สถานการณ์ C: iPad → คอมพิวเตอร์ (รายละเอียด)</h2>
+  <div class="mock">
+    <div><div class="screen" style="width:200px;height:150px"><b>iPad · รับออเดอร์</b><div class="row"><span>ลาเต้</span><span>฿75</span></div><div class="row"><span>ชีสเค้ก</span><span>฿120</span></div><div class="total">฿195.00</div></div><div class="cap">พนักงาน</div></div>
+    <div style="align-self:center;font-size:28px;color:var(--muted)">⇢ เน็ต ⇢</div>
+    <div><div class="pc"><b>รายการของคุณ</b><div class="row"><span>ลาเต้ (หวานน้อย)</span><span>฿75</span></div><div class="row"><span>ชีสเค้ก</span><span>฿120</span></div><div class="total">฿195.00</div></div><div class="cap">จอคอมพิวเตอร์หันหาลูกค้า (เต็มจอ)</div></div>
+  </div>
+  <table style="margin-top:14px">
+    <tr><th>ทางเลือกฝั่งคอมพิวเตอร์</th><th>วิธีใช้</th><th>เหมาะกับ</th></tr>
+    <tr><td><b>C1. เบราว์เซอร์</b> (ไม่ต้องลงโปรแกรม)</td><td>เปิด <code>storeos…/display</code> → ใส่รหัส 6 หลักจาก iPad → กด F11 เต็มจอ · จำ token ไว้ เปิดครั้งหน้าต่อเอง</td><td>ลองใช้เร็ว, คอมพิวเตอร์ทุกระบบ (Windows/Mac/ทีวีมีเบราว์เซอร์)</td></tr>
+    <tr><td><b>C2. โปรแกรม StoreOS POS (Windows)</b> — แนะนำสำหรับใช้ประจำ</td><td>เมนู "จอลูกค้า → รับบิลจาก iPad" → ใส่รหัส → เลือกจอที่จะแสดง (จอ 1/จอ 2) · เปิดเองตอนเปิดเครื่อง, เต็มจอ ไม่มีแถบเบราว์เซอร์, ซ่อนเมาส์, จอไม่ดับ, หลุดแล้วต่อใหม่เอง</td><td>ร้านที่มีคอมพิวเตอร์ประจำร้าน/จอที่สองหันหาลูกค้า</td></tr>
+  </table>
+  <ul>
+    <li><b>คอมพิวเตอร์ที่ขายเองด้วย</b> (โปรแกรม Windows + จอที่สอง) แล้วมี iPad ช่วยรับออเดอร์: จอลูกค้าแสดง <b>บิลที่อัปเดตล่าสุด</b> จากทั้งสองเครื่อง (ค่าเริ่มต้น) หรือเลือกแหล่งที่จะแสดงได้: "เครื่องนี้" / "iPad ที่จับคู่" / "ล่าสุด"</li>
+    <li>ใช้หน้าจอเดียวกับเว็บ <code>/pos/display</code> (โฆษณา, QR พร้อมเพย์, QR สะสมแต้ม) — เพิ่มแค่ช่องรับข้อมูลจากเครือข่าย</li>
+    <li>จับคู่ 1 iPad → หลายจอได้ (เช่น คอมพิวเตอร์ + Android) และ 1 จอรับได้จาก 1 เครื่องขาย (หรือ "ล่าสุด" ตามข้างบน)</li>
+  </ul>
+
+  <h2>4. ตารางรองรับ: เครื่องขาย × รูปแบบการต่อ</h2>
+  <table class="matrix">
+    <tr><th>เครื่องขาย</th><th>① ต่อสาย / จอในตัว</th><th>② ผ่านเครือข่าย → จออีกเครื่อง (Android / คอมพิวเตอร์ / เบราว์เซอร์)</th><th>③ อุปกรณ์เฉพาะ</th></tr>
+    <tr><td>โปรแกรม Windows</td><td><span class="tag ok">มีแล้ว</span> จอที่สอง</td><td><span class="tag new">E3</span> ส่ง + <span class="tag new">E3W</span> รับ (เป็นจอลูกค้าให้ iPad)</td><td><span class="tag na">เลื่อน</span> VFD</td></tr>
+    <tr><td>เว็บ POS</td><td><span class="tag ok">มีแล้ว</span> หน้าต่างที่สอง</td><td><span class="tag new">E3</span> ส่ง</td><td><span class="tag na">-</span></td></tr>
+    <tr><td>แอป Android</td><td><span class="tag done">E0 ✓</span> → <span class="tag new">E2</span> POS 2 จอ / HDMI</td><td><span class="tag new">E3</span> ส่ง + รับ ("ใช้เครื่องนี้เป็นจอลูกค้า")</td><td><span class="tag opt">E6</span> LCD เล็ก (ต่ำ)</td></tr>
+    <tr><td>แอป iPad</td><td><span class="tag new">E4</span> ต่อจอ/AirPlay</td><td><span class="tag new">E3</span> ส่ง <b>(ทางหลัก)</b></td><td><span class="tag na">-</span></td></tr>
+  </table>
+
+  <h2>5. สถาปัตยกรรมช่องเครือข่าย (ใช้ร่วม B และ C)</h2>
+  <div class="flow"><span class="box">iPad: snapshot บิล</span><span class="arrow">→</span><span class="box">Supabase Realtime broadcast ช่องของเครื่องขาย</span><span class="arrow">→</span><span class="box">Android แอป / โปรแกรม Windows / เบราว์เซอร์ <code>/display</code></span></div>
+  <ul>
+    <li>จับคู่: เครื่องขายกด "จับคู่จอลูกค้า" → QR + รหัส 6 หลัก (10 นาที) → จอใส่รหัส → ได้ token ยาว ผูกร้าน+เครื่องขาย</li>
+    <li>ไม่เขียน DB ต่อข้อความ ไม่ผ่าน Vercel (ไม่กระทบโควตา) · จอที่ต่อใหม่ขอ snapshot ล่าสุด · ยกเลิกจับคู่ได้ที่หลังร้าน</li>
+    <li>log ลง system_event_logs: จับคู่/ยกเลิก/หลุด/ต่อใหม่</li>
+  </ul>
+
+  <h2>6. ลำดับงาน (ปรับใหม่)</h2>
+  <table>
+    <tr><th>เฟส</th><th>งาน</th><th>สถานการณ์</th><th>สถานะ / Verify</th></tr>
+    <tr><td>E0</td><td>Android Presentation + React root แยก + snapshot ร่วม</td><td>A</td><td><span class="tag done">เสร็จ</span> emulator 2 จอ 4 สถานะ</td></tr>
+    <tr><td>E1</td><td>ตั้งค่าจอลูกค้าในแอป (เปิด/ปิด/ทดสอบ) + โฆษณาตอนว่าง + QR สะสมแต้ม</td><td>A</td><td>unit test + ภาพ emulator</td></tr>
+    <tr><td>E2</td><td>POS 2 จอ/HDMI ใช้งานจริง (เสียบ-ถอด, กลับจากพื้นหลัง) → APK เบต้า</td><td>A</td><td>emulator → เครื่องจริงของร้าน</td></tr>
+    <tr><td>E3</td><td>ช่องเครือข่าย: API จับคู่ + token, ตัวส่งในแอป (iPad/Android) + เว็บ, หน้า <code>/display</code> เบราว์เซอร์ (C1), โหมด "ใช้เครื่องนี้เป็นจอลูกค้า" ใน Android (B), จัดการที่หลังร้าน</td><td>B, C1</td><td>emulator Android ส่ง → เบราว์เซอร์คอมพิวเตอร์รับ; Android ↔ Android; ตัดเน็ตแล้วต่อใหม่ (iPad จริงรอ iOS build)</td></tr>
+    <tr><td>E3W</td><td>โปรแกรม Windows: โหมด "รับบิลจาก iPad" (เลือกจอ, เปิดเองตอนบูต, เต็มจอ, ซ่อนเมาส์, ต่อใหม่เอง) + เลือกแหล่ง เครื่องนี้/iPad/ล่าสุด · bump เวอร์ชัน + Release</td><td>C2</td><td>ทดสอบบนเครื่องนี้ (Windows) กับ emulator เป็นเครื่องส่ง</td></tr>
+    <tr><td>E4</td><td>iPad ต่อจอ/AirPlay + ตัวส่ง E3 ใน iOS</td><td>iPad ต่อสาย + B/C จาก iPad จริง</td><td>รวมใน iOS build ถัดไป (เหลือ 1 ครั้งเดือนนี้)</td></tr>
+    <tr><td>E6</td><td>LCD เล็ก Sunmi/iMin</td><td>-</td><td>ความสำคัญต่ำ · ทำเมื่อมีเครื่อง</td></tr>
+    <tr><td>E5</td><td>VFD บนโปรแกรม Windows</td><td>-</td><td><span class="tag na">เลื่อน</span> ยังไม่มีร้านใช้</td></tr>
+  </table>
+  <p><b>ข้อจำกัดการทดสอบ:</b> ฝั่งส่งจาก iPad ต้องมี iOS build ใหม่ — ระหว่างนี้ทดสอบ B/C ด้วยแอปบน Android emulator เป็นเครื่องส่ง (โค้ดตัวส่งเหมือนกันทั้ง iOS และ Android) · merge/deploy/build/Release ถามก่อนเสมอ</p>
+
+  <h2>7. ความเสี่ยง</h2>
+  <ul>
+    <li><b>ผ่านเครือข่ายต้องมีเน็ตทั้งสองเครื่อง</b> ความหน่วงเป้าหมาย &lt; 1 วิ · ร้านเน็ตไม่เสถียรแนะนำแบบต่อสาย (A/D)</li>
+    <li><b>คอมพิวเตอร์ที่ขายเองด้วย</b> อาจสับสนว่าจอแสดงบิลของใคร → ค่าเริ่มต้น "ล่าสุด" + ตั้งเลือกแหล่งได้</li>
+    <li><b>ความปลอดภัย:</b> token สุ่มยาว ผูกร้าน+เครื่อง ยกเลิกได้ · จอเห็นเฉพาะบิลปัจจุบัน + โฆษณา</li>
+    <li><b>โควตา iOS build</b> เหลือ 1 ครั้ง → E4 + ตัวส่ง iOS รวมกับ build ที่มีแก้ iPad/ใบเสร็จอยู่แล้ว</li>
+  </ul>
+
+  <h2>8. คำตอบเพิ่มเติม (2026-12-19)</h2>
+  <div class="q"><ul>
+    <li>คอมพิวเตอร์ส่วนใหญ่เป็น <b>Windows</b> → ทำ <b>C2 (โปรแกรม StoreOS POS) เป็นหลัก</b> · C1 เบราว์เซอร์เป็นทางสำรอง</li>
+    <li>คอมพิวเตอร์ <b>อาจขายเองด้วย</b> → E3W ต้องมีตัวเลือกแหล่ง เครื่องนี้ / iPad / ล่าสุด (ค่าเริ่มต้น "ล่าสุด") และจอที่สองของโปรแกรมรับได้ทั้ง BroadcastChannel ในเครื่องและช่องเครือข่ายพร้อมกัน</li>
+  </ul></div>
+</main>
+</body>
+</html>

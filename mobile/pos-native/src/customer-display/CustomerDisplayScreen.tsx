@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { theme } from '../theme';
-import { useDisplayState } from './store';
+import { useDisplayState, type DisplayAds } from './store';
+import { displayImageSlides } from '../domain/customer-display';
 
 const baht = (n: number) => `฿${n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -10,7 +11,7 @@ const baht = (n: number) => `฿${n.toLocaleString('th-TH', { minimumFractionDig
  * reads the bill the POS screen publishes. Layout adapts to landscape (side-by-side) or portrait.
  */
 export function CustomerDisplayScreen() {
-  const { snapshot, storeName, demo } = useDisplayState();
+  const { snapshot, storeName, demo, ads } = useDisplayState();
   // ขนาดของจอที่สองเอง (useWindowDimensions คืนขนาดหน้าต่างหลักของแอป)
   const [size, setSize] = useState({ width: 1280, height: 800 });
   const { width, height } = size;
@@ -20,6 +21,7 @@ export function CustomerDisplayScreen() {
   const scale = Math.max(0.7, Math.min(1.6, Math.min(width, height) / 600));
 
   if (status === 'idle' || !snapshot) {
+    if (displayImageSlides(ads).length) return <View onLayout={measure} style={s.fill}><AdSlideshow ads={ads!} /></View>;
     return <View onLayout={measure} style={[s.fill, s.center, { backgroundColor: theme.soft }]}>
       <Text style={[s.brand, { fontSize: 30 * scale }]}>{storeName || 'StoreOS'}</Text>
       <Text style={[s.welcome, { fontSize: 46 * scale }]}>ยินดีต้อนรับ</Text>
@@ -66,6 +68,22 @@ export function CustomerDisplayScreen() {
       {summary}
     </View>
   </View>;
+}
+
+/** โฆษณาเต็มจอตอนว่าง (รูปภาพ) — วนตามเวลาที่ร้านตั้ง; รูปโหลดไม่ขึ้นข้ามไปรูปถัดไป */
+function AdSlideshow({ ads }: { ads: DisplayAds }) {
+  const slides = displayImageSlides(ads);
+  const [index, setIndex] = useState(0);
+  const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  const usable = slides.filter(slide => !broken.has(slide.id));
+  const slide = usable.length ? usable[index % usable.length] : null;
+  useEffect(() => {
+    if (usable.length < 2) return;
+    const timer = setTimeout(() => setIndex(i => i + 1), Math.max(1, ads.intervalSeconds) * 1000);
+    return () => clearTimeout(timer);
+  }, [index, usable.length, ads.intervalSeconds]);
+  if (!slide) return <View style={[s.fill, { backgroundColor: theme.soft }]} />;
+  return <Image key={slide.id} accessibilityLabel="โฆษณาร้าน" source={{ uri: slide.url }} resizeMode={slide.fit === 'contain' ? 'contain' : 'cover'} style={[s.fill, { backgroundColor: '#000' }]} onError={() => setBroken(prev => new Set(prev).add(slide.id))} />;
 }
 
 const s = StyleSheet.create({
