@@ -54,3 +54,12 @@ it('remembers a valid card size per device and counts bill quantities per produc
   expect(TILE_SIZES.map(nextTileSize)).toEqual(['medium', 'large', 'small']);
   expect(cartCounts([{ productId: 'a', quantity: 2 }, { productId: 'b', quantity: 1 }, { productId: 'a', quantity: 3 }])).toEqual({ a: 5, b: 1 });
 });
+
+it('never lets a stale wide measurement squeeze the order panel (iPad Air 4 landscape 1180×820)', () => {
+  const layout = saleLayout(1180, 1, 1060, 820, 'medium');
+  expect(layout.cartWidth).toBe(350);
+  expect(layout.catalogWidth).toBe(1180 - 88 - 350 - 32);
+  expect(layout.cardWidth * layout.columns + (layout.columns - 1) * 12).toBeLessThanOrEqual(1180 - 88 - 350 - 32);
+  // A narrower real measurement (safe-area insets) is still honoured.
+  expect(saleLayout(1180, 1, 600, 820).catalogWidth).toBe(600);
+});
