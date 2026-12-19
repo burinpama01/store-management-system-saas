@@ -442,7 +442,8 @@ function PosApp({ onReady }: { onReady: () => void }) {
     const timer = setInterval(load, 5 * 60_000);
     return () => { alive = false; clearInterval(timer); };
   }, [signedIn, isDemo, session, displayStoreId]);
-  const displayAllowed = displayOn && displayConfig?.enabled !== false;
+  // รอค่าร้านก่อน (แพ็กเกจไม่มีฟีเจอร์ต้องไม่โผล่จอแม้ชั่วครู่) — โหมดสาธิตไม่มีค่าร้าน
+  const displayAllowed = displayOn && (isDemo || displayConfig?.enabled === true);
   // ใช้ ref: token ต่ออายุ (session เปลี่ยน) ต้องไม่ปิด-เปิดจอลูกค้าใหม่
   const displayReport = useRef((_event: 'opened' | 'removed' | 'failed', _extra: Record<string, unknown>) => {});
   displayReport.current = (event, extra) => {
@@ -467,7 +468,8 @@ function PosApp({ onReady }: { onReady: () => void }) {
     open();
     const sub = customerScreen.onChange(event => {
       const key = keyOf(event.displays);
-      if (failedKey !== null && failedKey !== key) failedKey = null;
+      // จอชุดเปลี่ยน หรือถอดจอหมด = ลองใหม่ได้ (ถอดแล้วเสียบจอเดิมต้องเปิดเอง)
+      if (failedKey !== null && (failedKey !== key || !event.displays.length)) failedKey = null;
       if (showingKey !== null && !event.showing && !event.displays.length) { showingKey = null; report('removed'); }
       if (event.displays.length && !event.showing) open();
     });

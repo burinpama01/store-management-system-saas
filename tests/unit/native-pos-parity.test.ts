@@ -415,3 +415,19 @@ describe('parity-config คำเตือนแพ็กเกจ', () => {
     expect(Number.isInteger(update.latestBuild) && update.latestBuild >= update.minBuild).toBe(true);
   });
 });
+
+describe('nativeDisplaySlides (จอลูกค้าในแอป)', () => {
+  it('resolves web paths and keeps https only', async () => {
+    const { nativeDisplaySlides } = await import('@/modules/native-pos/parity');
+    const slides = [
+      { id: 'a', mediaType: 'image' as const, url: '/uploads/a.jpg', fit: 'cover' as const },
+      { id: 'b', mediaType: 'image' as const, url: 'http://evil/b.jpg', fit: 'cover' as const },
+      { id: 'c', mediaType: 'image' as const, url: 'javascript:alert(1)', fit: 'cover' as const },
+      { id: 'd', mediaType: 'video' as const, url: 'https://cdn.example/d.mp4', fit: 'contain' as const },
+    ];
+    expect(nativeDisplaySlides(slides, 'https://storeos.example')).toEqual([
+      { id: 'a', mediaType: 'image', url: 'https://storeos.example/uploads/a.jpg', fit: 'cover' },
+      { id: 'd', mediaType: 'video', url: 'https://cdn.example/d.mp4', fit: 'contain' },
+    ]);
+  });
+});

@@ -39,7 +39,7 @@ export function CustomerDisplayScreen() {
 
   const qr = status === 'checkout' ? snapshot.payment?.imageUri : undefined;
   const items = <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 12 }}>
-    {snapshot.items.map((item, i) => <View key={i} style={s.line}>
+    {snapshot.items.map((item, i) => <View key={`${item.name}|${item.options.join("|")}|${i}`} style={s.line}>
       <View style={{ flex: 1 }}>
         <Text style={[s.name, { fontSize: 22 * scale }]}>{item.name}</Text>
         {item.options.length ? <Text style={[s.muted, { fontSize: 16 * scale }]}>{item.options.join(' · ')}</Text> : null}

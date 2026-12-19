@@ -481,6 +481,15 @@ const attendanceBackdate = z.object({
 
 const ONLINE_OPERATIONS = new Set(['online-orders', 'online-pending', 'online-riders', 'online-accept', 'online-status', 'cod-settle', 'cod-settle-rider']);
 
+/** สไลด์โฆษณาสำหรับแอป: path ในเว็บ → URL เต็ม, ส่งเฉพาะ https (กัน javascript:/data:/http: หลุดออก API) */
+export function nativeDisplaySlides(slides: ReadonlyArray<{ id: string; mediaType: 'image' | 'video'; url: string; fit: 'cover' | 'contain' }>, origin: string) {
+  return slides.flatMap(slide => {
+    let resolved: URL;
+    try { resolved = new URL(slide.url, origin); } catch { return []; }
+    return resolved.protocol === 'https:' ? [{ id: slide.id, mediaType: slide.mediaType, url: resolved.toString(), fit: slide.fit }] : [];
+  });
+}
+
 export async function nativeParity(operation: string, method: string, url: URL, body: unknown, scope: ParityScope): Promise<Result | null> {
   if (!parityOperations.has(operation)) return null;
   if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
@@ -507,7 +516,7 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       const slides = [...(settings.topSlotEnabled ? settings.topSlides : []), ...(settings.adLayout === 'split' && settings.bottomSlotEnabled ? settings.bottomSlides : [])];
       return ok({
         enabled: true,
-        ads: settings.adEnabled ? { intervalSeconds: settings.slideIntervalSeconds, slides: slides.map(slide => ({ id: slide.id, mediaType: slide.mediaType, url: new URL(slide.url, url.origin).toString(), fit: slide.fit })) } : null,
+        ads: settings.adEnabled ? { intervalSeconds: settings.slideIntervalSeconds, slides: nativeDisplaySlides(slides, url.origin) } : null,
       } satisfies NativeCustomerDisplayConfig);
     }
 
