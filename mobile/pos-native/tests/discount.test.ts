@@ -38,6 +38,9 @@ describe('ยอดสรุปท้ายบิล',()=>{
   expect(discount.billSummary(12000,{manualDiscountSatang:1000,couponCode:' SAVE5 '},null)).toEqual({subtotalSatang:12000,manualDiscountSatang:1000,couponCode:'SAVE5',couponDiscountSatang:null,totalSatang:11000,confirmed:false});
   expect(discount.billSummary(12000,{},null)).toMatchObject({manualDiscountSatang:0,couponCode:null,couponDiscountSatang:0,totalSatang:12000});
  });
+ it('ส่วนลดเท่ายอดบิล (เช่นลบสินค้าออกทีหลัง) ไม่แสดงยอด ฿0',()=>{
+  expect(discount.billSummary(1000,{manualDiscountSatang:1000},null)).toMatchObject({manualDiscountSatang:999,totalSatang:1});
+ });
  it('ตรวจยอดแล้ว: ใช้ตัวเลขจากระบบ',()=>{
   const quote={subtotalSatang:12000,manualDiscountSatang:1000,couponDiscountSatang:550,totalSatang:10450,couponCode:'SAVE5'};
   expect(discount.billSummary(12000,{manualDiscountSatang:1000,couponCode:'SAVE5'},quote)).toEqual({...quote,confirmed:true});

@@ -61,7 +61,8 @@ export function billSummary(
   quote: { subtotalSatang: number; manualDiscountSatang: number; couponDiscountSatang: number; totalSatang: number; couponCode: string | null } | null,
 ): BillSummary {
   if (quote) return { subtotalSatang: quote.subtotalSatang, manualDiscountSatang: quote.manualDiscountSatang, couponCode: quote.couponCode, couponDiscountSatang: quote.couponDiscountSatang, totalSatang: quote.totalSatang, confirmed: true };
-  const manual = Math.min(Math.max(0, selection.manualDiscountSatang ?? 0), subtotalSatang);
+  // ไม่ให้เห็นยอด ฿0 (ระบบไม่รับบิลยอด 0) เช่นลดเต็มแล้วลบสินค้าออกทีหลัง
+  const manual = Math.min(Math.max(0, selection.manualDiscountSatang ?? 0), maxDiscountSatang(subtotalSatang));
   const couponCode = selection.couponCode?.trim() || null;
   return { subtotalSatang, manualDiscountSatang: manual, couponCode, couponDiscountSatang: couponCode ? null : 0, totalSatang: subtotalSatang - manual, confirmed: false };
 }
