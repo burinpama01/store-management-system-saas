@@ -1,0 +1,38 @@
+import { expect, it } from 'vitest';
+import { displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS } from '../src/domain/customer-display';
+
+const lines = [
+  { name: 'ลาเต้', quantity: 2, unitSatang: 7500, choiceLabel: 'เย็น · หวานน้อย' },
+  { name: 'ชีสเค้ก', quantity: 1, unitSatang: 12000 },
+  { name: 'กาแฟจากแพ็ก', quantity: 1, unitSatang: 6000, passId: 'p1' },
+];
+
+it('picks idle / scanning / checkout / paid like the web display', () => {
+  expect(displayStatus({ lineCount: 0, paying: false, paidAt: null, now: 1000 })).toBe('idle');
+  expect(displayStatus({ lineCount: 2, paying: false, paidAt: null, now: 1000 })).toBe('scanning');
+  expect(displayStatus({ lineCount: 2, paying: true, paidAt: null, now: 1000 })).toBe('checkout');
+  expect(displayStatus({ lineCount: 0, paying: false, paidAt: 1000, now: 1000 + DISPLAY_PAID_FLASH_MS - 1 })).toBe('paid');
+  expect(displayStatus({ lineCount: 0, paying: false, paidAt: 1000, now: 1000 + DISPLAY_PAID_FLASH_MS })).toBe('idle');
+});
+
+it('sends baht amounts, options and the discount; pass lines are free', () => {
+  const snap = nativeDisplaySnapshot({ lines, totalSatang: 25000, status: 'scanning', now: new Date('2026-12-19T00:00:00Z') });
+  expect(snap.items[0]).toEqual({ name: 'ลาเต้', options: ['เย็น', 'หวานน้อย'], quantity: 2, unitPrice: 75, totalPrice: 150 });
+  expect(snap.items[2].totalPrice).toBe(0);
+  expect(snap.subtotal).toBe(270);
+  expect(snap.discount).toBe(20);
+  expect(snap.total).toBe(250);
+  expect(snap.payment).toBeUndefined();
+});
+
+it('shows the PromptPay QR only while paying and only when it matches the total', () => {
+  const qr = { imageUri: 'data:image/png;base64,AAA', totalSatang: 27000 };
+  expect(nativeDisplaySnapshot({ lines, totalSatang: 27000, status: 'checkout', qr }).payment?.imageUri).toBe(qr.imageUri);
+  expect(nativeDisplaySnapshot({ lines, totalSatang: 26000, status: 'checkout', qr }).payment).toBeUndefined();
+  expect(nativeDisplaySnapshot({ lines, totalSatang: 27000, status: 'scanning', qr }).payment).toBeUndefined();
+});
+
+it('never shows the previous bill on the idle or thank-you screen', () => {
+  expect(nativeDisplaySnapshot({ lines, totalSatang: 27000, status: 'paid' }).items).toEqual([]);
+  expect(nativeDisplaySnapshot({ lines: [], totalSatang: 0, status: 'idle' }).items).toEqual([]);
+});
