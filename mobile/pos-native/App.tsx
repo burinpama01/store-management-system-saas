@@ -443,12 +443,34 @@ function PosApp({ onReady }: { onReady: () => void }) {
     return () => { alive = false; clearInterval(timer); };
   }, [signedIn, isDemo, session, displayStoreId]);
   const displayAllowed = displayOn && displayConfig?.enabled !== false;
+  // ใช้ ref: token ต่ออายุ (session เปลี่ยน) ต้องไม่ปิด-เปิดจอลูกค้าใหม่
+  const displayReport = useRef((_event: 'opened' | 'removed' | 'failed', _extra: Record<string, unknown>) => {});
+  displayReport.current = (event, extra) => {
+    if (isDemo || !session || !displayStoreId) return;
+    void api(session, displayStoreId, 'customer-display-event', { event, ...extra }).catch(() => undefined);
+  };
   useEffect(() => {
     if (!customerScreen.supported || !signedIn) return;
     if (!displayAllowed) { void customerScreen.hide().catch(() => undefined); return; }
-    const open = () => { if (customerScreen.displays().length && !customerScreen.isShowing()) void customerScreen.show().catch(() => undefined); };
+    // เปิดไม่สำเร็จแล้วไม่ลองซ้ำกับจอชุดเดิม (กัน loop: show ล้ม → แจ้ง showing:false → เปิดใหม่) จนกว่าจะมีการเสียบ/ถอดจอ
+    const report = (event: 'opened' | 'removed' | 'failed', extra: Record<string, unknown> = {}) => displayReport.current(event, extra);
+    let failedKey: string | null = null; let showingKey: string | null = null;
+    const keyOf = (list: { id: number }[]) => list.map(d => d.id).join(',');
+    const open = () => {
+      const list = customerScreen.displays(); const key = keyOf(list);
+      if (!list.length || customerScreen.isShowing() || failedKey === key) return;
+      void customerScreen.show().then(shown => {
+        if (shown) { showingKey = key; report('opened', { display: list[0].name, width: list[0].width, height: list[0].height }); }
+        // false = ยังไม่มีหน้าแอปให้ผูก (กำลังสร้างใหม่) — ลองใหม่เองตอนแอปกลับมาหน้าจอ ไม่นับเป็นล้ม
+      }).catch((error: unknown) => { failedKey = key; report('failed', { display: list[0].name, error: error instanceof Error ? error.message.slice(0, 300) : 'show failed' }); });
+    };
     open();
-    const sub = customerScreen.onChange(event => { if (event.displays.length && !event.showing) open(); });
+    const sub = customerScreen.onChange(event => {
+      const key = keyOf(event.displays);
+      if (failedKey !== null && failedKey !== key) failedKey = null;
+      if (showingKey !== null && !event.showing && !event.displays.length) { showingKey = null; report('removed'); }
+      if (event.displays.length && !event.showing) open();
+    });
     return () => { sub.remove(); void customerScreen.hide().catch(() => undefined); };
   }, [signedIn, displayAllowed]);
   const header = <View style={[s.header, (compact || searching) && { paddingVertical: 8 }]}><View style={{ flex: 1, minWidth: 0 }}><Text style={[s.title, { fontSize: compact || searching ? 18 : 24 }]}>{tabs.find(t => t[0] === tab)?.[1] ?? 'ขายสินค้า'}{(compact || searching) && (isDemo ? ' · สาธิต' : ` · ${boot?.store?.name ?? ''}`)}</Text>{!compact && !searching && <Text style={s.muted}>{boot?.store?.name}</Text>}</View>{!compact && !searching && <View style={s.badge}><View style={[s.dot, { backgroundColor: isDemo ? theme.warning : theme.success }]} /><Text style={s.badgeText}>{isDemo ? 'โหมดสาธิต' : 'ข้อมูลร้านโหลดแล้ว'}</Text></View>}</View>;

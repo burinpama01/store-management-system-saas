@@ -159,6 +159,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'attendance-backdate-cancel': 'POST',
   'sales-target': 'GET',
   'customer-display': 'GET',
+  'customer-display-event': 'POST',
 };
 export const parityOperations = new Set(Object.keys(ROUTES));
 
@@ -508,6 +509,30 @@ export async function nativeParity(operation: string, method: string, url: URL, 
         enabled: true,
         ads: settings.adEnabled ? { intervalSeconds: settings.slideIntervalSeconds, slides: slides.map(slide => ({ id: slide.id, mediaType: slide.mediaType, url: new URL(slide.url, url.origin).toString(), fit: slide.fit })) } : null,
       } satisfies NativeCustomerDisplayConfig);
+    }
+
+    // log จอลูกค้าในแอป: เปิดได้/ถอดจอ/เปิดไม่สำเร็จ — ให้ผู้ดูแลเห็นใน /system/logs ว่าร้านไหนใช้ POS 2 จอ และพังตรงไหน
+    case 'customer-display-event': {
+      const parsed = z.object({
+        event: z.enum(['opened', 'removed', 'failed']),
+        display: z.string().max(80).optional(),
+        width: z.number().int().min(0).max(10000).optional(),
+        height: z.number().int().min(0).max(10000).optional(),
+        error: z.string().max(300).optional(),
+      }).safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลจอลูกค้าไม่ถูกต้อง');
+      const { event, error, ...context } = parsed.data;
+      await logSystemEvent({
+        level: event === 'failed' ? 'warn' : 'info',
+        source: 'native-pos.customer-display',
+        action: `customer-display.${event}`,
+        message: event === 'opened' ? 'เปิดจอลูกค้าบนจอที่สองของแอปแล้ว' : event === 'removed' ? 'จอที่สองของแอปถูกถอด/ปิด' : 'เปิดจอลูกค้าบนจอที่สองไม่สำเร็จ',
+        storeId: scope.storeId,
+        organizationId: scope.organizationId,
+        actorUserId: scope.userId,
+        context: { ...context, ...(error ? { error } : {}) },
+      });
+      return ok({ ok: true });
     }
 
     // แถบเป้ายอดขาย/โบนัสวันนี้ — ชุดเดียวกับเว็บ; ร้านไม่เปิด = { enabled: false } ไม่ยิง query ยอดขาย
