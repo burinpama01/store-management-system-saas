@@ -8,3 +8,6 @@ coverage/
 .env.*
 ios/
 android/
+# โมดูล native ของแอปเอง (local Expo modules) ต้องอยู่ใน git — ไม่ใช่โฟลเดอร์ที่ prebuild สร้าง
+!/modules/*/android/
+!/modules/*/ios/
