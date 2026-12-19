@@ -4,12 +4,16 @@ it('packs pixels MSB-first, pads white, and composites transparent pixels on whi
   const result = rasterEscPos({ width: 3, height: 1, channels: 4, depth: 8, data: [0,0,0,255, 0,0,0,0, 255,255,255,255] });
   expect([...result]).toEqual([27,64,29,118,48,0,1,0,1,0,128,27,74,120]);
 });
-it('feeds paper for white rows instead of sending them as pixels', () => {
-  // 8x4: ink, white, white, ink. Height 300 of white is split into 255 + 45 dot feeds.
+it('prints short white gaps as pixels (line spacing survives printers that ignore ESC J) and feeds only long runs', () => {
+  // 8x4: ink, white, white, ink → one raster block of 4 rows, no ESC J inside the text.
   const ink = [0, 255, 255, 255, 255, 255, 255, 255];
   const white = new Array(8).fill(255);
   expect([...rasterEscPos({ width: 8, height: 4, channels: 1, depth: 8, data: [...ink, ...white, ...white, ...ink] })])
-    .toEqual([27,64, 29,118,48,0,1,0,1,0,128, 27,74,2, 29,118,48,0,1,0,1,0,128, 27,74,120]);
+    .toEqual([27,64, 29,118,48,0,1,0,4,0,128,0,0,128, 27,74,120]);
+  // A 97-dot gap is long enough to feed instead.
+  const gap = new Array(97).fill(white).flat();
+  expect([...rasterEscPos({ width: 8, height: 99, channels: 1, depth: 8, data: [...ink, ...gap, ...ink] })])
+    .toEqual([27,64, 29,118,48,0,1,0,1,0,128, 27,74,97, 29,118,48,0,1,0,1,0,128, 27,74,120]);
   const tall = rasterEscPos({ width: 8, height: 300, channels: 1, depth: 8, data: new Array(8 * 300).fill(255) });
   expect([...tall]).toEqual([27,64, 27,74,255, 27,74,45, 27,74,120]);
 });
