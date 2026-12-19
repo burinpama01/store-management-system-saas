@@ -39,6 +39,33 @@ export function maxDiscountSatang(subtotalSatang: number): number {
   return Math.max(0, subtotalSatang - 1);
 }
 
+export interface BillSummary {
+  subtotalSatang: number;
+  manualDiscountSatang: number;
+  couponCode: string | null;
+  /** null = มีคูปองแต่ยังไม่ได้ตรวจยอด (ระบบคำนวณตอนกดรับชำระ) */
+  couponDiscountSatang: number | null;
+  /** ยอดสุทธิ — ถ้ายังไม่ได้ตรวจคูปอง เป็นยอดหลังหักส่วนลดท้ายบิลเท่านั้น */
+  totalSatang: number;
+  /** true = ตัวเลขมาจากระบบตรวจยอดล่าสุดแล้ว */
+  confirmed: boolean;
+}
+
+/**
+ * ยอดสรุปท้ายบิลแบบเว็บ: ยอดรวม → ส่วนลดท้ายบิล → คูปอง → ยอดสุทธิ
+ * ใช้ผลตรวจยอดจากเซิร์ฟเวอร์เมื่อยังตรงกับบิล ไม่งั้นคิดในเครื่อง (ส่วนลดบาทหักได้เลย คูปองรอตรวจ)
+ */
+export function billSummary(
+  subtotalSatang: number,
+  selection: { manualDiscountSatang?: number; couponCode?: string | null },
+  quote: { subtotalSatang: number; manualDiscountSatang: number; couponDiscountSatang: number; totalSatang: number; couponCode: string | null } | null,
+): BillSummary {
+  if (quote) return { subtotalSatang: quote.subtotalSatang, manualDiscountSatang: quote.manualDiscountSatang, couponCode: quote.couponCode, couponDiscountSatang: quote.couponDiscountSatang, totalSatang: quote.totalSatang, confirmed: true };
+  const manual = Math.min(Math.max(0, selection.manualDiscountSatang ?? 0), subtotalSatang);
+  const couponCode = selection.couponCode?.trim() || null;
+  return { subtotalSatang, manualDiscountSatang: manual, couponCode, couponDiscountSatang: couponCode ? null : 0, totalSatang: subtotalSatang - manual, confirmed: false };
+}
+
 /** ปุ่มบนแป้น: ตัวเลข, จุดทศนิยม (ครั้งเดียว, ทศนิยมไม่เกิน 2), ลบ, ล้าง — ยาวไม่เกิน 8 ตัว */
 export function discountKey(value: string, key: string): string {
   if (key === 'clear') return '';

@@ -33,6 +33,17 @@ describe('ส่วนลดท้ายบิล (เหมือนเว็�
  });
 });
 
+describe('ยอดสรุปท้ายบิล',()=>{
+ it('ยังไม่ตรวจยอด: หักส่วนลดบาทได้เลย คูปองรอตรวจตอนรับชำระ',()=>{
+  expect(discount.billSummary(12000,{manualDiscountSatang:1000,couponCode:' SAVE5 '},null)).toEqual({subtotalSatang:12000,manualDiscountSatang:1000,couponCode:'SAVE5',couponDiscountSatang:null,totalSatang:11000,confirmed:false});
+  expect(discount.billSummary(12000,{},null)).toMatchObject({manualDiscountSatang:0,couponCode:null,couponDiscountSatang:0,totalSatang:12000});
+ });
+ it('ตรวจยอดแล้ว: ใช้ตัวเลขจากระบบ',()=>{
+  const quote={subtotalSatang:12000,manualDiscountSatang:1000,couponDiscountSatang:550,totalSatang:10450,couponCode:'SAVE5'};
+  expect(discount.billSummary(12000,{manualDiscountSatang:1000,couponCode:'SAVE5'},quote)).toEqual({...quote,confirmed:true});
+ });
+});
+
 function component(){const exports:any={};const source=fs.readFileSync(new URL('../src/DiscountTools.tsx',import.meta.url),'utf8');
  let state:any[]=[];let i=0;
  const React={createElement:(type:any,props:any,...children:any[])=>({type,props,children}),Fragment:'Fragment'};
