@@ -19,7 +19,7 @@ import type { EscPosReceiptInput } from "@/modules/printing/escpos";
 import type { ReceiptData } from "@/modules/printing/types";
 import type { Printer } from "@/modules/stores/types";
 import type { Database, Json } from "@/server/integrations/supabase/database.types";
-import { useRepeatingAlert } from "@/shared/notifications/alert-sound";
+import { usePosLongAlert, useRepeatingAlert } from "@/shared/notifications/alert-sound";
 import { qrOrderAnnouncement } from "@/shared/notifications/announcement-text";
 
 const AUTO_PRINT_KEY = "qrOrderAutoPrintEnabled";
@@ -31,12 +31,14 @@ interface PendingQrOrder {
   orderNumber: string;
   tableNumber: string | null;
   createdAt: string;
+  /** โต๊ะอยู่ในรอบบุฟเฟต์ตอนสั่ง (= new_buffet_order) — ใช้เลือกเสียง */
+  buffet?: boolean;
   items: OrderItemRow[];
 }
 
 type OrderInsertPayload = Pick<
   Database["public"]["Tables"]["orders"]["Row"],
-  "id" | "order_number" | "qr_order_source" | "table_bill_key" | "table_number" | "total" | "created_at"
+  "id" | "order_number" | "qr_order_source" | "table_bill_key" | "table_id" | "table_number" | "total" | "created_at"
 >;
 
 type OrderItemRow = Pick<
@@ -73,7 +75,22 @@ interface IncomingQrOrder {
   tableNumber?: string;
   total: number;
   createdAt: string;
+  /**
+   * โต๊ะอยู่ในรอบบุฟเฟต์ตอนเด้ง (tables.current_session_id) = ออเดอร์บุฟเฟต์ → เสียงเดิม
+   * ไม่ใช่บุฟเฟต์ = ออเดอร์ QR → เสียงยาวของ JDC (เจ้าของกำหนด 2026-12-19) — เงื่อนไขเดียวกับที่ server เลือกชนิดแจ้งเตือน
+   */
+  buffet: boolean;
   items: IncomingOrderItem[];
+}
+
+/** โต๊ะนี้อยู่ในรอบบุฟเฟต์ไหม — อ่านไม่ได้ถือว่าไม่ใช่ (ออเดอร์ QR ปกติ ได้เสียงยาว ไม่พลาดออเดอร์) */
+async function isBuffetTable(
+  client: ReturnType<typeof getSupabaseBrowserClient>,
+  tableId: string | null,
+): Promise<boolean> {
+  if (!tableId) return false;
+  const { data, error } = await client.from("tables").select("current_session_id").eq("id", tableId).maybeSingle();
+  return !error && Boolean(data?.current_session_id);
 }
 
 interface PrinterState {
@@ -209,9 +226,13 @@ export function QrOrderGlobalNotifier({
     [assignedKitchenStationIds],
   );
   const currentOrder = orders[0] ?? null;
+  // ออเดอร์ QR (ไม่ใช่บุฟเฟต์) ในโปรแกรม StoreOS POS (Windows): โปรแกรมเล่นเสียงยาวของ JDC เอง
+  // ระหว่างที่โปรแกรมเล่นอยู่ หน้าเว็บไม่ดังซ้อน (บุฟเฟต์ที่ค้างคิวเดียวกันก็ได้ยินเสียงยาวไปด้วย)
+  const hasQrOrder = orders.some((order) => !order.buffet);
+  const longAlertMode = usePosLongAlert(hasQrOrder);
   // เสียงเตือนดังซ้ำจนกว่าจะปิด dialog ออร์เดอร์ QR
   // ประโยคที่พูดต้องไม่มีข้อมูลลูกค้าหรือยอดเงิน — ลำโพงอยู่หน้าร้าน ลูกค้าได้ยินด้วย
-  useRepeatingAlert(Boolean(currentOrder), "order", {
+  useRepeatingAlert(Boolean(currentOrder) && (!hasQrOrder || longAlertMode === "web"), "order", {
     announcement: currentOrder ? qrOrderAnnouncement(currentOrder.tableNumber, orders.length) : null,
     voiceEnabledByStore: voiceEnabled,
   });
@@ -244,7 +265,7 @@ export function QrOrderGlobalNotifier({
     if (!canViewEveryKitchenStation) {
       itemQuery = itemQuery.in("kitchen_station_id", assignedKitchenStationIds);
     }
-    const { data, error } = await itemQuery;
+    const [{ data, error }, buffet] = await Promise.all([itemQuery, isBuffetTable(client, order.table_id)]);
     if (error) return canViewEveryKitchenStation
       ? {
           id: order.id,
@@ -252,6 +273,7 @@ export function QrOrderGlobalNotifier({
           tableNumber: order.table_number ?? undefined,
           total: order.total,
           createdAt: order.created_at,
+          buffet,
           items: [],
         }
       : null;
@@ -269,6 +291,7 @@ export function QrOrderGlobalNotifier({
       tableNumber: order.table_number ?? undefined,
       total: visibleItems.reduce((sum, item) => sum + item.totalPrice, 0),
       createdAt: order.created_at,
+      buffet,
       items: visibleItems,
     };
   }, [allowedStationIds, assignedKitchenStationIds, canViewEveryKitchenStation]);
@@ -378,6 +401,7 @@ export function QrOrderGlobalNotifier({
         tableNumber: order.tableNumber ?? undefined,
         total: items.reduce((sum, item) => sum + item.totalPrice, 0),
         createdAt: order.createdAt,
+        buffet: order.buffet === true,
         items,
       });
     }

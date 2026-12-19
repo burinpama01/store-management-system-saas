@@ -16,6 +16,7 @@
   <ItemGroup>
     <!-- กฎนำทางของโปรแกรม POS ไม่ผูก WPF — ลิงก์มาคอมไพล์ทดสอบที่นี่ได้ -->
     <Compile Include="..\StoreOS.PosLauncher\PosNavigationPolicy.cs" Link="PosNavigationPolicy.cs" />
+    <Compile Include="..\StoreOS.PosLauncher\OnlineOrderAlert.cs" Link="OnlineOrderAlert.cs" />
   </ItemGroup>
 
   <ItemGroup>

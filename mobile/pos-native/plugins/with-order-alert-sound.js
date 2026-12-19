@@ -1,7 +1,7 @@
 /**
  * เสียงแจ้งเตือนออเดอร์ใหม่ (ไฟล์เดียวกับแอป JDC Delivery / แอปเปลือกเว็บ)
- * - Android: res/raw/alert_new_order.mp3 → ช่อง storeos_orders (สร้างใน modules/order-alert)
- * - iOS: AlertNewOrder.caf (≈29 วิ, ต้องไม่เกิน 30 วิ) ใน main bundle → push ที่ aps.sound = "AlertNewOrder.caf"
+ * - Android: res/raw/alert_new_order.mp3 → ช่อง storeos_long_alert (ออเดอร์ออนไลน์ + QR, สร้างใน modules/order-alert)
+ * - iOS: AlertNewOrder.caf (≈29 วิ, ต้องไม่เกิน 30 วิ) ใน main bundle → push ออเดอร์ออนไลน์/QR ที่ aps.sound = "AlertNewOrder.caf"
  *   iOS ดังครั้งเดียวต่อ push (ไม่ใช่ Critical Alert) จึงใช้ไฟล์ยาว
  */
 const fs = require('fs');

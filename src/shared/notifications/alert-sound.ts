@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { initLauncherDevice, playAlertViaLauncher } from "@/modules/launcher/device-host";
+import { holdPosLongAlert } from "@/modules/printing/launcher-direct-print";
 import {
   cancelAnnouncement,
   primeVoices,
@@ -241,4 +242,38 @@ export function useRepeatingAlert(
       cancelAnnouncement();
     };
   }, [active, pattern, voiceEnabledByStore]);
+}
+
+/**
+ * ใครเล่นเสียงยาว: "native" = โปรแกรม StoreOS POS บน Windows เล่นไฟล์ยาวของ JDC เอง
+ * "web" = หน้าเว็บเล่นเสียงเดิม (useRepeatingAlert แบบ "order") · "pending" = กำลังถามโปรแกรม ยังไม่ต้องดัง
+ */
+export type LongAlertMode = "pending" | "native" | "web";
+
+/**
+ * เสียงยาวของ JDC ใช้กับออเดอร์ออนไลน์ + QR (เจ้าของกำหนด 2026-12-19, ดู LONG_ALERT_TYPES)
+ * ในโปรแกรม StoreOS POS ให้โปรแกรมเล่นเอง — ผู้เรียกเล่นเสียงของหน้าเว็บเองเมื่อได้ "web" เท่านั้น
+ * (กันดังซ้อน และกันหน้าเว็บดังก่อนรู้ว่าโปรแกรมรับไป; ถามโปรแกรมไม่เกิน 1.5 วิ)
+ */
+export function usePosLongAlert(active: boolean): LongAlertMode {
+  const [mode, setMode] = useState<LongAlertMode>("pending");
+  useEffect(() => {
+    if (!active) return;
+    let cancelled = false;
+    let release: (() => void) | null = null;
+    void holdPosLongAlert().then((done) => {
+      if (cancelled) {
+        done?.();
+        return;
+      }
+      release = done;
+      setMode(done ? "native" : "web");
+    });
+    return () => {
+      cancelled = true;
+      release?.();
+      setMode("pending");
+    };
+  }, [active]);
+  return active ? mode : "pending";
 }

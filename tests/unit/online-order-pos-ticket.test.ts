@@ -103,7 +103,9 @@ describe("แคชเชียร์ต้องรู้ว่ามีออ�
 
   it("แถบเตือน + เสียงซ้ำจนกว่าจะแตะเปิด", () => {
     const p = read("src/app/pos/PosTerminal.tsx");
-    expect(p).toContain('useRepeatingAlert(onlineOrdersEnabled && unackOnline.length > 0, "order"');
+    expect(p).toContain('const onlineAlertActive = onlineOrdersEnabled && unackOnline.length > 0;');
+    // ในโปรแกรม StoreOS POS (Windows) โปรแกรมเล่นเสียงยาวเอง — ที่อื่นหน้าเว็บดังซ้ำตามเดิม
+    expect(p).toContain('useRepeatingAlert(onlineAlertActive && onlineAlertMode === "web", "order"');
     expect(p).toContain("<OnlineOrderAlertBanner orders={unackOnline} onOpen={openOnlineOrder} />");
   });
 });

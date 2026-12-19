@@ -35,6 +35,9 @@ public partial class MainWindow : Window
     private readonly DirectPrintQueue _queue = new(new TcpPrintTransport(), usb: new WindowsSpooler());
     private readonly DispatcherTimer _probeTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly DispatcherTimer _noticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    /// <summary>เสียงยาวของ JDC สำหรับออเดอร์ออนไลน์ + QR — หน้าเว็บสั่ง start/stop ผ่านช่อง storeos.pos</summary>
+    private readonly OnlineOrderAlert _onlineAlert = new(() => new EmbeddedWavSound());
+    private readonly DispatcherTimer _onlineAlertTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     /// <summary>เครื่องพิมพ์ที่เคยพิมพ์จากเครื่องนี้ (host:port) — ใช้ตรวจสถานะเป็นระยะ</summary>
     private readonly Dictionary<string, (string Host, int Port)> _knownPrinters = new(StringComparer.Ordinal);
     private DateTime _lastJobAt = DateTime.MinValue;
@@ -97,7 +100,19 @@ public partial class MainWindow : Window
         core.SourceChanged += OnSourceChanged;
         core.NewWindowRequested += OnNewWindowRequested;
         core.WebMessageReceived += OnWebMessageReceived;
-        core.ProcessFailed += (_, args) => LocalLog.Write("error", "webview2_process_failed", args.ProcessFailedKind.ToString());
+        core.ProcessFailed += (_, args) =>
+        {
+            LocalLog.Write("error", "webview2_process_failed", args.ProcessFailedKind.ToString());
+            StopOnlineAlert("webview_failed");
+        };
+        _onlineAlertTimer.Tick += (_, _) =>
+        {
+            var was = _onlineAlert.Ringing;
+            _onlineAlert.Tick();
+            if (was && !_onlineAlert.Ringing) LocalLog.Write("warn", "online_alert_timeout", "หน้าเว็บไม่ส่งสัญญาณต่อ หยุดเสียงเอง");
+        };
+        _onlineAlertTimer.Start();
+        Closed += (_, _) => { _onlineAlertTimer.Stop(); _onlineAlert.Dispose(); };
 
         Navigate(PosTab.Pos);
         _probeTimer.Start();
@@ -133,7 +148,8 @@ public partial class MainWindow : Window
     private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
     {
         var decision = PosNavigationPolicy.Decide(e.Uri, _settings.Channel);
-        if (decision == NavigationDecision.Allow) return;
+        // เปลี่ยนหน้า/รีโหลด = หน้าเดิมหายไปแล้ว หน้าใหม่จะสั่ง start เองถ้ายังมีออเดอร์ออนไลน์รอรับ
+        if (decision == NavigationDecision.Allow) { StopOnlineAlert(null); return; }
         e.Cancel = true;
         HandleDisallowed(e.Uri, decision);
     }
@@ -264,7 +280,13 @@ public partial class MainWindow : Window
             switch (request.Type)
             {
                 case PosBridgeProtocol.HelloRequest:
-                    Post(PosBridgeProtocol.Hello(AppVersion, _queue.SupportsUsb));
+                    Post(PosBridgeProtocol.Hello(AppVersion, _queue.SupportsUsb, longAlert: true));
+                    break;
+                case PosBridgeProtocol.LongAlertStart:
+                    StartOnlineAlert();
+                    break;
+                case PosBridgeProtocol.LongAlertStop:
+                    StopOnlineAlert("acknowledged");
                     break;
                 case PosBridgeProtocol.PrintJob when request.Job is not null:
                     await HandlePrintAsync(request.Job);
@@ -288,6 +310,21 @@ public partial class MainWindow : Window
         {
             LocalLog.Write("error", "bridge_request_failed", $"{request.Type}: {ex.Message}");
         }
+    }
+
+    private void StartOnlineAlert()
+    {
+        var was = _onlineAlert.Ringing;
+        try { _onlineAlert.Start(); }
+        catch (Exception ex) { LocalLog.Write("error", "online_alert_failed", ex.Message); return; }
+        if (!was) LocalLog.Write("info", "online_alert", "เริ่มเสียงออเดอร์ (ออนไลน์/QR)");
+    }
+
+    private void StopOnlineAlert(string? reason)
+    {
+        if (!_onlineAlert.Ringing) return;
+        _onlineAlert.Stop();
+        LocalLog.Write("info", "online_alert", $"หยุดเสียงออเดอร์ (ออนไลน์/QR){(reason is null ? "" : $" ({reason})")}");
     }
 
     private async Task HandlePrintAsync(DirectPrintJob job)

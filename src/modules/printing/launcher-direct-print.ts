@@ -14,6 +14,10 @@ export const POS_CHANNEL = "storeos.pos";
 export const DIRECT_PRINT_CAPABILITY = "print.direct";
 /** โปรแกรม 1.3.0+ พิมพ์ USB ผ่านคิวเครื่องพิมพ์ของ Windows ได้ (R3a) */
 export const USB_PRINT_CAPABILITY = "print.usb";
+/** โปรแกรมเล่นเสียงยาวเอง (ไฟล์ ~29 วิของ JDC) — ออเดอร์ออนไลน์ + QR (เจ้าของกำหนด 2026-12-19) */
+export const LONG_ALERT_CAPABILITY = "alert.long";
+/** ส่ง start ซ้ำทุกเท่านี้ระหว่างที่ยังมีผู้ถือเสียง — โปรแกรมหยุดเองถ้าเงียบเกิน 60 วิ (หน้าเว็บค้าง/ปิด) */
+export const LONG_ALERT_HEARTBEAT_MS = 20_000;
 export const POS_HELLO_TIMEOUT_MS = 1500;
 /** โปรแกรมลองใหม่เองได้สูงสุด 3 ครั้ง (2+5 วิ) + ส่ง 30 วิ — รอเกินนี้ถือว่าไม่แน่ใจ */
 export const DIRECT_PRINT_RESULT_TIMEOUT_MS = 60_000;
@@ -322,4 +326,40 @@ export function __resetPosLauncherForTests(): void {
   helloFailedAt = 0;
   pending.clear();
   listening = false;
+  longAlertHolders.clear();
+  if (longAlertHeartbeat !== undefined) clearInterval(longAlertHeartbeat);
+  longAlertHeartbeat = undefined;
+}
+
+// หลายจุดในหน้าเดียวกันอาจต้องการเสียงพร้อมกัน (ตั๋วออนไลน์ใน POS, dialog QR, toast แจ้งเตือน)
+// แต่โปรแกรมมีตัวเล่นตัวเดียว → นับผู้ถือ: start เมื่อมีคนแรก, stop เมื่อคนสุดท้ายปล่อย (ไม่ให้จุดหนึ่งปิดเสียงของอีกจุด)
+const longAlertHolders = new Set<symbol>();
+let longAlertHeartbeat: ReturnType<typeof setInterval> | undefined;
+
+function postLongAlert(type: "alert.long.start" | "alert.long.stop"): void {
+  try {
+    getWebView()?.postMessage({ channel: POS_CHANNEL, type });
+  } catch {
+    /* โปรแกรมปิดไปแล้ว — โปรแกรมหยุดเสียงเองเมื่อไม่มี heartbeat */
+  }
+}
+
+/**
+ * ขอให้โปรแกรม StoreOS POS เล่นเสียงยาว (วนจนกว่าจะปล่อยครบทุกจุด) — คืนฟังก์ชันปล่อย
+ * คืน null ถ้าไม่ได้เปิดในโปรแกรมที่รองรับ (เบราว์เซอร์ / iPad / Launcher เดิม / โปรแกรมรุ่นเก่า)
+ * → ผู้เรียกเล่นเสียงของหน้าเว็บเองตามเดิม
+ */
+export async function holdPosLongAlert(): Promise<(() => void) | null> {
+  const capabilities = await getPosLauncherCapabilities();
+  if (!capabilities?.includes(LONG_ALERT_CAPABILITY) || !getWebView()) return null;
+  const token = Symbol("long-alert");
+  longAlertHolders.add(token);
+  postLongAlert("alert.long.start");
+  longAlertHeartbeat ??= setInterval(() => postLongAlert("alert.long.start"), LONG_ALERT_HEARTBEAT_MS);
+  return () => {
+    if (!longAlertHolders.delete(token) || longAlertHolders.size > 0) return;
+    if (longAlertHeartbeat !== undefined) clearInterval(longAlertHeartbeat);
+    longAlertHeartbeat = undefined;
+    postLongAlert("alert.long.stop");
+  };
 }

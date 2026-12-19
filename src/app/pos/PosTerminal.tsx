@@ -85,7 +85,7 @@ import { cartHasPassItems, formatPassExpiry, isPassCartItem, passLineExtraPrice 
 import type { QrOrderView } from "@/modules/qr-ordering/types";
 import { TABLE_BILL_LABEL, tableBillLabel } from "@/modules/pos/table-ticket";
 import { CodCashHeldBanner, OnlineOrderAlertBanner, OnlineOrderTicketDialog, OnlineOrderTicketList, useOnlineOrderTickets } from "./OnlineOrderTickets";
-import { useRepeatingAlert } from "@/shared/notifications/alert-sound";
+import { usePosLongAlert, useRepeatingAlert } from "@/shared/notifications/alert-sound";
 import type { Printer, ReceiptSettings } from "@/modules/stores/types";
 import { printReceiptWithFallback, type ReceiptPrintResult } from "@/modules/printing/receipt-printer";
 import { DIRECT_PRINT_SEE_ALERT_MESSAGE, describePrintError, isDirectPrintFailedError } from "@/modules/printing/launcher-direct-print";
@@ -4107,7 +4107,10 @@ export function PosTerminal({
     const at = ackOnlineAt[o.id];
     return at === undefined || onlineAwaitingAt - at > ONLINE_ACK_SNOOZE_MS;
   });
-  useRepeatingAlert(onlineOrdersEnabled && unackOnline.length > 0, "order", { announcement: "มีออเดอร์ออนไลน์ใหม่" });
+  // ในโปรแกรม StoreOS POS (Windows) โปรแกรมเล่นเสียงยาวของ JDC เอง (ออเดอร์ออนไลน์ + QR) — ที่อื่นหน้าเว็บดังเสียงเดิม
+  const onlineAlertActive = onlineOrdersEnabled && unackOnline.length > 0;
+  const onlineAlertMode = usePosLongAlert(onlineAlertActive);
+  useRepeatingAlert(onlineAlertActive && onlineAlertMode === "web", "order", { announcement: "มีออเดอร์ออนไลน์ใหม่" });
   const openOnlineOrder = (id: string) => {
     // เก็บเฉพาะใบที่ยังรอรับ (ใบที่รับไปแล้วตัดทิ้ง ไม่สะสมทั้งวัน)
     setAckOnlineAt((prev) => {

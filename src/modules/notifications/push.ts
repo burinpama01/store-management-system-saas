@@ -1,3 +1,4 @@
+import { usesLongAlert } from "@/shared/notifications/long-alert-types";
 import { createSign } from "node:crypto";
 import { isOutdated } from "@/modules/mobile/android-version";
 import type { NotificationPayload } from "./types";
@@ -117,11 +118,15 @@ async function getAccessToken(account: FirebaseServiceAccount): Promise<string |
 export const ORDER_ALERT_ANDROID_CHANNEL = "storeos_orders";
 export const ORDER_ALERT_ANDROID_SOUND = "alert_new_order";
 /**
- * เสียงออเดอร์ใหม่บน iOS: AlertNewOrder.caf (≈29 วิ) อยู่ใน bundle ของแอป POS (React Native)
- * iOS ดังครั้งเดียวต่อ push (ไม่ใช่ Critical Alert) จึงใช้ไฟล์ยาวไม่เกิน 30 วิ
- * แอปรุ่นที่ยังไม่มีไฟล์นี้ iOS ใช้เสียงปกติแทนเอง
+ * ออเดอร์ออนไลน์ (หน้าเว็บสั่งออนไลน์ ส่งถึงบ้าน/รับเอง) + ออเดอร์ QR ใช้เสียงยาวของ JDC
+ * (เจ้าของกำหนด 2026-12-19, ดู LONG_ALERT_TYPES) — บุฟเฟต์/เดลิเวอรีจากแพลตฟอร์ม (Connect) ใช้เสียงเดิม
+ * - iOS: AlertNewOrder.caf (≈29 วิ) ใน bundle ของแอป POS (React Native) · iOS ดังครั้งเดียวต่อ push
+ *   (ไม่ใช่ Critical Alert) จึงใช้ไฟล์ยาวไม่เกิน 30 วิ · แอปรุ่นที่ยังไม่มีไฟล์นี้ iOS ใช้เสียงปกติแทนเอง
+ * - Android: ช่องแยก storeos_long_alert (แอป POS สร้างพร้อมเสียง alert_new_order) — Android ล็อกเสียง
+ *   ตามช่อง จึงแยกเสียงต่อชนิดได้ด้วยช่องเท่านั้น · แอปที่ไม่มีช่องนี้ Android ใช้ช่องสำรองของ FCM เอง
  */
 export const ORDER_ALERT_IOS_SOUND = "AlertNewOrder.caf";
+export const LONG_ALERT_ANDROID_CHANNEL = "storeos_long_alert";
 const ORDER_PUSH_TYPES: ReadonlySet<NotificationPayload["type"]> = new Set([
   "new_qr_order",
   "new_buffet_order",
@@ -172,8 +177,8 @@ export function buildFcmMessage(
     typeof device === "string" ? { token: device, platform: "android", appVersion: null } : device;
   const title = input.title?.trim() || "StoreOS";
   const body = input.message.trim();
-  const isOrder = ORDER_PUSH_TYPES.has(input.type);
-  const apns = { payload: { aps: { sound: isOrder ? ORDER_ALERT_IOS_SOUND : "default" } } };
+  const isLong = usesLongAlert(input.type);
+  const apns = { payload: { aps: { sound: isLong ? ORDER_ALERT_IOS_SOUND : "default" } } };
   const data: Record<string, string> = {
     type: input.type,
     ...(input.storeId ? { storeId: input.storeId } : {}),
@@ -199,7 +204,7 @@ export function buildFcmMessage(
         ? {
             priority: "high",
             notification: {
-              channel_id: ORDER_ALERT_ANDROID_CHANNEL,
+              channel_id: isLong ? LONG_ALERT_ANDROID_CHANNEL : ORDER_ALERT_ANDROID_CHANNEL,
               sound: ORDER_ALERT_ANDROID_SOUND,
               default_vibrate_timings: true,
             },
