@@ -23,8 +23,30 @@ describe('order alert sound files', () => {
     expect(seconds).toBeGreaterThan(20);
     expect(seconds).toBeLessThanOrEqual(30);
   });
-  it('the in-app alert plays the same order sound as the Android push', () => {
-    expect(fs.readFileSync(path.join(root, 'src/OnlineAlert.tsx'), 'utf8')).toContain("require('../assets/sounds/alert_new_order.mp3')");
+  it('Android long sound is the same ≈29 s recording as the iOS caf (not the 1.6 s chime)', () => {
+    const long = fs.statSync(path.join(root, 'assets/sounds/alert_long_order.mp3')).size;
+    const short = fs.statSync(path.join(root, 'assets/sounds/alert_new_order.mp3')).size;
+    // 96 kbps × 29 วิ ≈ 350 KB · ไฟล์สั้น 1.6 วิ ≈ 30 KB
+    expect(long).toBeGreaterThan(320_000);
+    expect(long).toBeGreaterThan(short * 5);
+    const kotlin = fs.readFileSync(path.join(root, 'modules/order-alert/android/src/main/java/expo/modules/orderalert/OrderAlertModule.kt'), 'utf8');
+    expect(kotlin).toContain('const val LONG_SOUND = "alert_long_order"');
+    const config = JSON.parse(fs.readFileSync(path.join(root, 'app.json'), 'utf8'));
+    const plugin = config.expo.plugins.find((p: unknown) => Array.isArray(p) && p[0] === './plugins/with-order-alert-sound');
+    // ไฟล์สั้นยังต้องอยู่: ช่อง storeos_orders ในเครื่องที่ลงรุ่นก่อนชี้ raw/alert_new_order
+    expect(plugin[1].android).toEqual(['./assets/sounds/alert_long_order.mp3', './assets/sounds/alert_new_order.mp3']);
+  });
+  it('the in-app online and QR alerts play the long order sound', () => {
+    const alert = fs.readFileSync(path.join(root, 'src/OnlineAlert.tsx'), 'utf8');
+    expect(alert).toContain("require('../assets/sounds/alert_long_order.mp3')");
+    expect(alert).toContain("operation: 'qr-pending', title: 'ออเดอร์ QR ใหม่', pollMs: QR_ALERT_POLL_MS");
+    expect(alert).toContain('export const QR_ALERT_POLL_MS = 30_000;');
+    expect(alert).toContain("operation: 'online-pending'");
+  });
+  it('shows the QR alert only when the server enables it, and hands off to the kitchen queue', () => {
+    const app = fs.readFileSync(path.join(root, 'App.tsx'), 'utf8');
+    expect(app).toContain("{parity?.qrAlert && parity.kitchen && !isDemo && <QrAlert");
+    expect(app).toContain("viewingOnline={tab === 'kitchen'} onOpen={() => openWork('kitchen')}");
   });
   it('creates the order channel before registering for push', () => {
     const push = fs.readFileSync(path.join(root, 'src/push.native.ts'), 'utf8');
@@ -34,7 +56,7 @@ describe('order alert sound files', () => {
 });
 
 describe('with-order-alert-sound plugin', () => {
-  it('copies the mp3 into Android res/raw and adds the caf to the iOS app bundle once', async () => {
+  it('copies both mp3 files into Android res/raw and adds the caf to the iOS app bundle once', async () => {
     const mods: Array<{ platform: string; fn: (mod: any) => any }> = [];
     vi.doMock('expo/config-plugins', () => ({
       withDangerousMod: (config: any, [platform, fn]: [string, any]) => { mods.push({ platform, fn }); return config; },
@@ -48,13 +70,15 @@ describe('with-order-alert-sound plugin', () => {
     req.cache[req.resolve('expo/config-plugins')] = { exports: mocked } as any;
     delete req.cache[req.resolve('./with-order-alert-sound.js')];
     const plugin = req('./with-order-alert-sound.js');
-    plugin({}, { android: './assets/sounds/alert_new_order.mp3', ios: './assets/sounds/AlertNewOrder.caf' });
+    plugin({}, { android: ['./assets/sounds/alert_long_order.mp3', './assets/sounds/alert_new_order.mp3'], ios: './assets/sounds/AlertNewOrder.caf' });
 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'alert-sound-'));
     try {
       const android = path.join(tmp, 'android'); const ios = path.join(tmp, 'ios'); fs.mkdirSync(path.join(ios, 'StoreOSPOS'), { recursive: true });
       await mods.find(m => m.platform === 'android')!.fn({ modRequest: { platformProjectRoot: android, projectRoot: root } });
-      expect(fs.readFileSync(path.join(android, 'app/src/main/res/raw/alert_new_order.mp3')).equals(fs.readFileSync(path.join(root, 'assets/sounds/alert_new_order.mp3')))).toBe(true);
+      for (const name of ['alert_long_order.mp3', 'alert_new_order.mp3']) {
+        expect(fs.readFileSync(path.join(android, 'app/src/main/res/raw', name)).equals(fs.readFileSync(path.join(root, 'assets/sounds', name)))).toBe(true);
+      }
       const project = { files: [] as string[], hasFile(p: string) { return this.files.includes(p); } };
       const run = () => mods.find(m => m.platform === 'ios')!.fn({ modRequest: { platformProjectRoot: ios, projectRoot: root, projectName: 'StoreOSPOS' }, modResults: project });
       run(); run();

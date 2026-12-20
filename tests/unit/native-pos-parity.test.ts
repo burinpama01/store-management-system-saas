@@ -8,7 +8,7 @@ const m = vi.hoisted(() => ({
   riderJobs: vi.fn(), riderClaim: vi.fn(), riderComplete: vi.fn(), riderFail: vi.fn(), riderQr: vi.fn(), riderCheck: vi.fn(), riderRoute: vi.fn(),
   receipt: vi.fn(), storeTables: vi.fn(), beamOptions: vi.fn(), billing: vi.fn(), memberSwitch: vi.fn(), passAccess: vi.fn(), covered: vi.fn(), onlineEnabled: vi.fn(),
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
-  clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(), salesTarget: vi.fn(), logError: vi.fn(),
+  clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(), salesTarget: vi.fn(), logError: vi.fn(), qrPending: vi.fn(),
 }));
 vi.mock('@/app/pos/actions', () => ({ listTablesForOpenAction: m.listTables, openTableAction: m.openTable, closeTableAction: m.closeTable, addItemsToTableAction: m.addItems, listTableBillsAction: m.listBills, settleWholeTableAction: m.settle, voidTableQrItemAction: m.voidItem, verifyPosMemberCodeAction: m.verify, listPosMemberPassesAction: m.passes }));
 vi.mock('@/app/(dashboard)/qr-orders/actions', () => ({ updatePrepStatusAction: m.prep, rejectQrOrderAction: m.reject }));
@@ -31,6 +31,7 @@ vi.mock('@/modules/prepaid-passes/repository', () => ({ getPassCoveredOptions: m
 vi.mock('@/modules/online-orders/repository', () => ({ isOnlineOrderingEnabled: m.onlineEnabled }));
 vi.mock('@/modules/printing/direct-print-repository', () => ({ getStorePrintMode: m.printMode }));
 vi.mock('@/modules/qr-ordering/repository', () => ({ listActiveQrOrders: m.activeQr, filterQrOrdersForStations: (orders: Array<{ items: Array<{ kitchenStationId?: string }> }>, ids: string[]) => orders.filter(order => order.items.some(item => item.kitchenStationId && ids.includes(item.kitchenStationId))) }));
+vi.mock('@/modules/qr-ordering/pending-qr-orders', () => ({ listPendingQrOrders: m.qrPending }));
 vi.mock('@/modules/qr-ordering/kitchen-stations', () => ({ listKitchenStations: m.stations, resolveKitchenStationScope: m.scope }));
 vi.mock('@/modules/pos/order-repository', () => ({ getOrder: m.order }));
 vi.mock('@/modules/catalog/repository', () => ({ listProducts: m.products }));
@@ -175,6 +176,26 @@ describe('native parity operations', () => {
     expect((await call('parity-config', 'GET', undefined, '', posOnly))?.body).toMatchObject({ online: false, rider: true });
     m.onlineEnabled.mockResolvedValue(false);
     expect((await call('parity-config'))?.body).toMatchObject({ online: false, rider: false });
+  });
+
+  it('qr-pending counts non-buffet QR orders for the in-app long alert (kitchen staff without pos.use too)', async () => {
+    const order = (n: string, buffet: boolean) => ({ id: n, orderNumber: n, tableNumber: 'A1', createdAt: '', buffet, items: [] });
+    m.qrPending.mockResolvedValue([order('Q1', false), order('B1', true), ...['Q2', 'Q3', 'Q4', 'Q5', 'Q6'].map(n => order(n, false))]);
+    const kitchenOnly = { ...scope, role: 'kitchen', can: (p: string) => p === 'orders.manage_qr' };
+    const result = await call('qr-pending', 'GET', undefined, '', kitchenOnly);
+    expect(result).toMatchObject({ status: 200, body: { waiting: 6, codes: ['Q1', 'Q2', 'Q3', 'Q4', 'Q5'] } });
+    expect(m.qrPending).toHaveBeenCalledWith({ storeId, userId: 'user', role: 'kitchen' });
+    expect((await call('qr-pending', 'GET', undefined, '', { ...scope, can: (p: string) => p === 'pos.use' }))?.status).toBe(403);
+    expect((await call('qr-pending', 'POST'))?.status).toBe(405);
+  });
+
+  it('parity-config enables the QR alert only for stores with active tables and QR order permission', async () => {
+    m.stations.mockResolvedValue({ data: [] }); m.memberSwitch.mockResolvedValue(false); m.onlineEnabled.mockResolvedValue(false);
+    m.storeTables.mockResolvedValue({ data: [{ isActive: true }] });
+    expect((await call('parity-config'))?.body).toMatchObject({ tables: true, qrAlert: true });
+    expect((await call('parity-config', 'GET', undefined, '', { ...scope, can: (p: string) => p === 'pos.use' }))?.body).toMatchObject({ qrAlert: false });
+    m.storeTables.mockResolvedValue({ data: [{ isActive: false }] });
+    expect((await call('parity-config'))?.body).toMatchObject({ tables: false, qrAlert: false });
   });
 
   it('rider operations validate bodies before calling actions', async () => {

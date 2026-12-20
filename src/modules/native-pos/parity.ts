@@ -64,6 +64,7 @@ import { buildStationTicketJobs } from '@/modules/printing/station-routing';
 import { getStorePrintMode } from '@/modules/printing/direct-print-repository';
 import { filterQrOrdersForStations, listActiveQrOrders } from '@/modules/qr-ordering/repository';
 import { listKitchenStations, resolveKitchenStationScope } from '@/modules/qr-ordering/kitchen-stations';
+import { listPendingQrOrders } from '@/modules/qr-ordering/pending-qr-orders';
 import { getOrder } from '@/modules/pos/order-repository';
 import { getCustomerDisplaySettings } from '@/modules/settings/repository';
 import { withLiveStoreAds } from '@/modules/ad-self-serve/server';
@@ -82,6 +83,7 @@ import type {
   NativeMemberVerification,
   NativeOnlineOrder,
   NativeOnlinePending,
+  NativeQrPending,
   NativeOnlineQueue,
   NativeParityConfig,
   NativeReceiptHeader,
@@ -137,6 +139,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'kitchen-result': 'POST',
   'online-orders': 'GET',
   'online-pending': 'GET',
+  'qr-pending': 'GET',
   'online-riders': 'GET',
   'online-accept': 'POST',
   'online-status': 'POST',
@@ -198,12 +201,14 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     canUseFeature(billing, 'byoPaymentGateway') &&
     (await isOnlineOrderingEnabled(scope.storeId).catch(() => false));
   const online = scope.can('orders.manage_qr') && onlineStore;
+  const activeTables = (tables.data ?? []).some((table) => table.isActive);
   return {
     promptpay: !!promptpay,
-    tables: (tables.data ?? []).some((table) => table.isActive),
+    tables: activeTables,
     kitchen: scope.can('orders.manage_qr'),
     stationTickets: Boolean(settings.data?.autoPrintStationTickets) && (stations.data ?? []).some((station) => station.isActive && station.printerId),
     online,
+    qrAlert: scope.can('orders.manage_qr') && canUseFeature(billing, 'qrOrdering') && activeTables,
     memberCode: memberSwitch && ((loyalty && passAccess.privileges) || passAccess.grace),
     rider: scope.can('pos.use') && onlineStore,
     attendance: scope.can('attendance.clock'),
@@ -495,7 +500,7 @@ export async function nativeParity(operation: string, method: string, url: URL, 
   if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
   if (ATTENDANCE_OPERATIONS.has(operation)) {
     if (!scope.can('attendance.clock')) return fail('ไม่มีสิทธิ์ลงเวลา', 403);
-  } else if (!scope.can('pos.use') && !['kitchen-orders', 'kitchen-status', 'kitchen-reject', 'push-register', 'push-unregister'].includes(operation)) return fail('ไม่มีสิทธิ์ใช้งาน POS', 403);
+  } else if (!scope.can('pos.use') && !['kitchen-orders', 'kitchen-status', 'kitchen-reject', 'qr-pending', 'push-register', 'push-unregister'].includes(operation)) return fail('ไม่มีสิทธิ์ใช้งาน POS', 403);
   // ออเดอร์ออนไลน์/เงินปลายทาง: ตรวจสิทธิ์เดียวกับหน้าเว็บ (queueGuard) ก่อนถึง action อีกชั้น
   if (ONLINE_OPERATIONS.has(operation) && !scope.can('orders.manage_qr')) return fail('ไม่มีสิทธิ์จัดการออเดอร์ออนไลน์', 403);
 
@@ -721,6 +726,13 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       const result = await pendingOnlineOrdersAction();
       if (result.error) return fail(result.error, 403);
       const pending: NativeOnlinePending = { waiting: result.orders.length, codes: result.orders.slice(0, 5).map((order) => order.orderCode), cashHeld: result.cashHeld.map(codDto) };
+      return ok(pending);
+    }
+    case 'qr-pending': {
+      if (!scope.can('orders.manage_qr')) return fail('ไม่มีสิทธิ์จัดการออเดอร์ QR', 403);
+      // บุฟเฟต์ใช้เสียงเดิม ไม่เตือนในแอป (เหมือน dialog เว็บ)
+      const orders = (await listPendingQrOrders({ storeId: scope.storeId, userId: scope.userId, role: scope.role })).filter((order) => !order.buffet);
+      const pending: NativeQrPending = { waiting: orders.length, codes: orders.slice(0, 5).map((order) => order.orderNumber) };
       return ok(pending);
     }
     case 'online-riders': {

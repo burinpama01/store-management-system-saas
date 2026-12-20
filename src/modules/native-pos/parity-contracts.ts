@@ -9,6 +9,8 @@ export interface NativeParityConfig {
   /** ร้านเปิดพิมพ์ตั๋วครัวอัตโนมัติ + มีสถานีผูกเครื่องพิมพ์ */
   stationTickets: boolean;
   online: boolean;
+  /** เตือนออเดอร์ QR ใหม่ในแอป (เสียงยาว): ร้านใช้ QR Ordering + มีโต๊ะ + ผู้ใช้มี orders.manage_qr; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  qrAlert?: boolean;
   memberCode: boolean;
   /** หน้าคนส่ง: ร้านเปิดสั่งออนไลน์ส่งถึงบ้าน (Enterprise) + ผู้ใช้มี pos.use; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   rider?: boolean;
@@ -145,6 +147,8 @@ export interface NativeOnlineOrder {
 }
 export interface NativeCodHeld { id: string; code: string; riderUserId: string | null; riderName: string | null; amountSatang: number }
 export interface NativeOnlineQueue { orders: NativeOnlineOrder[]; cashHeld: NativeCodHeld[] }
+/** ออเดอร์ QR ที่ครัวยังไม่รับ (ไม่รวมบุฟเฟต์) — codes = เลขออเดอร์ 5 ใบแรก */
+export interface NativeQrPending { waiting: number; codes: string[] }
 export interface NativeOnlinePending { waiting: number; codes: string[]; cashHeld: NativeCodHeld[] }
 export interface NativeRider { userId: string; name: string; onShift: boolean }
 

@@ -109,15 +109,17 @@ describe("StoreOS POS app (React Native) order alert sound", () => {
     expect(readFileSync(join(root, `${app}/assets/sounds/${ORDER_ALERT_ANDROID_SOUND}.mp3`)).equals(readFileSync(join(root, "public/sounds/alert-new-order.mp3")))).toBe(true);
     const kotlin = read(`${app}/modules/order-alert/android/src/main/java/expo/modules/orderalert/OrderAlertModule.kt`);
     expect(kotlin).toContain(`LONG_CHANNEL_ID = "${LONG_ALERT_ANDROID_CHANNEL}"`);
-    expect(kotlin).toContain(`LONG_SOUND = "${ORDER_ALERT_ANDROID_SOUND}"`);
+    // ช่องเสียงยาวใช้ไฟล์ ≈29 วิ ตัวเดียวกับ .caf ของ iOS (Android 8+ ใช้เสียงของช่อง ไม่ใช่ฟิลด์ sound ใน push)
+    expect(kotlin).toContain('LONG_SOUND = "alert_long_order"');
+    expect(readFileSync(join(root, `${app}/assets/sounds/alert_long_order.mp3`)).length).toBeGreaterThan(320_000);
     // ออเดอร์อื่นในแอป POS กลับไปใช้เสียงปกติของเครื่อง
     expect(kotlin).toContain(`ORDER_CHANNEL_ID = "${ORDER_ALERT_ANDROID_CHANNEL}"`);
     expect(kotlin).toContain("RingtoneManager.TYPE_NOTIFICATION");
     expect(kotlin).toContain("IMPORTANCE_HIGH");
     const plugin = read(`${app}/plugins/with-order-alert-sound.js`);
-    expect(plugin).toContain(`'${ORDER_ALERT_ANDROID_SOUND}.mp3'`);
+    expect(plugin).toContain("path.basename(file)");
     const config = JSON.parse(read(`${app}/app.json`)) as { expo: { plugins: unknown[] } };
-    expect(config.expo.plugins).toContainEqual(["./plugins/with-order-alert-sound", { android: `./assets/sounds/${ORDER_ALERT_ANDROID_SOUND}.mp3`, ios: `./assets/sounds/${ORDER_ALERT_IOS_SOUND}` }]);
+    expect(config.expo.plugins).toContainEqual(["./plugins/with-order-alert-sound", { android: ["./assets/sounds/alert_long_order.mp3", `./assets/sounds/${ORDER_ALERT_ANDROID_SOUND}.mp3`], ios: `./assets/sounds/${ORDER_ALERT_IOS_SOUND}` }]);
   });
 });
 

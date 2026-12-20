@@ -7,10 +7,12 @@ const state = vi.hoisted(() => ({
   items: [] as Array<Record<string, unknown>>,
   orderFilters: [] as Array<[string, string, unknown]>,
   itemStationFilter: null as string[] | null,
+  itemsError: null as null | { message: string },
+  scopeCalls: 0,
 }));
 
 vi.mock("@/modules/auth/guards", () => ({ getOptionalResolvedCurrentPermissions: async () => state.authz }));
-vi.mock("@/modules/qr-ordering/kitchen-stations", () => ({ resolveKitchenStationScope: async () => state.scope }));
+vi.mock("@/modules/qr-ordering/kitchen-stations", () => ({ resolveKitchenStationScope: async () => (state.scopeCalls++, state.scope) }));
 vi.mock("@/server/integrations/supabase/server", () => ({
   createSupabaseServiceClient: async () => ({
     from: (table: string) => {
@@ -34,7 +36,7 @@ vi.mock("@/server/integrations/supabase/server", () => ({
           rows = rows.filter((r) => v.includes(r[k] as string));
           return q;
         },
-        then: (resolve: (value: unknown) => void) => resolve({ data: rows, error: null }),
+        then: (resolve: (value: unknown) => void) => resolve(table === "order_items" && state.itemsError ? { data: null, error: state.itemsError } : { data: rows, error: null }),
       };
       return q;
     },
@@ -55,6 +57,8 @@ beforeEach(() => {
   ];
   state.orderFilters = [];
   state.itemStationFilter = null;
+  state.itemsError = null;
+  state.scopeCalls = 0;
 });
 
 describe("GET /api/qr/pending", () => {
@@ -77,6 +81,18 @@ describe("GET /api/qr/pending", () => {
     const body = (await (await GET()).json()) as { orders: Array<{ id: string }> };
     expect(state.itemStationFilter).toEqual(["grill"]);
     expect(body.orders.map((o) => o.id)).toEqual(["o1"]);
+  });
+
+  it("stays quiet (no guessed buffet/station result) when the items or tables read fails", async () => {
+    state.itemsError = { message: "boom" };
+    const body = (await (await GET()).json()) as { orders: unknown[] };
+    expect(body.orders).toEqual([]);
+  });
+
+  it("skips the kitchen scope lookup when no QR order is waiting", async () => {
+    state.orders = [];
+    expect(((await (await GET()).json()) as { orders: unknown[] }).orders).toEqual([]);
+    expect(state.scopeCalls).toBe(0);
   });
 
   it("rejects anonymous users and users without orders.manage_qr", async () => {
