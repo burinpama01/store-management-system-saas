@@ -7,7 +7,7 @@ vi.mock('@/server/integrations/supabase/server', () => ({
   createSupabaseServiceClient: async () => ({ from: () => { const q: Record<string, unknown> = { select: () => q, eq: () => q, maybeSingle: m.profile }; return q; }, auth: { admin: { getUserById: m.user } } }),
 }));
 
-import { receiptExtras, storeDayStart, vatBreakdown } from '@/modules/native-pos/receipt-details';
+import { receiptExtras, receiptLoyalty, storeDayStart, vatBreakdown } from '@/modules/native-pos/receipt-details';
 import type { Order } from '@/modules/pos/types';
 
 describe('ข้อมูลเสริมใบเสร็จแอป', () => {
@@ -38,6 +38,20 @@ describe('ข้อมูลเสริมใบเสร็จแอป', () =
     const extras = await receiptExtras({ storeId: 's1', cashierId: null, createdAt: '2026-12-07T04:43:00Z', total: 60 } as Order, 'Asia/Bangkok');
     expect(extras).toEqual({ queueNumber: 96 });
     expect(m.profile).not.toHaveBeenCalled();
+  });
+  it('แต้มบนใบเสร็จ: พิมพ์เมื่อบิลได้แต้ม และคงเหลือเฉพาะเมื่อได้แต้ม (เหมือนใบเสร็จเว็บ)', () => {
+    expect(receiptLoyalty({ loyaltyPointsEarned: 12.5, loyaltyPointsBalance: 140 })).toEqual({ pointsEarned: 12.5, pointsBalance: 140 });
+    expect(receiptLoyalty({ loyaltyPointsEarned: 3 })).toEqual({ pointsEarned: 3 });
+    expect(receiptLoyalty({ loyaltyPointsEarned: 0, loyaltyPointsBalance: 140 })).toBeUndefined();
+    expect(receiptLoyalty({ loyaltyPointsBalance: 140 })).toBeUndefined();
+    expect(receiptLoyalty({ loyaltyPointsEarned: Number.NaN })).toBeUndefined();
+  });
+  it('บิลผูกลูกค้าส่งแต้มและภารกิจสะสมไปพิมพ์บนใบเสร็จแอป', async () => {
+    m.settings.mockResolvedValue({ data: null }); m.profile.mockResolvedValue({ data: null });
+    const order = { storeId: 's1', cashierId: null, createdAt: '2026-12-07T04:43:00Z', total: 60, loyaltyPointsEarned: 6, loyaltyPointsBalance: 106, missionProgress: [{ name: 'ดื่มครบ 10 แก้ว', progress: 4, targetCount: 10, completed: false }] } as Order;
+    const extras = await receiptExtras(order, 'Asia/Bangkok');
+    expect(extras.loyalty).toEqual({ pointsEarned: 6, pointsBalance: 106 });
+    expect(extras.missions).toEqual([{ name: 'ดื่มครบ 10 แก้ว', progress: '4/10', note: expect.stringContaining('ได้รางวัล') }]);
   });
   it('ดึงข้อมูลเสริมไม่ได้ก็ยังคืนค่าได้ (ใบเสร็จต้องพิมพ์ได้)', async () => {
     m.settings.mockRejectedValue(new Error('down')); m.profile.mockRejectedValue(new Error('down'));
