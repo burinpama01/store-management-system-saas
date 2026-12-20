@@ -7,7 +7,8 @@ export const FEATURES = {
   bluetoothPrinter: true,
   lanPrinter: true,
   demoMode: false,
-  serverOverride: false,
+  // debug build เท่านั้น (ทดสอบกับ dev server ในเครื่อง) — release = false เสมอ
+  serverOverride: typeof __DEV__ !== 'undefined' && __DEV__,
 } as const;
 
 export const LEGAL_LINKS = [

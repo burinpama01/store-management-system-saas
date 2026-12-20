@@ -113,3 +113,17 @@ describe('ตัวตรวจ snapshot ย้ายไป shared', () => {
     }
   });
 });
+
+describe('สำเนาในแอป POS (Metro bundle ไฟล์นอกโฟลเดอร์แอปไม่ได้)', () => {
+  it('mobile/pos-native/src/customer-display/shared ตรงกับ src/shared/customer-display ทุกไฟล์', () => {
+    for (const name of ['snapshot', 'validate', 'network-sender', 'realtime-receiver']) {
+      expect(readFileSync(`mobile/pos-native/src/customer-display/shared/${name}.ts`, 'utf8'), name).toBe(readFileSync(`src/shared/customer-display/${name}.ts`, 'utf8'));
+    }
+  });
+  it('แอปไม่ import โค้ดรันไทม์จากนอกโฟลเดอร์แอป (import type ได้)', () => {
+    for (const file of ['mobile/pos-native/src/customer-display/NetworkDisplay.tsx', 'mobile/pos-native/src/customer-display/ReceiverMode.tsx']) {
+      const runtime = (readFileSync(file, 'utf8').match(/^import (?!type ).*from '\.\.\/\.\.\/\.\.\/\.\.\/src\/.*$/gm) ?? []);
+      expect(runtime, file).toEqual([]);
+    }
+  });
+});

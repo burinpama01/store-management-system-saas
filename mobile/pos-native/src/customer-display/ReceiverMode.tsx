@@ -5,8 +5,8 @@ import { useKeepAwake } from 'expo-keep-awake';
 import { theme } from '../theme';
 import { CustomerDisplayScreen } from './CustomerDisplayScreen';
 import { publishDisplay, readDisplay, type DisplayAds } from './store';
-import { RealtimeDisplayReceiver, type SocketLike } from '../../../../src/shared/customer-display/realtime-receiver';
-import { validateCustomerDisplayMessage } from '../../../../src/shared/customer-display/validate';
+import { RealtimeDisplayReceiver, type SocketLike } from './shared/realtime-receiver';
+import { validateCustomerDisplayMessage } from './shared/validate';
 import type { CustomerDisplaySnapshot } from '../../../../src/shared/customer-display/snapshot';
 
 /**

@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeDisplayLink, NativeDisplayLinks } from '../../../../src/modules/native-pos/parity-contracts';
-import { DisplayBroadcaster } from '../../../../src/shared/customer-display/network-sender';
+import { DisplayBroadcaster } from './shared/network-sender';
 import { readDisplay, subscribeDisplay } from './store';
 import { theme } from '../theme';
 

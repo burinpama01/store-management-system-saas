@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DisplayBroadcaster, NETWORK_DEBOUNCE_MS, NETWORK_RESEND_MS, broadcastBody, snapshotKey } from '../../../src/shared/customer-display/network-sender';
+import { DisplayBroadcaster, NETWORK_DEBOUNCE_MS, NETWORK_RESEND_MS, broadcastBody, snapshotKey } from '../src/customer-display/shared/network-sender';
 import type { CustomerDisplaySnapshot } from '../../../src/shared/customer-display/snapshot';
 
 const snap = (status: CustomerDisplaySnapshot['status'], total = 75, updatedAt = '2026-12-20T00:00:00.000Z'): CustomerDisplaySnapshot => ({
