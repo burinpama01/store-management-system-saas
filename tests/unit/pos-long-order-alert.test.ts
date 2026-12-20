@@ -110,7 +110,8 @@ describe("long order alert in the StoreOS POS Windows program", () => {
     expect(dialog).toContain("const hasQrOrder = orders.some((order) => !order.buffet);");
     expect(dialog).toContain('useRepeatingAlert(Boolean(currentOrder) && (!hasQrOrder || longAlertMode === "web"), "order"');
     expect(dialog).toContain('.from("tables").select("current_session_id")');
-    expect(read("src/app/api/qr/pending/route.ts")).toContain("buffet: row.table_id ? buffetTables.has(row.table_id) : false");
+    expect(read("src/modules/qr-ordering/pending-qr-orders.ts")).toContain("buffet: row.table_id ? buffetTables.has(row.table_id) : false");
+    expect(read("src/app/api/qr/pending/route.ts")).toContain("listPendingQrOrders(");
     const notifier = read("src/app/(dashboard)/NotificationGlobalNotifier.tsx");
     expect(notifier).toContain("usePosLongAlert(toasts.some((toast) => usesLongAlert(toast.type)))");
   });
