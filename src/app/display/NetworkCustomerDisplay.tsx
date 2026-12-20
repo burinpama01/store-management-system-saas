@@ -6,11 +6,14 @@ import { CustomerDisplayScreen, type CustomerDisplaySource } from "@/app/pos/gro
 import {
   DISPLAY_POLL_MS,
   DISPLAY_TOKEN_KEY,
+  createLatestSnapshotPicker,
   fetchDisplayLink,
   idleSnapshot,
-  isStaleSnapshot,
+  isDisplaySnapshotMessage,
   type DisplayLinkInfo,
+  type DisplaySourceMode,
 } from "./display-link-client";
+import { CUSTOMER_DISPLAY_CHANNEL } from "@/shared/customer-display/snapshot";
 
 type Phase =
   | { kind: "loading" }
@@ -36,7 +39,7 @@ function writeToken(token: string | null) {
 }
 
 /** จอลูกค้าผ่านเครือข่าย: ขอรหัส → รอแคชเชียร์ใส่รหัสในแอป → รับบิลทาง Supabase Realtime */
-export function NetworkCustomerDisplay() {
+export function NetworkCustomerDisplay({ mode = "network" }: { mode?: DisplaySourceMode } = {}) {
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
 
   const connect = useCallback(async (token: string) => {
@@ -84,6 +87,7 @@ export function NetworkCustomerDisplay() {
         key={phase.link.topic}
         token={phase.token}
         link={phase.link}
+        mode={mode}
         onUnpaired={handleUnpaired}
       />
     );
@@ -105,7 +109,7 @@ export function NetworkCustomerDisplay() {
   );
 }
 
-function LinkedDisplay({ token, link, onUnpaired }: { token: string; link: DisplayLinkInfo; onUnpaired: () => void }) {
+function LinkedDisplay({ token, link, mode, onUnpaired }: { token: string; link: DisplayLinkInfo; mode: DisplaySourceMode; onUnpaired: () => void }) {
   const client = useMemo<SupabaseClient>(
     () => createClient(link.supabaseUrl, link.publishableKey, { auth: { persistSession: false, autoRefreshToken: false } }),
     [link.supabaseUrl, link.publishableKey],
@@ -114,25 +118,35 @@ function LinkedDisplay({ token, link, onUnpaired }: { token: string; link: Displ
   const source = useMemo<CustomerDisplaySource>(
     () => ({
       subscribe(onMessage) {
-        let last: { status?: unknown } | null = null;
-        let receivedAt = 0;
+        // mode "latest" (โปรแกรม Windows ที่ขายเองด้วย): รวมบิลจากหน้า POS เครื่องนี้ + เครื่องที่จับคู่ โชว์อันที่อัปเดตล่าสุด
+        const picker = createLatestSnapshotPicker<{ status?: unknown }>();
+        let shown: unknown = null;
+        const emit = (next: unknown) => {
+          if (next === shown) return;
+          shown = next;
+          onMessage(next);
+        };
+        const receive = (feed: "local" | "network", payload: unknown) => {
+          if (!isDisplaySnapshotMessage(payload)) return;
+          emit(picker.push(feed, payload, Date.now()));
+        };
         const channel = client
           .channel(link.topic, { config: { broadcast: { self: false } } })
-          .on("broadcast", { event: "snapshot" }, (message: { payload?: unknown }) => {
-            last = (message.payload ?? null) as { status?: unknown } | null;
-            receivedAt = Date.now();
-            onMessage(message.payload);
-          })
+          .on("broadcast", { event: "snapshot" }, (message: { payload?: unknown }) => receive("network", message.payload))
           .subscribe();
+        let local: BroadcastChannel | null = null;
+        if (mode === "latest" && typeof BroadcastChannel !== "undefined") {
+          local = new BroadcastChannel(CUSTOMER_DISPLAY_CHANNEL);
+          local.onmessage = (event: MessageEvent) => receive("local", event.data);
+        }
         // เครื่องขายปิดแอป/หลุดกลางบิล → จอไม่ค้างบิลเก่า
         const stale = window.setInterval(() => {
-          if (isStaleSnapshot(last, receivedAt, Date.now())) {
-            last = null;
-            onMessage(idleSnapshot());
-          }
+          const next = picker.expire(Date.now(), idleSnapshot());
+          if (next) emit(next);
         }, 15_000);
         return () => {
           window.clearInterval(stale);
+          local?.close();
           void client.removeChannel(channel);
         };
       },
@@ -145,7 +159,7 @@ function LinkedDisplay({ token, link, onUnpaired }: { token: string; link: Displ
         return result.kind === "ok" ? result.link.settings : undefined;
       },
     }),
-    [client, link.topic, token, onUnpaired],
+    [client, link.topic, token, mode, onUnpaired],
   );
 
   return <CustomerDisplayScreen adSettings={link.settings ?? null} source={source} />;

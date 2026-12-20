@@ -47,6 +47,8 @@
                     </Border>
                     <Button x:Name="DisplayButton" Style="{StaticResource TabButton}" Content="🖥  จอลูกค้า" FontSize="13" Click="OnToggleCustomerDisplay"
                             ToolTip="เปิด/ปิดจอลูกค้า (มีจอที่สอง = เต็มจอนั้น)" />
+                    <Button x:Name="DisplayOptionsButton" Style="{StaticResource TabButton}" Content="▾" FontSize="13" Click="OnDisplayOptions"
+                            ToolTip="ตั้งค่าจอลูกค้า: แสดงบิลจากเครื่องนี้ / iPad / ล่าสุด · เลือกจอ" />
                     <Button x:Name="MusicButton" Style="{StaticResource TabButton}" Content="🎵  เพลง" FontSize="13" Click="OnOpenMusic"
                             ToolTip="เครื่องเล่นเพลง + คิวขอเพลงของร้าน" />
                     <Button x:Name="MusicStopButton" Style="{StaticResource TabButton}" Content="■ หยุดเพลง" FontSize="13" Click="OnStopMusic" Visibility="Collapsed" />

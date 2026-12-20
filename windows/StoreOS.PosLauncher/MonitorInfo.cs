@@ -57,6 +57,17 @@ public static class MonitorInfo
         return list;
     }
 
+    /// <summary>จอทั้งหมดเรียงซ้าย→ขวา (บน→ล่าง) — ลำดับเดียวกับที่โชว์ในเมนู "จอ 1 / จอ 2"</summary>
+    public static IReadOnlyList<MonitorRect> Ordered() => All().OrderBy(m => m.Left).ThenBy(m => m.Top).ToList();
+
+    /// <summary>จอที่จะใช้เป็นจอลูกค้าตามที่ตั้งไว้ (ดู CustomerDisplayPrefs.PickMonitorIndex)</summary>
+    public static MonitorRect? ForCustomerDisplay(int choice, bool allowPrimary)
+    {
+        var list = Ordered();
+        var index = CustomerDisplayPrefs.PickMonitorIndex(list.Select(m => m.IsPrimary).ToList(), choice, allowPrimary);
+        return index is int i ? list[i] : null;
+    }
+
     /// <summary>จอที่ไม่ใช่จอหลัก (จอลูกค้า) — ไม่มีจอที่สอง = null</summary>
     public static MonitorRect? Secondary() => All().FirstOrDefault(m => !m.IsPrimary);
 

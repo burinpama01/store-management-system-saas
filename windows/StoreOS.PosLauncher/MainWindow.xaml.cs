@@ -1,3 +1,4 @@
+using System.Windows.Controls;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -52,6 +53,11 @@ public partial class MainWindow : Window
     /// <summary>ร้านยังไม่เปิดฟีเจอร์จอลูกค้า — ไม่เปิดเองซ้ำทุกครั้งที่เข้าหน้าขาย (กดปุ่มเองได้)</summary>
     private bool _displayFeatureOff;
     private bool _loggedIn;
+    /// <summary>แหล่งบิล/จอที่เลือกจากเมนูจอลูกค้า (display.json)</summary>
+    private CustomerDisplayPrefs _displayPrefs = CustomerDisplayPrefs.Load(PosLauncherSettings.DataRoot,
+        error => LocalLog.Write("warn", "customer_display_prefs_load", error));
+    /// <summary>ผู้ใช้กด Esc/ปิดจอเอง — ไม่เปิดเองซ้ำจนกว่าจะกดปุ่มหรือเปิดโปรแกรมใหม่</summary>
+    private bool _displayClosedByUser;
 
     public MainWindow(PosLauncherSettings settings)
     {
@@ -116,6 +122,8 @@ public partial class MainWindow : Window
 
         Navigate(PosTab.Pos);
         _probeTimer.Start();
+        // โหมดรับบิลจาก iPad / ล่าสุด: จอลูกค้าไม่ต้องรอล็อกอิน (โปรแกรมเปิดเองตอนบูตจาก Startup) — เปิดทันที
+        AutoOpenCustomerDisplay();
         // ยิงจาก thread ของระบบ ไม่ใช่ UI thread — handler ใช้ Dispatcher.InvokeAsync; ถอดตอนปิดหน้าต่างกัน leak
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         Closed += (_, _) => Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
@@ -174,7 +182,11 @@ public partial class MainWindow : Window
             }
             _lastWasAuthPage = tab == PosTab.None;
             // กลับหน้าเข้าระบบ (ออกจากระบบ/เปลี่ยนกะ) — คนถัดไปล็อกอินแล้วจอลูกค้าต้องเปิดเองอีกครั้ง
-            if (tab == PosTab.None) _loggedIn = false;
+            if (tab == PosTab.None)
+            {
+                _loggedIn = false;
+                _displayFeatureOff = false; // คนถัดไป/แพ็กเกจที่เพิ่งอัปเกรด — ตรวจฟีเจอร์ใหม่ตอนล็อกอินรอบหน้า
+            }
             if (tab != PosTab.None)
             {
                 _lastAllowedUrl = url;
@@ -409,10 +421,18 @@ public partial class MainWindow : Window
 
     // ───────────── จอลูกค้า ─────────────
 
+    private CustomerDisplaySource DisplaySource => _displayPrefs.Source;
+
+    private MonitorRect? DisplayMonitor() =>
+        MonitorInfo.ForCustomerDisplay(_displayPrefs.Monitor, CustomerDisplayPrefs.IsDisplayOnly(DisplaySource));
+
     private void AutoOpenCustomerDisplay()
     {
-        if (!_settings.CustomerDisplayAuto || _displayFeatureOff || _display is not null) return;
-        if (MonitorInfo.Secondary() is null) return;
+        if (_environment is null || _display is not null || _displayClosedByUser) return;
+        var withoutLogin = CustomerDisplayPrefs.OpensWithoutLogin(DisplaySource);
+        if (!withoutLogin && (!_settings.CustomerDisplayAuto || _displayFeatureOff || !_loggedIn)) return;
+        // เปิดเองเฉพาะเมื่อมีจอให้วางเต็มจอ (ไม่เด้งหน้าต่างทับหน้าขาย)
+        if (DisplayMonitor() is null) return;
         OpenCustomerDisplay(userRequested: false);
     }
 
@@ -424,11 +444,17 @@ public partial class MainWindow : Window
             _display.Activate();
             return;
         }
-        var monitor = MonitorInfo.Secondary();
-        if (userRequested) _displayFeatureOff = false;
-        var window = new CustomerDisplayWindow(_environment, _baseUrl + "/pos/display", _settings.Channel, monitor) { Owner = this };
+        var monitor = DisplayMonitor();
+        if (userRequested)
+        {
+            _displayFeatureOff = false;
+            _displayClosedByUser = false;
+        }
+        var url = _baseUrl + CustomerDisplayPrefs.DisplayPath(DisplaySource);
+        var window = new CustomerDisplayWindow(_environment, url, _settings.Channel, monitor) { Owner = this };
         window.ClosedBecause += reason =>
         {
+            if (reason == "esc") _displayClosedByUser = true;
             if (reason == "feature_off")
             {
                 _displayFeatureOff = true;
@@ -443,19 +469,84 @@ public partial class MainWindow : Window
         _display = window;
         DisplayButton.Content = "🖥  ปิดจอลูกค้า";
         window.Show();
-        // จอที่สองเต็มจอแล้ว — ดึงโฟกัสกลับมาที่หน้าขาย (แคชเชียร์พิมพ์/สแกนต่อได้ทันที)
-        Activate();
-        LocalLog.Write("info", "customer_display_opened", monitor is null ? "window (single screen)" : $"fullscreen {monitor.Width}x{monitor.Height} @ {monitor.Left},{monitor.Top}");
+        if (monitor is { IsPrimary: true }) window.Activate(); // จอลูกค้าอย่างเดียว: ให้กด Esc ออกได้
+        else Activate(); // จอที่สองเต็มจอแล้ว — ดึงโฟกัสกลับมาที่หน้าขาย (แคชเชียร์พิมพ์/สแกนต่อได้ทันที)
+        LocalLog.Write("info", "customer_display_opened",
+            $"source={DisplaySource} " + (monitor is null ? "window (single screen)" : $"fullscreen {monitor.Width}x{monitor.Height} @ {monitor.Left},{monitor.Top}"));
     }
 
     private void OnToggleCustomerDisplay(object sender, RoutedEventArgs e)
     {
         if (_display is not null)
         {
+            _displayClosedByUser = true;
             _display.Close();
             return;
         }
         OpenCustomerDisplay(userRequested: true);
+    }
+
+    /// <summary>เมนูตั้งค่าจอลูกค้า: แสดงบิลจาก (เครื่องนี้ / iPad / ล่าสุด) + จอที่แสดง</summary>
+    private void OnDisplayOptions(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = DisplayOptionsButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        menu.Items.Add(new MenuItem { Header = "แสดงบิลจาก", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+        void AddSource(CustomerDisplaySource source, string label)
+        {
+            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = DisplaySource == source };
+            item.Click += (_, _) => ApplyDisplayPrefs(new CustomerDisplayPrefs { Source = source, Monitor = _displayPrefs.Monitor });
+            menu.Items.Add(item);
+        }
+        AddSource(CustomerDisplaySource.Local, "เครื่องนี้ (หน้าขายในโปรแกรมนี้)");
+        AddSource(CustomerDisplaySource.Ipad, "iPad / แท็บเล็ตที่จับคู่ (เครื่องนี้เป็นจอลูกค้าอย่างเดียว)");
+        AddSource(CustomerDisplaySource.Latest, "ล่าสุด — ทั้งเครื่องนี้และ iPad");
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = "จอที่แสดง", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+        void AddMonitor(int choice, string label)
+        {
+            var item = new MenuItem { Header = label, IsCheckable = true, IsChecked = _displayPrefs.Monitor == choice };
+            item.Click += (_, _) => ApplyDisplayPrefs(new CustomerDisplayPrefs { Source = DisplaySource, Monitor = choice });
+            menu.Items.Add(item);
+        }
+        AddMonitor(0, "อัตโนมัติ (จอที่สอง ถ้ามี)");
+        var monitors = MonitorInfo.Ordered();
+        for (var i = 0; i < monitors.Count; i++)
+        {
+            var m = monitors[i];
+            AddMonitor(i + 1, $"จอ {i + 1}{(m.IsPrimary ? " (จอหลัก)" : "")} — {m.Width}×{m.Height}");
+        }
+        if (DisplaySource != CustomerDisplaySource.Local)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem
+            {
+                Header = "จับคู่: จอจะขึ้นรหัส 6 หลัก → ใส่ในแอป POS บน iPad (เมนู จอลูกค้า › จับคู่จอ)",
+                IsEnabled = false,
+            });
+        }
+        menu.IsOpen = true;
+    }
+
+    private void ApplyDisplayPrefs(CustomerDisplayPrefs next)
+    {
+        var changed = next.Source != _displayPrefs.Source || next.Monitor != _displayPrefs.Monitor;
+        if (!changed) return;
+        try
+        {
+            next.Save(PosLauncherSettings.DataRoot);
+        }
+        catch (Exception ex)
+        {
+            LocalLog.Write("error", "customer_display_prefs_save", ex.Message);
+            ShowNotice("บันทึกค่าจอลูกค้าไม่สำเร็จ — ใช้ค่าใหม่ได้จนกว่าจะปิดโปรแกรม");
+        }
+        LocalLog.Write("info", "customer_display_prefs", $"source={next.Source} monitor={next.Monitor}");
+        _displayPrefs = next;
+        var wasOpen = _display is not null;
+        _display?.Close();
+        _displayClosedByUser = false;
+        if (wasOpen) OpenCustomerDisplay(userRequested: true);
+        else AutoOpenCustomerDisplay();
     }
 
     /// <summary>เสียบ/ถอดจอ หรือเปลี่ยนความละเอียด — ย้าย/เปิด/ปิดจอลูกค้าตาม</summary>
@@ -463,11 +554,11 @@ public partial class MainWindow : Window
     {
         Dispatcher.InvokeAsync(() =>
         {
-            var secondary = MonitorInfo.Secondary();
-            if (secondary is not null)
+            var target = DisplayMonitor();
+            if (target is not null)
             {
-                if (_display is not null) _display.MoveTo(secondary);
-                else if (_loggedIn) AutoOpenCustomerDisplay();
+                if (_display is not null) _display.MoveTo(target);
+                else AutoOpenCustomerDisplay();
             }
             else if (_display is not null && _display.WindowStyle == WindowStyle.None)
             {

@@ -10,7 +10,7 @@ vi.mock('@/modules/ad-self-serve/server', () => ({ withLiveStoreAds: m.ads, serv
 vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log }));
 
 import { isCustomerDisplayQrImage, validateCustomerDisplayMessage } from '@/modules/grocery-pos/customer-display';
-import { fetchDisplayLink, idleSnapshot, isStaleSnapshot, DISPLAY_STALE_MS } from '@/app/display/display-link-client';
+import { createLatestSnapshotPicker, fetchDisplayLink, isDisplaySnapshotMessage, idleSnapshot, isStaleSnapshot, parseDisplaySourceMode, DISPLAY_STALE_MS } from '@/app/display/display-link-client';
 import { GET as linkRoute } from '@/app/api/customer-display/link/route';
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -109,5 +109,50 @@ describe('public routes', () => {
     expect(sql).toContain('revoke all on public.customer_display_links from anon, authenticated');
     expect(sql).toContain('display_secret_hash text not null check (length(display_secret_hash) = 64)');
     expect(sql).toContain("topic ~ '^cd-[A-Za-z0-9_-]{40,64}$'");
+  });
+});
+
+describe('E3W: จอรวมบิลเครื่องนี้ + เครื่องที่จับคู่ (source=latest)', () => {
+  const snap = (status: string, total = 0) => ({ status, total });
+  it('isDisplaySnapshotMessage: รับเฉพาะช่องบิลจอลูกค้า', () => {
+    expect(isDisplaySnapshotMessage({ channel: 'storeos:grocery-pos:customer-display', status: 'scanning' })).toBe(true);
+    expect(isDisplaySnapshotMessage({ channel: 'other', status: 'scanning' })).toBe(false);
+    expect(isDisplaySnapshotMessage({ status: 'scanning' })).toBe(false);
+    expect(isDisplaySnapshotMessage(null)).toBe(false);
+  });
+  it('parseDisplaySourceMode: latest เท่านั้นที่เปิดโหมดรวม ค่าอื่น = network', () => {
+    expect(parseDisplaySourceMode('latest')).toBe('latest');
+    expect(parseDisplaySourceMode(undefined)).toBe('network');
+    expect(parseDisplaySourceMode(['latest'])).toBe('network');
+    expect(parseDisplaySourceMode('local')).toBe('network');
+  });
+  it('โชว์บิลที่ยังไม่ว่างและอัปเดตล่าสุด; อีกเครื่องว่างไม่ทับบิลที่กำลังขาย', () => {
+    const p = createLatestSnapshotPicker<{ status?: unknown; total?: number }>();
+    const ipad = snap('scanning', 75);
+    expect(p.push('network', ipad, 1000)).toBe(ipad);
+    // เครื่องนี้ส่ง "ว่าง" ทีหลัง → ยังโชว์บิล iPad
+    expect(p.push('local', snap('idle'), 2000)).toBe(ipad);
+    // เครื่องนี้เริ่มขาย (ใหม่กว่า) → โชว์เครื่องนี้
+    const here = snap('checkout', 120);
+    expect(p.push('local', here, 3000)).toBe(here);
+    // iPad อัปเดตทีหลัง → กลับไปโชว์ iPad
+    const ipad2 = snap('scanning', 150);
+    expect(p.push('network', ipad2, 4000)).toBe(ipad2);
+    // ทั้งสองว่าง → ว่าง
+    p.push('local', snap('idle'), 5000);
+    const idle = snap('idle');
+    expect(p.push('network', idle, 6000)).toBe(idle);
+  });
+  it('แหล่งที่เงียบเกินเวลา (เครื่องขายหลุด) ถือว่าว่าง และกลับไปโชว์อีกแหล่ง', () => {
+    const p = createLatestSnapshotPicker<{ status?: unknown }>();
+    const here = snap('scanning');
+    p.push('local', here, 0);
+    const ipad = snap('scanning');
+    p.push('network', ipad, 1000);
+    const idle = snap('idle');
+    // iPad (ใหม่กว่า) หลุด → กลับไปที่เครื่องนี้ ซึ่งก็เงียบเกินแล้วเหมือนกัน → ว่าง
+    expect(p.expire(1000 + DISPLAY_STALE_MS + 1, idle)).toBe(idle);
+    // ไม่มีอะไรเปลี่ยน = null
+    expect(p.expire(1000 + DISPLAY_STALE_MS + 2, idle)).toBeNull();
   });
 });
