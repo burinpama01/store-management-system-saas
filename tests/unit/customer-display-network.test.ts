@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ resolve: vi.fn(), billing: vi.fn(), settings: vi.fn(), ads: vi.fn(), log: vi.fn(), canUse: vi.fn() }));
+const m = vi.hoisted(() => ({ resolve: vi.fn(), billing: vi.fn(), settings: vi.fn(), ads: vi.fn(), log: vi.fn(), canUse: vi.fn(), serviceDb: { service: true } }));
 vi.mock('@/modules/customer-display-link/service', () => ({ resolveDisplayToken: m.resolve }));
 vi.mock('@/modules/billing/billing-service', () => ({ getOrganizationBillingState: m.billing }));
 vi.mock('@/modules/billing/types', () => ({ DEFAULT_BILLING_STATE: {}, canUseFeature: m.canUse }));
 vi.mock('@/modules/settings/repository', () => ({ getCustomerDisplaySettings: m.settings }));
-vi.mock('@/modules/ad-self-serve/server', () => ({ withLiveStoreAds: m.ads }));
+vi.mock('@/modules/ad-self-serve/server', () => ({ withLiveStoreAds: m.ads, serviceDb: async () => m.serviceDb }));
 vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log }));
 
 import { isCustomerDisplayQrImage, validateCustomerDisplayMessage } from '@/modules/grocery-pos/customer-display';
@@ -83,6 +83,8 @@ describe('GET /api/customer-display/link', () => {
     expect(okRes.status).toBe(200);
     const body = await okRes.json();
     expect(body).toMatchObject({ topic: 'cd-x', settings: { adEnabled: true } });
+    // จอไม่มี session → ต้องอ่าน settings ผ่าน service client ไม่งั้น RLS ตัดโฆษณาทิ้ง
+    expect(m.settings).toHaveBeenCalledWith('s', 'o', m.serviceDb);
     expect(okRes.headers.get('cache-control')).toBe('no-store');
     m.settings.mockResolvedValue({ data: null, error: { message: 'x' } });
     const kept = await (await linkRoute(req('good'))).json();

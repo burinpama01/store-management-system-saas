@@ -114,7 +114,7 @@ export function NetworkDisplaySettings({ featureOn, base, links, deviceId: id, r
   };
   return <View style={st.card}>
     <Text style={st.title}>จอลูกค้าผ่านเครือข่าย</Text>
-    <Text style={st.muted}>ใช้คอมพิวเตอร์ แท็บเล็ต หรือทีวีที่มีเบราว์เซอร์เป็นจอลูกค้า: เปิด {base.replace(/^https?:\/\//, '')}/display บนเครื่องนั้น แล้วพิมพ์รหัสที่ขึ้นบนจอ</Text>
+    <Text style={st.muted}>ใช้คอมพิวเตอร์ แท็บเล็ต หรือทีวีที่มีเบราว์เซอร์เป็นจอลูกค้า: เปิด {base.replace(/^https?:\/\//, '')}/display บนเครื่องนั้น แล้วพิมพ์รหัส 6 ตัวที่ขึ้นบนจอลงช่องด้านล่าง กด “จับคู่” — จอจะแสดงบิลจากเครื่องนี้และโฆษณาของร้าน</Text>
     <View style={st.row}>
       <TextInput accessibilityLabel="รหัสจากจอลูกค้า" placeholder="เช่น ABC-DEF" autoCapitalize="characters" autoCorrect={false} maxLength={7} value={code} onChangeText={setCode} editable={!busy} style={st.input} onSubmitEditing={() => void pair()} returnKeyType="done" />
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy || compact.length !== 6 || !id }} disabled={busy || compact.length !== 6 || !id} onPress={() => void pair()} style={[st.button, (busy || compact.length !== 6 || !id) && { opacity: 0.5 }]}><Text style={st.buttonText}>จับคู่</Text></Pressable>
@@ -128,6 +128,7 @@ export function NetworkDisplaySettings({ featureOn, base, links, deviceId: id, r
       <Pressable accessibilityRole="button" accessibilityLabel={`ยกเลิกจอ ${link.label ?? ''}`} disabled={busy} onPress={() => void unlink(link)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}><Text style={st.danger}>ยกเลิก</Text></Pressable>
     </View>)}
     <Text style={st.small}>ต้องมีอินเทอร์เน็ตทั้งสองเครื่อง · บิลส่งตรงไปที่จอ ไม่ผ่านการบันทึก · จับคู่ได้ไม่เกิน 5 จอต่อเครื่อง</Text>
+    <Text style={st.small}>ย้ายจอไปร้าน/สาขาอื่น: กด “ยกเลิก” ที่จอนั้นด้านบน จอจะขึ้นรหัสใหม่ แล้วให้เครื่องของร้านใหม่พิมพ์รหัสนั้น</Text>
   </View>;
 }
 

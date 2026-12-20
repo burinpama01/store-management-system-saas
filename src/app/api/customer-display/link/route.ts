@@ -6,7 +6,7 @@ import { resolveDisplayToken } from "@/modules/customer-display-link/service";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { canUseFeature, DEFAULT_BILLING_STATE } from "@/modules/billing/types";
 import { getCustomerDisplaySettings } from "@/modules/settings/repository";
-import { withLiveStoreAds } from "@/modules/ad-self-serve/server";
+import { serviceDb, withLiveStoreAds } from "@/modules/ad-self-serve/server";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { nativeDisplayAds } from "@/modules/customer-display-link/native-ads";
 
@@ -24,7 +24,8 @@ export async function GET(request: Request) {
     if (!canUseFeature(billing, "customerDisplay")) {
       return NextResponse.json({ error: "feature_locked" }, { status: 403, headers: NO_STORE });
     }
-    const res = await getCustomerDisplaySettings(link.storeId, link.organizationId);
+    // จอไม่มี session ผู้ใช้ → อ่านผ่าน service client (เหมือนหน้าลงโฆษณาสาธารณะ) ไม่งั้น RLS ตัดจนไม่มีโฆษณา
+    const res = await getCustomerDisplaySettings(link.storeId, link.organizationId, await serviceDb());
     // อ่านโฆษณาไม่ได้ = ส่ง settings: undefined → จอใช้โฆษณาเดิมต่อ (ไม่ทำให้จอว่าง)
     const settings = res.error ? undefined : await withLiveStoreAds(res.data, link.storeId, link.organizationId);
     return NextResponse.json(

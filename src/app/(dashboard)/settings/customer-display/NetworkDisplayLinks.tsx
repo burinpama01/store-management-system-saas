@@ -105,6 +105,7 @@ export function NetworkDisplayLinks({ links, origin }: { links: StoreDisplayLink
         </ul>
       )}
       <p className="text-xs text-[var(--muted)]">ต้องมีอินเทอร์เน็ตทั้งสองเครื่อง · บิลส่งตรงไปที่จอ ไม่ถูกบันทึก · จอเห็นเฉพาะบิลปัจจุบันและโฆษณาของร้าน</p>
+      <p className="text-xs text-[var(--muted)]">ย้ายจอไปร้าน/สาขาอื่น: กด “ยกเลิกจอนี้” ด้านบน จอจะขึ้นรหัสใหม่ แล้วให้ร้านใหม่พิมพ์รหัสนั้นในแอปหรือหน้านี้</p>
     </section>
   );
 }

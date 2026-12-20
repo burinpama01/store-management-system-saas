@@ -241,9 +241,10 @@ function PairingScreen({ onPaired }: { onPaired: (token: string) => void }) {
         <ol className="mx-auto max-w-xl space-y-2 text-left text-xl text-slate-200">
           <li>1. เปิดแอป StoreOS POS บน iPad / มือถือ ที่ใช้ขาย</li>
           <li>2. ไปที่ เพิ่มเติม → ตั้งค่า → จอลูกค้าผ่านเครือข่าย</li>
-          <li>3. พิมพ์รหัสด้านบน แล้วกด “จับคู่”</li>
+          <li>3. พิมพ์รหัสด้านบน แล้วกด “จับคู่” — จอนี้จะแสดงบิลและโฆษณาของร้านนั้นทันที</li>
         </ol>
         <p className="text-base text-slate-400">รหัสเปลี่ยนเองทุก 10 นาที · จับคู่ครั้งเดียว เครื่องนี้จำไว้ · กด F11 เพื่อเต็มจอ</p>
+        <p className="mx-auto max-w-xl text-base text-slate-400">ย้ายจอไปร้าน/สาขาอื่น: กด “ยกเลิก” จอนี้ในแอปของร้านเดิม (หรือหลังร้าน → ตั้งค่าจอลูกค้า) แล้วจอจะขึ้นรหัสใหม่ ให้ร้านใหม่พิมพ์รหัสนั้น</p>
       </div>
     </main>
   );
