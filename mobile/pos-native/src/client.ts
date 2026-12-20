@@ -1,5 +1,12 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { FEATURES } from './features';
+
+/** debug build เท่านั้น: ยอม http ไปเครื่องตัวเอง (dev server ในคอม / emulator 10.0.2.2) — release ต้อง https เสมอ */
+export function allowedBaseProtocol(url: URL, devOverride: boolean = FEATURES.serverOverride): boolean {
+  if (url.protocol === 'https:') return true;
+  return devOverride && url.protocol === 'http:' && ['10.0.2.2', 'localhost', '127.0.0.1'].includes(url.hostname);
+}
 export type Session = { base: string; token: string; refreshToken: string; userId: string; expiresAt: number; supabaseUrl: string; publishableKey: string };
 const SESSION_KEY = 'storeos.native.session.v1';
 let sessionGeneration = 0;
@@ -60,7 +67,7 @@ async function refreshSession(session: Session) {
 export async function login(baseInput: string, email: string, password: string): Promise<Session> {
   if (Platform.OS === 'web') throw new Error('เปิดโหมดสาธิตบนเว็บ หรือใช้แอป iOS/Android เพื่อเข้าสู่ระบบ');
   const url = new URL(baseInput.trim());
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== '')) throw new Error('ใช้ HTTPS origin ของ StoreOS เช่น https://your-store.example');
+  if (!allowedBaseProtocol(url) || url.username || url.password || url.search || url.hash || (url.pathname !== '/' && url.pathname !== '')) throw new Error('ใช้ HTTPS origin ของ StoreOS เช่น https://your-store.example');
   const base = url.origin;
   const config = await responseJson<{ supabaseUrl: string; publishableKey: string }>(await fetch(`${base}/api/mobile/pos/config`, { signal: AbortSignal.timeout(15000) }));
   if (new URL(config.supabaseUrl).protocol !== 'https:') throw new Error('ปลายทางเข้าสู่ระบบไม่ปลอดภัย');

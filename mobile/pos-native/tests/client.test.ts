@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 const secure = vi.hoisted(() => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn(), deleteItemAsync: vi.fn() }));
 vi.mock('expo-secure-store', () => secure);
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }));
@@ -59,4 +59,15 @@ it('finishes logout after an already running secure write without sending checko
   const logout = saveSession(null); finishWrite(); await Promise.all([rejected, logout]);
   expect(secure.deleteItemAsync).toHaveBeenCalledTimes(1);
   expect(s.token).toBe('old'); expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+describe('allowedBaseProtocol (http เฉพาะ debug + เครื่องตัวเอง)', () => {
+  it('release ต้อง https · debug ยอม http เฉพาะ 10.0.2.2/localhost/127.0.0.1', async () => {
+    const { allowedBaseProtocol } = await import('../src/client');
+    expect(allowedBaseProtocol(new URL('https://store-os-manage.vercel.app'), false)).toBe(true);
+    expect(allowedBaseProtocol(new URL('http://10.0.2.2:3200'), false)).toBe(false);
+    expect(allowedBaseProtocol(new URL('http://10.0.2.2:3200'), true)).toBe(true);
+    expect(allowedBaseProtocol(new URL('http://localhost:3200'), true)).toBe(true);
+    expect(allowedBaseProtocol(new URL('http://evil.example'), true)).toBe(false);
+  });
 });
