@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS } from '../src/domain/customer-display';
+import { displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS, keepPendingDisplayPayment } from '../src/domain/customer-display';
 
 const lines = [
   { name: 'ลาเต้', quantity: 2, unitSatang: 7500, choiceLabel: 'เย็น · หวานน้อย' },
@@ -46,4 +46,28 @@ it('idle ads: images only, https only (videos wait for a player in the app)', as
   ] };
   expect(displayImageSlides(ads).map(s => s.id)).toEqual(['a']);
   expect(displayImageSlides(null)).toEqual([]);
+});
+
+it('network receiver keeps the shown QR when the POS re-sends checkout without it at the same total', () => {
+  const base = { channel: 'storeos:grocery-pos:customer-display' as const, items: [], subtotal: 110, discount: 0, updatedAt: 't' };
+  const payment = { method: 'qr_promptpay' as const, amount: 110, promptPayPayload: '000201', imageUri: 'data:image/png;base64,AAAA' };
+  const withQr = { ...base, status: 'checkout' as const, total: 110, payment };
+  const resend = { ...base, status: 'checkout' as const, total: 110 };
+  expect(keepPendingDisplayPayment(withQr, resend).payment).toEqual(payment);
+  // ยอดเปลี่ยน = QR เดิมใช้ไม่ได้แล้ว
+  expect(keepPendingDisplayPayment(withQr, { ...resend, total: 165 }).payment).toBeUndefined();
+  // กลับไปสแกนสินค้า/ว่าง = ไม่แนบ QR
+  expect(keepPendingDisplayPayment(withQr, { ...base, status: 'scanning', total: 110 }).payment).toBeUndefined();
+  // ก่อนหน้าไม่ใช่ checkout = ไม่มี QR ให้คง
+  expect(keepPendingDisplayPayment({ ...base, status: 'scanning', total: 110 }, resend).payment).toBeUndefined();
+});
+
+it('network receiver keeps the QR image when a payload-only resend of the same QR arrives', () => {
+  const base = { channel: 'storeos:grocery-pos:customer-display' as const, items: [], subtotal: 110, discount: 0, updatedAt: 't' };
+  const withImage = { method: 'qr_promptpay' as const, amount: 110, promptPayPayload: '000201', imageUri: 'data:image/png;base64,AAAA' };
+  const prev = { ...base, status: 'checkout' as const, total: 110, payment: withImage };
+  const payloadOnly = { ...base, status: 'checkout' as const, total: 110, payment: { method: 'qr_promptpay' as const, amount: 110, promptPayPayload: '000201' } };
+  expect(keepPendingDisplayPayment(prev, payloadOnly).payment?.imageUri).toBe(withImage.imageUri);
+  // QR ใหม่ (payload ต่าง) = ไม่เอารูปเก่ามาใช้
+  expect(keepPendingDisplayPayment(prev, { ...payloadOnly, payment: { ...payloadOnly.payment, promptPayPayload: '000299' } }).payment?.imageUri).toBeUndefined();
 });

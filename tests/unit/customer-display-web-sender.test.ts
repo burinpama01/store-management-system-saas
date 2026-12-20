@@ -13,7 +13,8 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { GET } from '@/app/api/pos/customer-display/links/route';
 import { pairWebDisplayAction, revokeStoreDisplayLinkAction } from '@/app/(dashboard)/settings/customer-display/display-link-actions';
-import { webDisplayDeviceId, WEB_DISPLAY_DEVICE_KEY } from '@/modules/grocery-pos/network-display';
+import { promptPayQrImage, webDisplayDeviceId, WEB_DISPLAY_DEVICE_KEY } from '@/modules/grocery-pos/network-display';
+import { isCustomerDisplayQrImage } from '@/shared/customer-display/validate';
 
 const ctx = { storeId: 's1', organizationId: 'o1' };
 const allow = (can = true) => m.perms.mockResolvedValue({ ctx, resolved: { can: () => can } });
@@ -88,5 +89,15 @@ describe('เว็บ POS ส่งบิลไปจอผ่านเคร�
     const page = readFileSync('src/app/(dashboard)/settings/customer-display/page.tsx', 'utf8');
     expect(page).toContain('<NetworkDisplayLinks');
     expect(page).toContain('listStoreDisplayLinks');
+  });
+});
+
+describe('promptPayQrImage (แอปที่เป็นจอวาด QR จาก payload เองไม่ได้)', () => {
+  it('สร้าง PNG data URI ที่ผ่านเกณฑ์รูป QR ของจอ และใช้แคชเมื่อ payload เดิม', async () => {
+    const payload = '00020101021229370016A000000677010111011300665500160465802TH530376454061100.006304ABCD';
+    const first = await promptPayQrImage(payload);
+    expect(first).toMatch(/^data:image\/png;base64,/);
+    expect(isCustomerDisplayQrImage(first)).toBe(true);
+    expect(await promptPayQrImage(payload)).toBe(first);
   });
 });

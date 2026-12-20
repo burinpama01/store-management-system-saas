@@ -46,3 +46,19 @@ export function nativeDisplaySnapshot(input: {
 export function displayImageSlides(ads: { slides: ReadonlyArray<{ id: string; mediaType: 'image' | 'video'; url: string; fit: 'cover' | 'contain' }> } | null | undefined) {
   return (ads?.slides ?? []).filter(slide => slide.mediaType === 'image' && /^https:\/\//i.test(slide.url));
 }
+
+/**
+ * จอรับผ่านเครือข่าย: POS ส่ง checkout ซ้ำโดยไม่มี QR (เช่น หน้าขาย re-render หรือผูกสมาชิกหลังโชว์ QR)
+ * ยอดเท่าเดิม = คง QR เดิมไว้ (กติกาเดียวกับจอเว็บ resolveCustomerDisplayPaymentTransition) · ยอดเปลี่ยน/สถานะอื่น = ใช้ของใหม่
+ */
+export function keepPendingDisplayPayment(prev: CustomerDisplaySnapshot | null, next: CustomerDisplaySnapshot): CustomerDisplaySnapshot {
+  if (next.status !== 'checkout') return next;
+  const pending = prev?.status === 'checkout' ? prev.payment : undefined;
+  if (!pending || Math.abs(next.total - pending.amount) >= 0.005) return next;
+  if (!next.payment) return { ...next, payment: pending };
+  // เว็บส่ง payload ก่อน แล้วตามด้วยรูป QR — รอบที่มีแค่ payload เดิมอย่าทำให้รูปที่โชว์อยู่หาย
+  if (!next.payment.imageUri && pending.imageUri && next.payment.promptPayPayload === pending.promptPayPayload && Math.abs(next.payment.amount - pending.amount) < 0.005) {
+    return { ...next, payment: { ...next.payment, imageUri: pending.imageUri } };
+  }
+  return next;
+}

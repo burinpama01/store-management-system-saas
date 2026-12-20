@@ -78,6 +78,33 @@ export function pushNetworkDisplaySnapshot(snapshot: CustomerDisplaySnapshot) {
   lastSnapshot = snapshot;
   start();
   sender?.push(snapshot);
+  // จอที่เป็นแอป POS วาด QR จาก payload เองไม่ได้ (อ่านแค่รูป imageUri) → แนบรูป QR ที่สร้างจาก payload ตามไปอีกรอบ
+  const payload = snapshot.payment?.promptPayPayload?.trim();
+  if (snapshot.payment && payload && !snapshot.payment.imageUri) {
+    void promptPayQrImage(payload).then((imageUri) => {
+      // บิลเปลี่ยนไปแล้วระหว่างสร้างรูป = ทิ้ง ไม่ส่งของเก่าทับ
+      if (!imageUri || lastSnapshot !== snapshot || !snapshot.payment) return;
+      const withImage: CustomerDisplaySnapshot = { ...snapshot, payment: { ...snapshot.payment, imageUri } };
+      lastSnapshot = withImage;
+      sender?.push(withImage);
+    });
+  }
+}
+
+let qrCache: { payload: string; imageUri: string } | null = null;
+
+/** PNG data URI ของ QR พร้อมเพย์ (เล็ก ~2–5KB ผ่านเกณฑ์ isCustomerDisplayQrImage) · สร้างไม่ได้ = null */
+export async function promptPayQrImage(payload: string): Promise<string | null> {
+  if (qrCache?.payload === payload) return qrCache.imageUri;
+  try {
+    const QRCode = await import("qrcode");
+    const imageUri = await QRCode.toDataURL(payload, { width: 360, margin: 2, errorCorrectionLevel: "M" });
+    if (!/^data:image\/png;base64,/.test(imageUri)) return null;
+    qrCache = { payload, imageUri };
+    return imageUri;
+  } catch {
+    return null;
+  }
 }
 
 /** หลังร้านจับคู่จอกับเบราว์เซอร์นี้แล้ว — ให้ POS ที่เปิดอยู่ในแท็บอื่นของเบราว์เซอร์เดียวกันรู้ตอนกลับมาดูแท็บ */

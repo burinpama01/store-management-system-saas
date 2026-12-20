@@ -7,6 +7,7 @@ import { CustomerDisplayScreen } from './CustomerDisplayScreen';
 import { publishDisplay, readDisplay, type DisplayAds } from './store';
 import { RealtimeDisplayReceiver, type SocketLike } from './shared/realtime-receiver';
 import { validateCustomerDisplayMessage } from './shared/validate';
+import { keepPendingDisplayPayment } from '../domain/customer-display';
 import type { CustomerDisplaySnapshot } from '../../../../src/shared/customer-display/snapshot';
 
 /**
@@ -130,7 +131,7 @@ export function ReceiverMode({ base, onExit }: { base: string; onExit: () => voi
       supabaseUrl: current.supabaseUrl,
       publishableKey: current.publishableKey,
       topic,
-      onSnapshot: (payload) => { if (!validateCustomerDisplayMessage(payload)) return; snapshot = payload; receivedAt = Date.now(); render(); },
+      onSnapshot: (payload) => { if (!validateCustomerDisplayMessage(payload)) return; snapshot = keepPendingDisplayPayment(snapshot, payload); receivedAt = Date.now(); render(); },
       onStatus: (status) => setConnected(status === 'connected'),
     }, {
       createSocket: (url) => new WebSocket(url) as unknown as SocketLike,
@@ -178,9 +179,10 @@ export function ReceiverMode({ base, onExit }: { base: string; onExit: () => voi
       {phase.kind === 'loading' && <ActivityIndicator color={theme.primary} size="large" />}
       {phase.kind === 'pairing' && <>
         <Text style={s.label}>รหัสจับคู่</Text>
-        {phase.code ? <Text accessibilityLabel={`รหัส ${phase.code.split('').join(' ')}`} style={s.code}>{phase.code}</Text> : <ActivityIndicator color={theme.primary} size="large" />}
+        {phase.code ? <Text accessibilityLabel={`รหัส ${phase.code.split('').join(' ')}`} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} style={s.code}>{phase.code}</Text> : <ActivityIndicator color={theme.primary} size="large" />}
         <Text style={s.help}>ในแอป StoreOS POS เครื่องที่ใช้ขาย: เพิ่มเติม → ตั้งค่า → จอลูกค้าผ่านเครือข่าย แล้วพิมพ์รหัสนี้</Text>
         <Text style={s.hint}>หรือในหน้าหลังร้าน: ตั้งค่า → จอลูกค้า (สำหรับเว็บ POS) · รหัสเปลี่ยนเองทุก 10 นาที</Text>
+        <Text style={s.hint}>ย้ายจอไปร้าน/สาขาอื่น: ให้ร้านเดิมกด “ยกเลิก” จอนี้ จอจะกลับมาขึ้นรหัสใหม่ แล้วให้ร้านใหม่พิมพ์รหัสนั้น</Text>
         {phase.error && <Text accessibilityRole="alert" style={s.error}>{phase.error}</Text>}
       </>}
       {phase.kind === 'locked' && <Text style={s.help}>แพ็กเกจของร้านยังไม่เปิดจอลูกค้า ติดต่อเจ้าของร้าน</Text>}
@@ -204,7 +206,7 @@ const s = StyleSheet.create({
   center: { alignItems: 'center', justifyContent: 'center', padding: 32, gap: 18 },
   brand: { fontSize: 22, fontWeight: '700', color: theme.primary },
   label: { fontSize: 18, color: '#475467' },
-  code: { fontSize: 88, fontWeight: '800', letterSpacing: 10, color: '#101828', fontVariant: ['tabular-nums'] },
+  code: { alignSelf: 'stretch', textAlign: 'center', fontSize: 88, fontWeight: '800', letterSpacing: 6, color: '#101828', fontVariant: ['tabular-nums'] },
   help: { fontSize: 18, color: '#344054', textAlign: 'center', maxWidth: 620 },
   hint: { fontSize: 15, color: '#667085', textAlign: 'center', maxWidth: 620 },
   error: { fontSize: 16, color: '#b42318' },
