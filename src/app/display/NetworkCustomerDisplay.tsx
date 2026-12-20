@@ -225,26 +225,26 @@ function PairingScreen({ onPaired }: { onPaired: (token: string) => void }) {
   }, [state, onPaired]);
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 p-8 text-white">
-      <div className="w-full max-w-3xl space-y-8 text-center">
+    <main className="flex min-h-dvh items-center justify-center bg-slate-950 p-5 text-white sm:p-8">
+      <div className="w-full max-w-3xl space-y-5 text-center sm:space-y-8">
         <div className="space-y-2">
           <p className="text-lg text-slate-300">StoreOS · จอลูกค้า</p>
-          <h1 className="text-4xl font-bold">ใช้เครื่องนี้เป็นจอลูกค้า</h1>
+          <h1 className="text-2xl font-bold sm:text-4xl">ใช้เครื่องนี้เป็นจอลูกค้า</h1>
         </div>
-        <div className="rounded-3xl bg-white/10 px-8 py-10">
+        <div className="rounded-3xl bg-white/10 px-4 py-6 sm:px-8 sm:py-10">
           <p className="text-xl text-slate-300">รหัสจับคู่</p>
-          <p className="mt-2 font-mono text-7xl font-bold tracking-[0.2em]" aria-live="polite">
+          <p className="mt-2 whitespace-nowrap font-mono text-5xl font-bold tracking-[0.12em] sm:text-7xl sm:tracking-[0.2em]" aria-live="polite">
             {state?.code ?? "…"}
           </p>
           {error ? <p className="mt-4 text-lg text-amber-300">{error}</p> : null}
         </div>
-        <ol className="mx-auto max-w-xl space-y-2 text-left text-xl text-slate-200">
+        <ol className="mx-auto max-w-xl space-y-2 text-left text-base text-slate-200 sm:text-xl">
           <li>1. เปิดแอป StoreOS POS บน iPad / มือถือ ที่ใช้ขาย</li>
           <li>2. ไปที่ เพิ่มเติม → ตั้งค่า → จอลูกค้าผ่านเครือข่าย</li>
           <li>3. พิมพ์รหัสด้านบน แล้วกด “จับคู่” — จอนี้จะแสดงบิลและโฆษณาของร้านนั้นทันที</li>
         </ol>
-        <p className="text-base text-slate-400">รหัสเปลี่ยนเองทุก 10 นาที · จับคู่ครั้งเดียว เครื่องนี้จำไว้ · กด F11 เพื่อเต็มจอ</p>
-        <p className="mx-auto max-w-xl text-base text-slate-400">ย้ายจอไปร้าน/สาขาอื่น: กด “ยกเลิก” จอนี้ในแอปของร้านเดิม (หรือหลังร้าน → ตั้งค่าจอลูกค้า) แล้วจอจะขึ้นรหัสใหม่ ให้ร้านใหม่พิมพ์รหัสนั้น</p>
+        <p className="text-sm text-slate-400 sm:text-base">รหัสเปลี่ยนเองทุก 10 นาที · จับคู่ครั้งเดียว เครื่องนี้จำไว้ · กด F11 เพื่อเต็มจอ</p>
+        <p className="mx-auto max-w-xl text-sm text-slate-400 sm:text-base">ย้ายจอไปร้าน/สาขาอื่น: กด “ยกเลิก” จอนี้ในแอปของร้านเดิม (หรือหลังร้าน → ตั้งค่าจอลูกค้า) แล้วจอจะขึ้นรหัสใหม่ ให้ร้านใหม่พิมพ์รหัสนั้น</p>
       </div>
     </main>
   );

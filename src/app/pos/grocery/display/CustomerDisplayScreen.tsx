@@ -293,6 +293,12 @@ export function CustomerDisplayScreen({
 
 
   const items = snapshot?.items ?? [];
+  // รายการยาวเกินกรอบ → เลื่อนให้เห็นรายการล่าสุดเสมอ (จอลูกค้าไม่มีคนเลื่อนเอง)
+  const listRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [items.length]);
   // QR ยังโชว์ต่อแม้ POS ส่ง checkout ซ้ำโดยไม่มี QR (ยอดเท่าเดิม)
   const payment = snapshot?.status === "checkout" ? (snapshot.payment ?? pendingPayment ?? undefined) : undefined;
   const idleAdEligible = Boolean(fullscreenSlot) && !payment && !paidFlash && canEnterCustomerDisplayIdleAd(snapshot);
@@ -349,7 +355,7 @@ export function CustomerDisplayScreen({
             ) : null}
           </section>
 
-          <section className="customer-display-list">
+          <section ref={listRef} className="customer-display-list">
             {items.length === 0 ? <p className="customer-display-empty">ยังไม่มีสินค้า</p> : null}
             {items.map((item, index) => (
               <div className="customer-display-item" key={`${item.name}-${index}`}>
@@ -457,15 +463,21 @@ export function CustomerDisplayScreen({
 
       <style jsx>{`
         .customer-display {
-          min-height: 100vh;
+          /* จอลูกค้าห้ามเลื่อนทั้งหน้า: สูงเท่าจอพอดี รายการสินค้าเลื่อนในกรอบเอง (ยอดรวม/โฆษณาไม่หลุดจอ) */
+          height: 100vh;
+          height: 100dvh;
+          overflow: hidden;
+          box-sizing: border-box;
           background: var(--color-bg);
           color: var(--color-text-primary);
           padding: 24px;
         }
         .customer-display-layout {
-          min-height: calc(100vh - 48px);
+          height: 100%;
+          min-height: 0;
           display: grid;
           grid-template-columns: minmax(0, 1fr) minmax(280px, 32vw);
+          grid-template-rows: minmax(0, 1fr);
           gap: 24px;
         }
         .customer-display-layout--no-ad {
@@ -474,7 +486,7 @@ export function CustomerDisplayScreen({
         .customer-display-main {
           min-height: 0;
           display: grid;
-          grid-template-rows: auto 1fr auto;
+          grid-template-rows: auto minmax(0, 1fr) auto;
           gap: 24px;
         }
         .customer-display-total {
@@ -810,9 +822,22 @@ export function CustomerDisplayScreen({
         @media (max-width: 960px) {
           .customer-display-layout {
             grid-template-columns: 1fr;
+            grid-template-rows: minmax(0, 1fr) auto;
+          }
+          .customer-display-layout--no-ad {
+            grid-template-rows: minmax(0, 1fr);
           }
           .customer-display-ad-panel {
-            min-height: 260px;
+            height: clamp(150px, 28dvh, 300px);
+            min-height: 0;
+          }
+          /* จอแนวตั้ง: กรอบโฆษณากว้างแต่เตี้ย → วางสองช่องเคียงกัน + แสดงรูปทั้งภาพ (QR ในโฆษณาไม่ถูกตัด) */
+          .customer-display-ad-split {
+            grid-template-rows: minmax(0, 1fr);
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          }
+          .customer-display :global(.customer-display-ad-media) {
+            object-fit: contain;
           }
           .customer-display :global(.customer-display-ad-content strong) {
             max-width: 18ch;
@@ -823,8 +848,11 @@ export function CustomerDisplayScreen({
           .customer-display {
             padding: 20px;
           }
+          .customer-display-main {
+            gap: 14px;
+          }
           .customer-display-layout {
-            min-height: calc(100vh - 40px);
+            gap: 14px;
           }
           .customer-display-total {
             display: grid;
@@ -858,6 +886,71 @@ export function CustomerDisplayScreen({
           }
           .customer-display-qr-dialog strong {
             font-size: 38px;
+          }
+        }
+        @media (max-height: 560px) and (orientation: landscape) {
+          .customer-display {
+            padding: 12px;
+          }
+          .customer-display-layout {
+            grid-template-columns: minmax(0, 1fr) minmax(200px, 34vw);
+            grid-template-rows: minmax(0, 1fr);
+            gap: 12px;
+          }
+          .customer-display-layout--no-ad {
+            grid-template-columns: 1fr;
+          }
+          .customer-display-ad-panel {
+            height: auto;
+          }
+          /* คอลัมน์โฆษณาแคบด้านข้าง → ซ้อนบน-ล่างตามเดิม */
+          .customer-display-ad-split {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+          }
+          /* QR ล็อกยอด: วาง QR ซ้าย ยอดขวา และย่อ QR ตามความสูงจอ (ไม่ให้ยอดหลุดล่างจอ) */
+          .customer-display-qr-layer {
+            padding: 10px;
+          }
+          .customer-display-qr-dialog:not(.customer-display-paid-dialog) {
+            width: auto;
+            max-width: 100%;
+            grid-template-columns: auto auto;
+            align-items: center;
+            column-gap: 24px;
+            row-gap: 8px;
+            padding: 14px 20px;
+          }
+          .customer-display-qr-kicker {
+            grid-column: 1 / -1;
+            font-size: 18px;
+          }
+          .customer-display-qr-dialog > :global(img) {
+            width: min(280px, calc(100dvh - 110px));
+            height: auto;
+          }
+          .customer-display-qr-dialog strong {
+            font-size: 36px;
+          }
+          .customer-display-main {
+            gap: 10px;
+          }
+          .customer-display-total {
+            padding: 12px 16px;
+          }
+          .customer-display-total p {
+            font-size: 16px;
+          }
+          .customer-display-total h1 {
+            font-size: 40px;
+            margin-top: 4px;
+          }
+          .customer-display-list {
+            padding: 12px;
+            gap: 10px;
+          }
+          .customer-display-item {
+            font-size: 18px;
           }
         }
       `}</style>
