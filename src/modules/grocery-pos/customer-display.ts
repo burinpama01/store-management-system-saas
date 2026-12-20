@@ -1,47 +1,26 @@
 import type { Cart } from "@/modules/pos/types";
 
-export const CUSTOMER_DISPLAY_CHANNEL = "storeos:grocery-pos:customer-display";
+import {
+  CUSTOMER_DISPLAY_CHANNEL,
+  type CustomerDisplayCustomer,
+  type CustomerDisplayPayment,
+  type CustomerDisplaySnapshot,
+  type CustomerDisplayStatus,
+} from "@/shared/customer-display/snapshot";
 
-export type CustomerDisplayStatus = "idle" | "scanning" | "checkout" | "paid";
-
-export interface CustomerDisplayPayment {
-  /** QR payload (PromptPay or TrueMoney EMV). Field name kept for BroadcastChannel compat. */
-  method: "qr_promptpay" | "truemoney";
-  amount: number;
-  promptPayPayload: string;
-}
-
-export interface CustomerDisplayCustomer {
-  name?: string;
-  pointsEarned?: number;
-  pointsBalance?: number;
-}
+export {
+  CUSTOMER_DISPLAY_CHANNEL,
+  type CustomerDisplayCustomer,
+  type CustomerDisplayPayment,
+  type CustomerDisplaySnapshot,
+  type CustomerDisplayStatus,
+};
 
 export interface CustomerDisplayInput {
   status?: CustomerDisplayStatus;
   customerName?: string;
   customer?: CustomerDisplayCustomer | null;
   payment?: CustomerDisplayPayment | null;
-}
-
-export interface CustomerDisplaySnapshot {
-  channel: typeof CUSTOMER_DISPLAY_CHANNEL;
-  status: CustomerDisplayStatus;
-  customerName?: string;
-  customer?: CustomerDisplayCustomer;
-  items: Array<{
-    name: string;
-    variantName?: string;
-    options: string[];
-    quantity: number;
-    unitPrice: number;
-    totalPrice: number;
-  }>;
-  subtotal: number;
-  discount: number;
-  total: number;
-  payment?: CustomerDisplayPayment;
-  updatedAt: string;
 }
 
 export function buildCustomerDisplaySnapshot(

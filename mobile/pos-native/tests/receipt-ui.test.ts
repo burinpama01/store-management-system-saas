@@ -3,7 +3,7 @@ import fs from 'node:fs';import ts from 'typescript';import vm from 'node:vm';
 import {receiptClaimVisible} from '../src/domain/loyalty';
 const order={id:'a',number:'B001',status:'paid',createdAt:'2026-10-08',subtotalSatang:4500,discountSatang:0,totalSatang:4500,lines:[],payments:[]};
 function render(status:string,claimOrder='a',printer:any=undefined,bt:any=undefined){
- const exports:any={};const states=[{...order,status},{orderId:claimOrder,claim:{points:5,expiresAt:'2099-01-01',imageUri:'data:image/png;base64,AA=='}},'',false,0,printer,false,'',false,bt];let index=0;
+ const exports:any={};const states=[{...order,status},{orderId:claimOrder,claim:{points:5,expiresAt:'2099-01-01',imageUri:'data:image/png;base64,AA=='}},'',false,0,printer,false,'',false,bt,false,false,0,false,null,true,null];let index=0;
  const source=fs.readFileSync(new URL('../src/Receipt.tsx',import.meta.url),'utf8');
  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,{exports,require:(name:string)=>{
   if(name==='react')return {createElement:(type:any,props:any,...children:any[])=>({type,props,children}),useState:()=>[states[index++],vi.fn()],useRef:(v:any)=>({current:v}),useEffect:vi.fn()};
@@ -11,6 +11,7 @@ function render(status:string,claimOrder='a',printer:any=undefined,bt:any=undefi
   if(name==='@react-native-async-storage/async-storage')return {default:{}};
   if(name==='./domain/lan-printer')return {loadLanPrinter:async()=>null,lanPrinterLabel:()=>'192.168.1.20:9100 · 58 mm',lanPrintMessage:()=>''};
   if(name==='./printers/ReceiptPaper')return {ReceiptPaper:'ReceiptPaper'};
+  if(name==='./domain/auto-print')return {autoPrintFailed:()=>false,autoPrintReady:()=>false,autoPrintTarget:()=>null,loadAutoPrint:async()=>false,takeAutoPrint:()=>false};
   if(name==='./domain/bt-printer')return {loadBtPrinter:async()=>null,btPrinterLabel:(p:any)=>`${p.name} · 58 mm`,btPrintMessage:()=>''};
   if(name==='./domain/loyalty')return {receiptClaimVisible};if(name==='./domain/receipt-export')return {paperScale:(a:number,d:number)=>a>0?Math.min(1,a/d):1};if(name==='./theme')return {theme:{}};throw Error(name);
  }});

@@ -9,8 +9,10 @@ import {
   ensureAudioUnlocked,
   ORDER_ALERT_TYPES,
   playAlertOrSpeak,
+  usePosLongAlert,
   useRepeatingAlert,
 } from "@/shared/notifications/alert-sound";
+import { usesLongAlert } from "@/shared/notifications/long-alert-types";
 import { primeVoices } from "@/shared/notifications/announce";
 import { toastAnnouncement } from "@/shared/notifications/announcement-text";
 import { metaFor } from "./notifications/NotificationCenter";
@@ -141,7 +143,11 @@ export function NotificationGlobalNotifier({ storeId, voiceEnabled = false }: Pr
 
   // ออเดอร์ใหม่ที่เด้งทาง polling (realtime ล่ม) ต้องดังวนเหมือน dialog จนกว่าจะมีคนกดปิด/กดดู
   // ไม่งั้นดังครั้งเดียวแล้วเงียบ พนักงานพลาดออเดอร์ได้
-  const orderToast = toasts.find((toast) => ORDER_ALERT_TYPES.has(toast.type));
+  // ออเดอร์ออนไลน์/QR ในโปรแกรม StoreOS POS (Windows): โปรแกรมเล่นเสียงยาวของ JDC เอง — หน้าเว็บไม่ดังซ้อน
+  const longAlertMode = usePosLongAlert(toasts.some((toast) => usesLongAlert(toast.type)));
+  const orderToast = toasts.find(
+    (toast) => ORDER_ALERT_TYPES.has(toast.type) && (!usesLongAlert(toast.type) || longAlertMode === "web"),
+  );
   useRepeatingAlert(Boolean(orderToast), "order", {
     announcement: orderToast ? toastAnnouncement(metaFor(orderToast.type).label, 1) : null,
     voiceEnabledByStore: voiceEnabled,

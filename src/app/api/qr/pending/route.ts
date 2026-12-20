@@ -25,7 +25,7 @@ export async function GET(): Promise<Response> {
   const supabase = await createSupabaseServiceClient();
   const { data: orderRows } = await supabase
     .from("orders")
-    .select("id, order_number, table_number, created_at")
+    .select("id, order_number, table_id, table_number, created_at")
     .eq("store_id", ctx.storeId)
     .eq("qr_order_source", true)
     // บิลรวมโต๊ะเป็นรายการที่ครัวทำไปแล้ว ห้ามเด้งซ้ำ (เงื่อนไขเดียวกับฝั่ง realtime)
@@ -45,7 +45,15 @@ export async function GET(): Promise<Response> {
       orderRows.map((row) => row.id),
     );
   if (!scope.canSeeAll) itemQuery = itemQuery.in("kitchen_station_id", scope.stationIds);
-  const { data: itemRows } = await itemQuery;
+  // โต๊ะที่อยู่ในรอบบุฟเฟต์ = ออเดอร์บุฟเฟต์ (เสียงเดิม) ไม่ใช่ = ออเดอร์ QR (เสียงยาว) — เงื่อนไขเดียวกับตอนเลือกชนิดแจ้งเตือน
+  const tableIds = [...new Set(orderRows.map((row) => row.table_id).filter((id): id is string => Boolean(id)))];
+  const [{ data: itemRows }, { data: tableRows }] = await Promise.all([
+    itemQuery,
+    tableIds.length > 0
+      ? supabase.from("tables").select("id, current_session_id").eq("store_id", ctx.storeId).in("id", tableIds)
+      : Promise.resolve({ data: [] as { id: string; current_session_id: string | null }[] }),
+  ]);
+  const buffetTables = new Set((tableRows ?? []).filter((t) => t.current_session_id).map((t) => t.id));
 
   const itemsByOrder = new Map<string, NonNullable<typeof itemRows>>();
   for (const item of itemRows ?? []) {
@@ -60,6 +68,7 @@ export async function GET(): Promise<Response> {
       orderNumber: row.order_number,
       tableNumber: row.table_number,
       createdAt: row.created_at,
+      buffet: row.table_id ? buffetTables.has(row.table_id) : false,
       items: itemsByOrder.get(row.id) ?? [],
     }))
     // จอที่ผูกสถานี: ออเดอร์ที่ไม่มีรายการของสถานีตัวเองไม่ต้องเด้ง

@@ -10,6 +10,7 @@ import {loadLanPrinter,lanPrinterLabel,lanPrintMessage,type SavedLanPrinter} fro
 import {ReceiptPaper} from './printers/ReceiptPaper';
 import {loadBtPrinter,btPrinterLabel,btPrintMessage,type SavedBtPrinter} from './domain/bt-printer';
 import type {NativeReceiptHeader} from '../../../src/modules/native-pos/parity-contracts';
+import {autoPrintFailed,autoPrintReady,autoPrintTarget,loadAutoPrint,takeAutoPrint,type AutoPrintTarget} from './domain/auto-print';
 type Request=<T>(operation:string,body?:unknown)=>Promise<T>;
 const money=(n:number)=>`฿${(n/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 export function Receipt({orderId,request,demo,storeName,header}:{orderId:string;request:Request;demo:boolean;storeName:string;header?:NativeReceiptHeader|null}){
@@ -20,6 +21,8 @@ export function Receipt({orderId,request,demo,storeName,header}:{orderId:string;
  const [btPrinter,setBtPrinter]=useState<SavedBtPrinter|null>(null);
  const [logoReady,setLogoReady]=useState(false);const [btLogoReady,setBtLogoReady]=useState(false);
  const [boxWidth,setBoxWidth]=useState(0);const [exporting,setExporting]=useState(false);
+ // Auto print after payment (appended last: UI tests rely on hook order).
+ const [autoOn,setAutoOn]=useState<boolean|null>(null);const [printersLoaded,setPrintersLoaded]=useState(false);const [autoFailed,setAutoFailed]=useState<AutoPrintTarget|null>(null);
  const paper=useRef<View>(null);const btPaper=useRef<View>(null);const printLock=useRef(false);const alive=useRef(true);
  // If the QR image never reports load/error, do not leave printing disabled forever.
  const qrUri=receipt?.claim?.imageUri;
@@ -27,18 +30,18 @@ export function Receipt({orderId,request,demo,storeName,header}:{orderId:string;
  // Same for the store logo: print without it rather than never.
  const logoUri=header?.logoUrl;
  useEffect(()=>{setLogoReady(false);setBtLogoReady(false);if(!logoUri)return;const t=setTimeout(()=>{if(alive.current){setLogoReady(true);setBtLogoReady(true);}},5000);return()=>clearTimeout(t);},[logoUri]);
- useEffect(()=>{alive.current=true;void loadLanPrinter(AsyncStorage).then(p=>{if(alive.current)setPrinter(p)});void loadBtPrinter(AsyncStorage).then(p=>{if(alive.current)setBtPrinter(p)});return()=>{alive.current=false};},[]);
- async function printLan(){
-  if(!printer||!order||order.status!=='paid'||printLock.current)return;printLock.current=true;setPrinting(true);setPrintMessage('');
-  try{const {printViewToLan}=await import('./printers/lan-print');const result=await printViewToLan(paper,printer);if(alive.current)setPrintMessage(lanPrintMessage(result.state,result.error));}
-  catch(e){if(alive.current)setPrintMessage(e instanceof Error?e.message:'พิมพ์ใบเสร็จไม่สำเร็จ');}
+ useEffect(()=>{alive.current=true;void Promise.all([loadLanPrinter(AsyncStorage).then(p=>{if(alive.current)setPrinter(p)}),loadBtPrinter(AsyncStorage).then(p=>{if(alive.current)setBtPrinter(p)})]).then(()=>{if(alive.current)setPrintersLoaded(true)});void loadAutoPrint(AsyncStorage).then(v=>{if(alive.current)setAutoOn(v)});return()=>{alive.current=false};},[]);
+ async function printLan():Promise<boolean|null>{
+  if(!printer||!order||order.status!=='paid'||printLock.current)return null;takeAutoPrint(orderId);printLock.current=true;setPrinting(true);setPrintMessage('');setAutoFailed(null);
+  try{const {printViewToLan}=await import('./printers/lan-print');const result=await printViewToLan(paper,printer);if(alive.current)setPrintMessage(lanPrintMessage(result.state,result.error));return autoPrintFailed(result.state);}
+  catch(e){if(alive.current)setPrintMessage(e instanceof Error?e.message:'พิมพ์ใบเสร็จไม่สำเร็จ');return true;}
   finally{printLock.current=false;if(alive.current)setPrinting(false);}
  }
- async function printBt(){
-  if(!btPrinter||!order||order.status!=='paid'||printLock.current)return;printLock.current=true;setPrinting(true);setPrintMessage('');
+ async function printBt():Promise<boolean|null>{
+  if(!btPrinter||!order||order.status!=='paid'||printLock.current)return null;takeAutoPrint(orderId);printLock.current=true;setPrinting(true);setPrintMessage('');setAutoFailed(null);
   try{const {printViewToBluetooth}=await import('./printers/bt-print');// A second paper exists only when the Bluetooth printer's width differs from the WiFi one.
-  const result=await printViewToBluetooth(printer&&printer.dots!==btPrinter.dots?btPaper:paper,btPrinter);if(alive.current)setPrintMessage(btPrintMessage(result.state,result.error));}
-  catch(e){if(alive.current)setPrintMessage(e instanceof Error?e.message:'พิมพ์ใบเสร็จไม่สำเร็จ');}
+  const result=await printViewToBluetooth(printer&&printer.dots!==btPrinter.dots?btPaper:paper,btPrinter);if(alive.current)setPrintMessage(btPrintMessage(result.state,result.error));return autoPrintFailed(result.state);}
+  catch(e){if(alive.current)setPrintMessage(e instanceof Error?e.message:'พิมพ์ใบเสร็จไม่สำเร็จ');return true;}
   finally{printLock.current=false;if(alive.current)setPrinting(false);}
  }
  async function exportReceipt(kind:'image'|'pdf'){
@@ -55,6 +58,20 @@ export function Receipt({orderId,request,demo,storeName,header}:{orderId:string;
  useEffect(()=>{void load();const timer=setInterval(()=>setNow(Date.now()),30000);return()=>{generation.current++;lock.current=false;clearInterval(timer)};},[orderId]);
  // With a printer set up the paper preview below is the receipt itself: do not list the bill twice.
  const paperShown=!!order&&order.status==='paid';
+ const claimNow=!!order&&receiptClaimVisible(order,receipt,now)&&!!receipt?.claim;const twoPapersNow=!!(printer&&btPrinter&&printer.dots!==btPrinter.dots);
+ const paperReady=boxWidth>0&&!(claimNow&&!qrReady)&&!(!!logoUri&&(!logoReady||(twoPapersNow&&!btLogoReady)));
+ async function autoPrint(target:AutoPrintTarget){const failed=target==='lan'?await printLan():await printBt();if(failed&&alive.current)setAutoFailed(target);}
+ // After payment on this device: print once to the saved printer (WiFi first), never in demo mode.
+ // A manual print takes the bill's turn first (takeAutoPrint in printLan/printBt), so it is never printed twice.
+ // printer/btPrinter are not deps on purpose: printersLoaded is set only after both are final.
+ useEffect(()=>{
+  if(autoOn===false){takeAutoPrint(orderId);return;}
+  if(!autoPrintReady({demo,enabled:autoOn,printersLoaded,paid:!!order&&order.id===orderId&&order.status==='paid',busy:loading||printing||exporting,paperReady}))return;
+  // Let the paper finish laying out before it is captured.
+  const t=setTimeout(()=>{if(!alive.current||!takeAutoPrint(orderId))return;const target=autoPrintTarget(printer,btPrinter);
+   if(!target){setPrintMessage('เปิดพิมพ์ใบเสร็จอัตโนมัติไว้ แต่ยังไม่ได้บันทึกเครื่องพิมพ์ Bluetooth หรือ WiFi');return;}void autoPrint(target);},400);
+  return()=>clearTimeout(t);
+ },[autoOn,printersLoaded,order,orderId,loading,printing,exporting,paperReady,demo]);
  return <View style={{backgroundColor:'#fff',padding:20,borderRadius:16,gap:14}}>
   <Text style={{color:theme.text,fontSize:24,fontWeight:'700'}}>ใบเสร็จ · {header?.storeName||storeName}</Text>{demo&&<Text>สาธิตเท่านั้น ไม่มีแต้มจริงหรือ QR รับแต้ม</Text>}
   {loading&&<ActivityIndicator color={theme.primary}/>}
@@ -78,6 +95,8 @@ export function Receipt({orderId,request,demo,storeName,header}:{orderId:string;
      <Pressable accessibilityRole="button" accessibilityLabel="ส่งใบเสร็จเป็นรูปภาพ" disabled={off} onPress={()=>void exportReceipt('image')} style={{flex:1,minHeight:52,padding:14,borderRadius:12,backgroundColor:theme.soft,opacity:off?.5:1,alignItems:'center',justifyContent:'center'}}><Text style={{color:theme.primary,fontWeight:'700'}}>{exporting?'กำลังเตรียมไฟล์…':'ส่งเป็นรูปภาพ'}</Text></Pressable>
      <Pressable accessibilityRole="button" accessibilityLabel="ส่งใบเสร็จเป็นไฟล์ PDF" disabled={off} onPress={()=>void exportReceipt('pdf')} style={{flex:1,minHeight:52,padding:14,borderRadius:12,backgroundColor:theme.soft,opacity:off?.5:1,alignItems:'center',justifyContent:'center'}}><Text style={{color:theme.primary,fontWeight:'700'}}>{exporting?'กำลังเตรียมไฟล์…':'ส่งเป็น PDF'}</Text></Pressable>
     </View>
+    {autoFailed?<View accessibilityRole="alert" style={{gap:8,padding:12,borderRadius:12,borderWidth:1,borderColor:theme.danger}}><Text style={{color:theme.danger,fontWeight:'700'}}>พิมพ์ใบเสร็จอัตโนมัติไม่ออก · ตรวจเครื่องพิมพ์ ({autoFailed==='lan'?'WiFi':'Bluetooth'}) แล้วกดพิมพ์ใหม่</Text>
+     <Pressable accessibilityRole="button" accessibilityLabel="พิมพ์ใบเสร็จใหม่" disabled={off} onPress={()=>void autoPrint(autoFailed)} style={{minHeight:48,padding:12,borderRadius:12,backgroundColor:off?theme.soft:theme.danger,alignItems:'center'}}><Text style={{color:off?theme.muted:'#fff',fontWeight:'700'}}>{printing?'กำลังส่งงานพิมพ์…':'พิมพ์ใหม่'}</Text></Pressable></View>:null}
     {printMessage?<Text accessibilityRole="alert" style={{color:theme.text,lineHeight:22}}>{printMessage}</Text>:null}
    </View>;})()}
   {error?<Text accessibilityRole="alert" style={{color:theme.danger}}>โหลดใบเสร็จหรือ QR รับแต้มไม่ครบ: {error} · ไม่เปลี่ยนผลชำระของบิล</Text>:null}

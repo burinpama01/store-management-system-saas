@@ -30,3 +30,16 @@ export function updatePrompt(installed: number | null, info: NativeAppUpdate | n
     ? { required, title: 'ต้องอัปเดต StoreOS POS', body: `รุ่นที่ใช้อยู่เก่าเกินไปและอาจทำรายการไม่สำเร็จ · อัปเดตเป็นรุ่น ${info.version} ก่อนใช้งานต่อ${notes}`, url: info.url }
     : { required, title: 'มี StoreOS POS รุ่นใหม่', body: `รุ่น ${info.version} (build ${latest}) พร้อมให้อัปเดตแล้ว${notes}`, url: info.url };
 }
+
+type UpdateConfig = { appUpdate?: NativeAppUpdate; appUpdateAndroid?: NativeAppUpdate } | null | undefined;
+type InstalledPlatform = { ios?: { buildNumber?: unknown } | null; android?: { versionCode?: unknown } | null } | null | undefined;
+
+/**
+ * เลือกข้อมูลรุ่นตามแพลตฟอร์ม: iOS เทียบ CFBundleVersion กับ appUpdate (App Store/TestFlight),
+ * Android เทียบ versionCode กับ appUpdateAndroid (APK ผ่านเว็บ) — แพลตฟอร์มอื่น/ข้อมูลไม่ครบ = ไม่ชวน
+ */
+export function platformUpdate(os: string, config: UpdateConfig, platform: InstalledPlatform): { installed: number | null; info: NativeAppUpdate | null } {
+  if (os === 'ios') return { installed: parseBuild(platform?.ios?.buildNumber), info: config?.appUpdate ?? null };
+  if (os === 'android') return { installed: parseBuild(platform?.android?.versionCode), info: config?.appUpdateAndroid ?? null };
+  return { installed: null, info: null };
+}

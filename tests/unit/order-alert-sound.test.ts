@@ -1,9 +1,12 @@
+import { LONG_ALERT_TYPES } from "@/shared/notifications/long-alert-types";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ORDER_ALERT_ANDROID_CHANNEL,
   ORDER_ALERT_ANDROID_SOUND,
+  ORDER_ALERT_IOS_SOUND,
+  LONG_ALERT_ANDROID_CHANNEL,
   ANDROID_INSISTENT_ORDER_ALERT_MIN_VERSION,
   INSISTENT_ORDER_ALERT,
   buildFcmMessage,
@@ -20,7 +23,7 @@ const root = process.cwd();
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
 describe("order alert push (Android channel + sound)", () => {
-  it.each(["new_qr_order", "new_buffet_order", "new_delivery_order"] as const)(
+  it.each(["new_buffet_order", "new_delivery_order"] as const)(
     "%s uses the order channel with the AlertNewOrder sound",
     (type) => {
       const body = buildFcmMessage("tok", { type, message: "ออเดอร์ใหม่" });
@@ -34,6 +37,12 @@ describe("order alert push (Android channel + sound)", () => {
       });
     },
   );
+
+  it("React Native POS app on Android (no StoreOSApp UA ⇒ appVersion null) gets a visible notification, not data-only", () => {
+    const body = buildFcmMessage({ token: "tok", platform: "android", appVersion: null }, { type: "new_qr_order", message: "ออเดอร์ใหม่" });
+    expect(body.message.notification).toEqual({ title: "StoreOS", body: "ออเดอร์ใหม่" });
+    expect(body.message.data?.alert).toBeUndefined();
+  });
 
   it("other notifications keep the default channel/sound", () => {
     const body = buildFcmMessage("tok", { type: "stock_alert", message: "ของใกล้หมด" });
@@ -66,6 +75,52 @@ describe("order alert push (Android channel + sound)", () => {
   });
 });
 
+describe("StoreOS POS app (React Native) order alert sound", () => {
+  const app = "mobile/pos-native";
+  // เจ้าของกำหนด: เสียงยาว 30 วิของ JDC ใช้เฉพาะออเดอร์ออนไลน์ (หน้าเว็บสั่งออนไลน์) + ออเดอร์ QR
+  it("the long-sound types are exactly online + QR orders", () => {
+    expect([...LONG_ALERT_TYPES].sort()).toEqual(["new_online_order", "new_qr_order"]);
+  });
+  it.each(["new_online_order", "new_qr_order"] as const)(
+    "%s plays the 30-second AlertNewOrder.caf on iOS and uses the long-alert Android channel",
+    (type) => {
+      const body = buildFcmMessage("tok", { type, message: "x" });
+      expect(body.message.apns.payload.aps.sound).toBe(ORDER_ALERT_IOS_SOUND);
+      expect(body.message.android.notification).toEqual({ channel_id: LONG_ALERT_ANDROID_CHANNEL, sound: ORDER_ALERT_ANDROID_SOUND, default_vibrate_timings: true });
+    },
+  );
+  it.each(["new_buffet_order", "new_delivery_order", "stock_alert"] as const)(
+    "%s keeps the default iOS sound and does not use the long-alert channel",
+    (type) => {
+      const body = buildFcmMessage("tok", { type, message: "x" });
+      expect(body.message.apns.payload.aps.sound).toBe("default");
+      expect(body.message.android.notification?.channel_id).not.toBe(LONG_ALERT_ANDROID_CHANNEL);
+    },
+  );
+  it("the data-only Android shell app keeps its own alert; iOS sound follows the type", () => {
+    const shell = { token: "t", platform: "android" as const, appVersion: "9.9.9" };
+    expect(buildFcmMessage(shell, { type: "new_qr_order", message: "x" }).message.apns.payload.aps.sound).toBe(ORDER_ALERT_IOS_SOUND);
+    expect(buildFcmMessage(shell, { type: "new_buffet_order", message: "x" }).message.apns.payload.aps.sound).toBe("default");
+  });
+  it("ships the same sound files and channel id the web sends", () => {
+    expect(ORDER_ALERT_IOS_SOUND).toBe("AlertNewOrder.caf");
+    expect(existsSync(join(root, `${app}/assets/sounds/${ORDER_ALERT_IOS_SOUND}`))).toBe(true);
+    // ไฟล์ Android = ไฟล์เดียวกับหน้าเว็บและแอปเปลือกเว็บ (และแอป JDC)
+    expect(readFileSync(join(root, `${app}/assets/sounds/${ORDER_ALERT_ANDROID_SOUND}.mp3`)).equals(readFileSync(join(root, "public/sounds/alert-new-order.mp3")))).toBe(true);
+    const kotlin = read(`${app}/modules/order-alert/android/src/main/java/expo/modules/orderalert/OrderAlertModule.kt`);
+    expect(kotlin).toContain(`LONG_CHANNEL_ID = "${LONG_ALERT_ANDROID_CHANNEL}"`);
+    expect(kotlin).toContain(`LONG_SOUND = "${ORDER_ALERT_ANDROID_SOUND}"`);
+    // ออเดอร์อื่นในแอป POS กลับไปใช้เสียงปกติของเครื่อง
+    expect(kotlin).toContain(`ORDER_CHANNEL_ID = "${ORDER_ALERT_ANDROID_CHANNEL}"`);
+    expect(kotlin).toContain("RingtoneManager.TYPE_NOTIFICATION");
+    expect(kotlin).toContain("IMPORTANCE_HIGH");
+    const plugin = read(`${app}/plugins/with-order-alert-sound.js`);
+    expect(plugin).toContain(`'${ORDER_ALERT_ANDROID_SOUND}.mp3'`);
+    const config = JSON.parse(read(`${app}/app.json`)) as { expo: { plugins: unknown[] } };
+    expect(config.expo.plugins).toContainEqual(["./plugins/with-order-alert-sound", { android: `./assets/sounds/${ORDER_ALERT_ANDROID_SOUND}.mp3`, ios: `./assets/sounds/${ORDER_ALERT_IOS_SOUND}` }]);
+  });
+});
+
 describe("in-app order alert sound", () => {
   it("serves the AlertNewOrder file publicly (middleware must not redirect .mp3)", () => {
     expect(existsSync(join(root, "public", ORDER_ALERT_SOUND_URL))).toBe(true);
@@ -81,7 +136,7 @@ describe("in-app order alert sound", () => {
 
   it("QR and delivery dialogs ring with the order sound", () => {
     expect(read("src/app/(dashboard)/QrOrderGlobalNotifier.tsx")).toContain(
-      'useRepeatingAlert(Boolean(currentOrder), "order", {',
+      'useRepeatingAlert(Boolean(currentOrder) && (!hasQrOrder || longAlertMode === "web"), "order", {',
     );
     expect(read("src/app/(dashboard)/DeliveryGlobalNotifier.tsx")).toContain(
       'useRepeatingAlert(Boolean(current), "order", {',

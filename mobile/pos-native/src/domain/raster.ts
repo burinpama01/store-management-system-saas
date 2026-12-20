@@ -20,6 +20,8 @@ export function hasInk(input: { width: number; height: number; channels: number;
 export const CUT_MARGIN_DOTS = 24;
 /** Feed after the last line on printers without a cutter, to get past the tear bar. */
 export const TEAR_FEED_DOTS = 120;
+/** White runs up to this many dots (12 mm) are printed as pixels so line spacing never collapses. */
+export const INLINE_WHITE_MAX_DOTS = 96;
 export function rasterEscPos(input: { width: number; height: number; channels: number; depth: number; data: ArrayLike<number> }, cut = false): Uint8Array {
   const { width, height, channels, depth, data } = input;
   if (depth !== 8 || ![1, 2, 3, 4].includes(channels) || !Number.isInteger(width) || width < 1 || width > 832 || !Number.isInteger(height) || height < 1 || height > 10000 || data.length !== width * height * channels) throw new Error('ภาพใบพิมพ์ไม่ถูกต้อง');
@@ -36,12 +38,20 @@ export function rasterEscPos(input: { width: number; height: number; channels: n
     }
     rows[y * stride + byte] = bits; if (bits) blank[y] = 0;
   }
-  const chunks: number[] = [27, 64];
-  // White rows are most of a receipt: feed the paper (ESC J, 1 dot each) instead of sending them,
-  // which shortens the job a lot over Bluetooth.
+  // Short white gaps (between text lines, inside Thai vowel stacks) are sent as real white pixels so
+  // the spacing on paper is exactly what the receipt view drew. Build 29/30 fed them with ESC J, which
+  // several printers ignore or apply in their own motion unit: every line then printed touching the
+  // next however much padding the view had. Only long white runs still use ESC J to save Bluetooth time.
+  const pixels = new Uint8Array(height);
   for (let y = 0; y < height;) {
     let end = y; while (end < height && blank[end] === blank[y]) end++;
-    if (blank[y]) for (let left = end - y; left > 0; left -= 255) chunks.push(27, 74, Math.min(255, left));
+    if (!blank[y] || end - y <= INLINE_WHITE_MAX_DOTS) pixels.fill(1, y, end);
+    y = end;
+  }
+  const chunks: number[] = [27, 64];
+  for (let y = 0; y < height;) {
+    let end = y; while (end < height && pixels[end] === pixels[y]) end++;
+    if (!pixels[y]) for (let left = end - y; left > 0; left -= 255) chunks.push(27, 74, Math.min(255, left));
     else for (let start = y; start < end; start += 128) {
       const count = Math.min(128, end - start);
       chunks.push(29, 118, 48, 0, stride & 255, stride >> 8, count & 255, count >> 8);

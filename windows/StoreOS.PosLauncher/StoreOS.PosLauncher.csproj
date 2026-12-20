@@ -33,4 +33,9 @@
     <Resource Include="Assets\storeos.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- เสียงออเดอร์ออนไลน์ (~29 วิ) = AlertNewOrder ของแอป JDC แปลงเป็น WAV (SoundPlayer เล่น CAF ไม่ได้) -->
+    <EmbeddedResource Include="Assets\alert_online_order.wav" LogicalName="StoreOS.PosLauncher.alert_online_order.wav" />
+  </ItemGroup>
+
 </Project>

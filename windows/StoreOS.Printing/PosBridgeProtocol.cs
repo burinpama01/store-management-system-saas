@@ -27,12 +27,17 @@ public static class PosBridgeProtocol
     public const string PrintersScan = "printers.scan";
     public const string HistoryGet = "print.history";
     public const string UsbList = "printers.usb";
+    /// <summary>มีออเดอร์ออนไลน์/QR รอรับ → โปรแกรมเล่นเสียงยาววนจนกว่าจะได้ stop (ส่ง start ซ้ำเป็น heartbeat)</summary>
+    public const string LongAlertStart = "alert.long.start";
+    public const string LongAlertStop = "alert.long.stop";
 
     public const string CapabilityDirectPrint = "print.direct";
     public const string CapabilityProbe = "printer.probe";
     public const string CapabilityScan = "printers.scan";
     /// <summary>พิมพ์ USB ผ่านคิวเครื่องพิมพ์ของ Windows (โปรแกรม 1.3.0+) — แผน Print Hub Reduction R3a</summary>
     public const string CapabilityUsb = "print.usb";
+    /// <summary>เล่นเสียงยาว ~29 วิ (ชุดเดียวกับแอป JDC/แอป POS) ในตัวโปรแกรม — ใช้กับออเดอร์ออนไลน์ + QR</summary>
+    public const string CapabilityLongAlert = "alert.long";
 
     // base64 ของ 256KB ≈ 350KB + ส่วนหัว JSON
     private const int MaxMessageChars = 400_000;
@@ -54,6 +59,8 @@ public static class PosBridgeProtocol
                 case PrintersScan:
                 case HistoryGet:
                 case UsbList:
+                case LongAlertStart:
+                case LongAlertStop:
                     return new PosBridgeRequest(type, requestId);
                 case PrinterProbe:
                 {
@@ -95,16 +102,22 @@ public static class PosBridgeProtocol
         }
     }
 
-    public static string Hello(string appVersion, bool usb = false) => Serialize(new
+    public static string Hello(string appVersion, bool usb = false, bool longAlert = false) => Serialize(new
     {
         channel = Channel,
         type = "hello",
         version = appVersion,
         protocol = ProtocolVersion,
-        capabilities = usb
-            ? new[] { CapabilityDirectPrint, CapabilityProbe, CapabilityScan, CapabilityUsb }
-            : new[] { CapabilityDirectPrint, CapabilityProbe, CapabilityScan },
+        capabilities = Capabilities(usb, longAlert),
     });
+
+    private static string[] Capabilities(bool usb, bool longAlert)
+    {
+        var list = new List<string> { CapabilityDirectPrint, CapabilityProbe, CapabilityScan };
+        if (usb) list.Add(CapabilityUsb);
+        if (longAlert) list.Add(CapabilityLongAlert);
+        return [.. list];
+    }
 
     public static string Usb(string? requestId, IReadOnlyList<UsbPrinterInfo> printers) => Serialize(new
     {

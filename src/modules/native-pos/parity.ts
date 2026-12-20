@@ -4,6 +4,7 @@ import QRCode from 'qrcode';
 import { loadSalesTarget } from '@/modules/hr/advanced/sales-target';
 import { nativeBillingNotice } from './billing-notice';
 import { nativeAppUpdate } from './ios-version';
+import { nativeAndroidAppUpdate } from './android-pos-version';
 import { clockOutBlockCode } from '@/modules/attendance/clock-out-block';
 import { startsAtAttendance } from '@/modules/auth/attendance-landing';
 import { NextRequest } from 'next/server';
@@ -64,6 +65,9 @@ import { getStorePrintMode } from '@/modules/printing/direct-print-repository';
 import { filterQrOrdersForStations, listActiveQrOrders } from '@/modules/qr-ordering/repository';
 import { listKitchenStations, resolveKitchenStationScope } from '@/modules/qr-ordering/kitchen-stations';
 import { getOrder } from '@/modules/pos/order-repository';
+import { getCustomerDisplaySettings } from '@/modules/settings/repository';
+import { withLiveStoreAds } from '@/modules/ad-self-serve/server';
+import { DEFAULT_CUSTOMER_DISPLAY_SETTINGS } from '@/modules/settings/customer-display';
 import { listProducts } from '@/modules/catalog/repository';
 import { logActionError, logSystemEvent } from '@/modules/system/event-log';
 import type { Cart } from '@/modules/pos/types';
@@ -83,6 +87,7 @@ import type {
   NativeReceiptHeader,
   NativePrepStatus,
   NativePromptPayQr,
+  NativeCustomerDisplayConfig,
   NativeRider,
   NativeRiderCodCheck,
   NativeRiderRoute,
@@ -153,6 +158,8 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'attendance-backdate': 'POST',
   'attendance-backdate-cancel': 'POST',
   'sales-target': 'GET',
+  'customer-display': 'GET',
+  'customer-display-event': 'POST',
 };
 export const parityOperations = new Set(Object.keys(ROUTES));
 
@@ -205,6 +212,7 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     billingNotice: nativeBillingNotice(billing),
     canManageBilling: scope.can('billing.manage'),
     appUpdate: nativeAppUpdate(),
+    appUpdateAndroid: nativeAndroidAppUpdate(),
     ...(settings.data ? { receipt: receiptHeader(settings.data) } : {}),
   };
 }
@@ -450,7 +458,7 @@ async function log(scope: ParityScope, action: string, message: string, context:
   await logSystemEvent({ level, source: 'native-pos.parity', action, message, organizationId: scope.organizationId, storeId: scope.storeId, actorUserId: scope.userId, context }).catch(() => undefined);
 }
 
-const pushToken = z.object({ token: z.string().regex(/^[A-Za-z0-9_:\-]{20,512}$/), platform: z.literal('ios') }).strict();
+const pushToken = z.object({ token: z.string().regex(/^[A-Za-z0-9_:\-]{20,512}$/), platform: z.enum(['ios', 'android']) }).strict();
 
 // ลงเวลาเข้า-ออกงาน: ใช้สิทธิ์ attendance.clock แทน pos.use (พนักงานครัว/คนส่งลงเวลาได้) — กติกาทั้งหมดอยู่ใน action ของ /attendance
 const ATTENDANCE_OPERATIONS = new Set(['attendance', 'attendance-clock', 'attendance-backdate', 'attendance-backdate-cancel']);
@@ -473,6 +481,15 @@ const attendanceBackdate = z.object({
 
 const ONLINE_OPERATIONS = new Set(['online-orders', 'online-pending', 'online-riders', 'online-accept', 'online-status', 'cod-settle', 'cod-settle-rider']);
 
+/** สไลด์โฆษณาสำหรับแอป: path ในเว็บ → URL เต็ม, ส่งเฉพาะ https (กัน javascript:/data:/http: หลุดออก API) */
+export function nativeDisplaySlides(slides: ReadonlyArray<{ id: string; mediaType: 'image' | 'video'; url: string; fit: 'cover' | 'contain' }>, origin: string) {
+  return slides.flatMap(slide => {
+    let resolved: URL;
+    try { resolved = new URL(slide.url, origin); } catch { return []; }
+    return resolved.protocol === 'https:' ? [{ id: slide.id, mediaType: slide.mediaType, url: resolved.toString(), fit: slide.fit }] : [];
+  });
+}
+
 export async function nativeParity(operation: string, method: string, url: URL, body: unknown, scope: ParityScope): Promise<Result | null> {
   if (!parityOperations.has(operation)) return null;
   if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
@@ -485,6 +502,47 @@ export async function nativeParity(operation: string, method: string, url: URL, 
   switch (operation) {
     case 'parity-config':
       return ok(await parityConfig(scope));
+
+    // จอลูกค้าบนแอป (จอที่สอง/จับคู่): ฟีเจอร์ customerDisplay + โฆษณาชุดเดียวกับ /pos/display
+    case 'customer-display': {
+      const billing = (await getOrganizationBillingState(scope.organizationId)) ?? DEFAULT_BILLING_STATE;
+      if (!canUseFeature(billing, 'customerDisplay')) return ok({ enabled: false } satisfies NativeCustomerDisplayConfig);
+      const res = await getCustomerDisplaySettings(scope.storeId, scope.organizationId);
+      if (res.error) {
+        logActionError({ source: 'native-pos.customer-display', action: 'GET', error: res.error.message, storeId: scope.storeId, organizationId: scope.organizationId });
+        return ok({ enabled: true, ads: null } satisfies NativeCustomerDisplayConfig);
+      }
+      const settings = (await withLiveStoreAds(res.data, scope.storeId, scope.organizationId)) ?? DEFAULT_CUSTOMER_DISPLAY_SETTINGS;
+      const slides = [...(settings.topSlotEnabled ? settings.topSlides : []), ...(settings.adLayout === 'split' && settings.bottomSlotEnabled ? settings.bottomSlides : [])];
+      return ok({
+        enabled: true,
+        ads: settings.adEnabled ? { intervalSeconds: settings.slideIntervalSeconds, slides: nativeDisplaySlides(slides, url.origin) } : null,
+      } satisfies NativeCustomerDisplayConfig);
+    }
+
+    // log จอลูกค้าในแอป: เปิดได้/ถอดจอ/เปิดไม่สำเร็จ — ให้ผู้ดูแลเห็นใน /system/logs ว่าร้านไหนใช้ POS 2 จอ และพังตรงไหน
+    case 'customer-display-event': {
+      const parsed = z.object({
+        event: z.enum(['opened', 'removed', 'failed']),
+        display: z.string().max(80).optional(),
+        width: z.number().int().min(0).max(10000).optional(),
+        height: z.number().int().min(0).max(10000).optional(),
+        error: z.string().max(300).optional(),
+      }).safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลจอลูกค้าไม่ถูกต้อง');
+      const { event, error, ...context } = parsed.data;
+      await logSystemEvent({
+        level: event === 'failed' ? 'warn' : 'info',
+        source: 'native-pos.customer-display',
+        action: `customer-display.${event}`,
+        message: event === 'opened' ? 'เปิดจอลูกค้าบนจอที่สองของแอปแล้ว' : event === 'removed' ? 'จอที่สองของแอปถูกถอด/ปิด' : 'เปิดจอลูกค้าบนจอที่สองไม่สำเร็จ',
+        storeId: scope.storeId,
+        organizationId: scope.organizationId,
+        actorUserId: scope.userId,
+        context: { ...context, ...(error ? { error } : {}) },
+      });
+      return ok({ ok: true });
+    }
 
     // แถบเป้ายอดขาย/โบนัสวันนี้ — ชุดเดียวกับเว็บ; ร้านไม่เปิด = { enabled: false } ไม่ยิง query ยอดขาย
     case 'sales-target': {
@@ -706,11 +764,12 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       return ok({ settledCount: result.settledCount, settledSatang: satang(result.settledAmount), failed: result.failed });
     }
 
-    // N7 — Push แจ้งเตือนแอป iOS: ใช้ตาราง device_push_tokens เดียวกับแอป Android (ส่งตาม role/สาขาใน dispatcher)
+    // N7 — Push แจ้งเตือนแอป iOS/Android (React Native): ตาราง device_push_tokens เดียวกับแอปเปลือกเว็บ (ส่งตาม role/สาขาใน dispatcher)
+    // แอปนี้ไม่ส่ง User-Agent `StoreOSApp/x` ⇒ appVersion = null ⇒ Android ได้ notification block เสมอ (ไม่ใช่ data-only ของแอปเปลือกเว็บ)
     case 'push-register': {
       const parsed = pushToken.safeParse(body);
       if (!parsed.success) return fail('ข้อมูลการแจ้งเตือนไม่ถูกต้อง');
-      const result = await registerPushTokenAction({ token: parsed.data.token, platform: 'ios' });
+      const result = await registerPushTokenAction({ token: parsed.data.token, platform: parsed.data.platform });
       if (!result.ok) return fail('ลงทะเบียนการแจ้งเตือนไม่สำเร็จ', 502);
       return ok({ registered: true });
     }
@@ -719,7 +778,7 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       if (!parsed.success) return fail('ข้อมูลการแจ้งเตือนไม่ถูกต้อง');
       const result = await deleteOwnDevicePushToken(parsed.data.token, scope.userId);
       const removed = result.ok && result.deleted > 0;
-      await log(scope, 'pushUnregister', removed ? 'แอป iOS เลิกรับแจ้งเตือน (ออกจากระบบ)' : result.ok ? 'ไม่พบ token แจ้งเตือนของผู้ใช้นี้' : 'ลบ token แจ้งเตือนไม่สำเร็จ', { platform: 'ios' }, removed ? 'info' : 'warn');
+      await log(scope, 'pushUnregister', removed ? `แอป ${parsed.data.platform === 'android' ? 'Android' : 'iOS'} เลิกรับแจ้งเตือน (ออกจากระบบ)` : result.ok ? 'ไม่พบ token แจ้งเตือนของผู้ใช้นี้' : 'ลบ token แจ้งเตือนไม่สำเร็จ', { platform: parsed.data.platform }, removed ? 'info' : 'warn');
       return ok({ unregistered: removed });
     }
 
