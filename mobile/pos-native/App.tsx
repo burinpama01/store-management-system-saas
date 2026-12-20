@@ -29,7 +29,7 @@ import { CustomerDisplaySettings } from './src/customer-display/CustomerDisplayS
 import { NetworkDisplaySettings, useNetworkDisplay } from './src/customer-display/NetworkDisplay';
 import { DISPLAY_MODE_KEY, ReceiverMode } from './src/customer-display/ReceiverMode';
 const CUSTOMER_DISPLAY_KEY = 'storeos.customerDisplay.enabled';
-import { displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS } from './src/domain/customer-display';
+import { displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS, displayQrFor } from './src/domain/customer-display';
 import { APP_UPDATE_PROMPT_KEY, localDay, platformUpdate, updatePrompt } from './src/domain/app-update';
 import { CASH_GATE_TEXT, cashGateFrom, type CashGate } from './src/domain/cash-gate';
 import { BeamPayment } from './src/BeamPayment';
@@ -427,15 +427,15 @@ function PosApp({ onReady }: { onReady: () => void }) {
     setMessage(result.state === 'submitted' ? 'ส่งให้ระบบพิมพ์แล้ว กรุณาตรวจว่ากระดาษออกและภาษาไทยถูกต้อง' : 'ยังไม่ทราบผลการพิมพ์ กรุณาตรวจเครื่องก่อนลองใหม่');
   }
   // จอลูกค้า: ส่งบิลปัจจุบันไปจอที่สอง (ในเครื่อง ไม่ผ่านเน็ต) ทุกครั้งที่บิล/ขั้นจ่ายเงินเปลี่ยน
-  const displayLines = cart?.lines; const displayPaying = sheet === 'payment'; const displayStore = boot?.store?.name ?? '';
+  const displayLines = cart?.lines; const displayBeam = isBeamPending(pending) ? pending?.beam ?? null : null; const displayPaying = sheet === 'payment' || !!displayBeam?.imageUri; const displayStore = boot?.store?.name ?? '';
   useEffect(() => {
     const now = Date.now();
     const status = displayStatus({ lineCount: displayLines?.length ?? 0, paying: displayPaying, paidAt, now });
-    publishDisplay({ storeName: displayStore, demo: isDemo, ads: displayConfig?.ads ?? null, snapshot: nativeDisplaySnapshot({ lines: displayLines ?? [], totalSatang: total, status, qr: method === 'qr_promptpay' ? ppQr : null }) });
+    publishDisplay({ storeName: displayStore, demo: isDemo, ads: displayConfig?.ads ?? null, snapshot: nativeDisplaySnapshot({ lines: displayLines ?? [], totalSatang: total, status, qr: displayQrFor({ method, promptPay: ppQr, beam: displayBeam, beamPending: !!displayBeam }) }) });
     if (status !== 'paid' || paidAt === null) return;
     const timer = setTimeout(() => setPaidAt(null), Math.max(0, DISPLAY_PAID_FLASH_MS - (now - paidAt)));
     return () => clearTimeout(timer);
-  }, [displayLines, displayPaying, paidAt, total, method, ppQr, displayStore, isDemo, displayConfig]);
+  }, [displayLines, displayPaying, paidAt, total, method, ppQr, displayBeam, displayStore, isDemo, displayConfig]);
   // เปิดจอลูกค้าเองเมื่อพบจอที่สอง (POS 2 จอ / ต่อ HDMI) และเมื่อเสียบจอระหว่างใช้งาน
   const signedIn = !!boot?.store;
   useEffect(() => { void AsyncStorage.getItem(CUSTOMER_DISPLAY_KEY).then(raw => setDisplayOn(raw !== '0')).catch(() => undefined); }, []);

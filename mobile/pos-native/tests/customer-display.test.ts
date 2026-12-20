@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS, keepPendingDisplayPayment } from '../src/domain/customer-display';
+import { displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS, keepPendingDisplayPayment, displayQrFor } from '../src/domain/customer-display';
 
 const lines = [
   { name: 'ลาเต้', quantity: 2, unitSatang: 7500, choiceLabel: 'เย็น · หวานน้อย' },
@@ -70,4 +70,17 @@ it('network receiver keeps the QR image when a payload-only resend of the same Q
   expect(keepPendingDisplayPayment(prev, payloadOnly).payment?.imageUri).toBe(withImage.imageUri);
   // QR ใหม่ (payload ต่าง) = ไม่เอารูปเก่ามาใช้
   expect(keepPendingDisplayPayment(prev, { ...payloadOnly, payment: { ...payloadOnly.payment, promptPayPayload: '000299' } }).payment?.imageUri).toBeUndefined();
+});
+
+it('customer display shows the Beam QR while it waits for payment, otherwise the PromptPay QR', () => {
+  const pp = { imageUri: 'data:image/png;base64,PP', totalSatang: 11000 };
+  const beam = { imageUri: 'data:image/png;base64,BEAM', totalSatang: 11000, status: 'PENDING' };
+  expect(displayQrFor({ method: 'beam', promptPay: pp, beam, beamPending: true })?.imageUri).toBe(beam.imageUri);
+  // จ่ายแล้ว/หมดอายุ = ไม่โชว์ QR Beam ค้าง
+  expect(displayQrFor({ method: 'beam', promptPay: pp, beam: { ...beam, status: 'PAID' }, beamPending: true })).toBeNull();
+  expect(displayQrFor({ method: 'beam', promptPay: pp, beam: { ...beam, status: 'EXPIRED' }, beamPending: true })).toBeNull();
+  // ยังไม่มีรูป = ไม่โชว์
+  expect(displayQrFor({ method: 'beam', promptPay: pp, beam: { ...beam, imageUri: null }, beamPending: true })).toBeNull();
+  expect(displayQrFor({ method: 'qr_promptpay', promptPay: pp, beam: null, beamPending: false })).toBe(pp);
+  expect(displayQrFor({ method: 'cash', promptPay: pp, beam: null, beamPending: false })).toBeNull();
 });

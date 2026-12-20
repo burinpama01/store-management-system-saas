@@ -62,3 +62,19 @@ export function keepPendingDisplayPayment(prev: CustomerDisplaySnapshot | null, 
   }
   return next;
 }
+
+/**
+ * QR ที่จอลูกค้าควรโชว์: พร้อมเพย์ของร้าน หรือ QR Beam ที่กำลังรอลูกค้าจ่าย (เหมือนเว็บ POS)
+ * Beam โชว์เฉพาะตอนรอจ่าย (CREATED/PENDING/REQUIRES_ACTION) และมีรูปแล้ว · ยอดต้องตรงบิล (ตรวจซ้ำใน nativeDisplaySnapshot)
+ */
+export function displayQrFor(input: {
+  method: string;
+  promptPay: { imageUri: string; totalSatang: number } | null;
+  beam: { imageUri: string | null; totalSatang: number; status: string } | null | undefined;
+  beamPending: boolean;
+}): { imageUri: string; totalSatang: number } | null {
+  if (input.beamPending && input.beam?.imageUri && ['CREATED', 'PENDING', 'REQUIRES_ACTION'].includes(input.beam.status)) {
+    return { imageUri: input.beam.imageUri, totalSatang: input.beam.totalSatang };
+  }
+  return input.method === 'qr_promptpay' ? input.promptPay : null;
+}

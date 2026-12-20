@@ -35,6 +35,10 @@ function idle(): CustomerDisplaySnapshot {
   return { channel: 'storeos:grocery-pos:customer-display', status: 'idle', items: [], subtotal: 0, discount: 0, total: 0, updatedAt: new Date().toISOString() };
 }
 
+export function isHttpsUrl(value: string): boolean {
+  try { return new URL(value).protocol === 'https:'; } catch { return false; }
+}
+
 async function fetchLink(base: string, token: string): Promise<{ kind: 'ok'; link: Link } | { kind: 'unpaired' | 'locked' | 'offline' }> {
   try {
     const res = await fetch(`${base}/api/customer-display/link`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000) });
@@ -43,6 +47,8 @@ async function fetchLink(base: string, token: string): Promise<{ kind: 'ok'; lin
     if (!res.ok) return { kind: 'offline' };
     const body = await res.json() as { topic?: unknown; supabaseUrl?: unknown; publishableKey?: unknown; storeName?: unknown; ads?: DisplayAds | null };
     if (typeof body.topic !== 'string' || typeof body.supabaseUrl !== 'string' || typeof body.publishableKey !== 'string') return { kind: 'offline' };
+    // กันเซิร์ฟเวอร์ส่งที่อยู่ Realtime แปลก ๆ มา: ต้องเป็น https เท่านั้น (Supabase ใช้ https เสมอ)
+    if (!isHttpsUrl(body.supabaseUrl)) return { kind: 'offline' };
     return { kind: 'ok', link: { topic: body.topic, supabaseUrl: body.supabaseUrl, publishableKey: body.publishableKey, storeName: typeof body.storeName === 'string' ? body.storeName : '', ads: body.ads ?? null } };
   } catch {
     return { kind: 'offline' };

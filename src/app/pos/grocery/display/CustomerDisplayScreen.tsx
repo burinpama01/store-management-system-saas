@@ -298,7 +298,7 @@ export function CustomerDisplayScreen({
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [items.length]);
+  }, [items.length, snapshot?.total]);
   // QR ยังโชว์ต่อแม้ POS ส่ง checkout ซ้ำโดยไม่มี QR (ยอดเท่าเดิม)
   const payment = snapshot?.status === "checkout" ? (snapshot.payment ?? pendingPayment ?? undefined) : undefined;
   const idleAdEligible = Boolean(fullscreenSlot) && !payment && !paidFlash && canEnterCustomerDisplayIdleAd(snapshot);
@@ -831,7 +831,8 @@ export function CustomerDisplayScreen({
             height: clamp(150px, 28dvh, 300px);
             min-height: 0;
           }
-          /* จอแนวตั้ง: กรอบโฆษณากว้างแต่เตี้ย → วางสองช่องเคียงกัน + แสดงรูปทั้งภาพ (QR ในโฆษณาไม่ถูกตัด) */
+          /* จอแนวตั้ง: กรอบโฆษณากว้างแต่เตี้ย → วางสองช่องเคียงกัน + แสดงรูปทั้งภาพ (QR ในโฆษณาไม่ถูกตัด)
+             ตั้งใจ override fit=cover ทุกกรณีบนจอ < 960px (cover ในกรอบเตี้ยจะตัดหัว/ท้ายโปสเตอร์) — แอปทำแบบเดียวกัน */
           .customer-display-ad-split {
             grid-template-rows: minmax(0, 1fr);
             grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
