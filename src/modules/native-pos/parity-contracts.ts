@@ -242,6 +242,17 @@ export interface NativeBillingNotice {
 }
 
 /** จอลูกค้าในแอป: ปิดตามแพ็กเกจ หรือเปิดพร้อมโฆษณาตอนว่าง (ads null = ไม่แสดงโฆษณา) */
+/** จอลูกค้าผ่านเครือข่ายที่เครื่องขายนี้ผูกไว้ (E3) — topic = ชื่อช่อง Realtime ลับที่ต้องส่งบิลไป */
+export interface NativeDisplayLink {
+  id: string;
+  label: string | null;
+  topic: string;
+  status: 'approved' | 'paired';
+  pairedAt: string | null;
+  lastSeenAt: string | null;
+}
+export interface NativeDisplayLinks { links: NativeDisplayLink[] }
+
 export interface NativeCustomerDisplayConfig {
   enabled: boolean;
   ads?: { intervalSeconds: number; slides: Array<{ id: string; mediaType: 'image' | 'video'; url: string; fit: 'cover' | 'contain' }> } | null;

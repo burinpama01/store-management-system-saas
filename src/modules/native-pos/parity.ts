@@ -67,8 +67,9 @@ import { listKitchenStations, resolveKitchenStationScope } from '@/modules/qr-or
 import { listPendingQrOrders } from '@/modules/qr-ordering/pending-qr-orders';
 import { getOrder } from '@/modules/pos/order-repository';
 import { getCustomerDisplaySettings } from '@/modules/settings/repository';
+import { nativeDisplayAds } from '@/modules/customer-display-link/native-ads';
+import { approveDisplayPairing, listSenderDisplayLinks, revokeDisplayLink } from '@/modules/customer-display-link/service';
 import { withLiveStoreAds } from '@/modules/ad-self-serve/server';
-import { DEFAULT_CUSTOMER_DISPLAY_SETTINGS } from '@/modules/settings/customer-display';
 import { listProducts } from '@/modules/catalog/repository';
 import { logActionError, logSystemEvent } from '@/modules/system/event-log';
 import type { Cart } from '@/modules/pos/types';
@@ -90,6 +91,7 @@ import type {
   NativePrepStatus,
   NativePromptPayQr,
   NativeCustomerDisplayConfig,
+  NativeDisplayLinks,
   NativeRider,
   NativeRiderCodCheck,
   NativeRiderRoute,
@@ -163,6 +165,9 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'sales-target': 'GET',
   'customer-display': 'GET',
   'customer-display-event': 'POST',
+  'display-pair': 'POST',
+  'display-links': 'POST',
+  'display-unlink': 'POST',
 };
 export const parityOperations = new Set(Object.keys(ROUTES));
 
@@ -486,14 +491,7 @@ const attendanceBackdate = z.object({
 
 const ONLINE_OPERATIONS = new Set(['online-orders', 'online-pending', 'online-riders', 'online-accept', 'online-status', 'cod-settle', 'cod-settle-rider']);
 
-/** สไลด์โฆษณาสำหรับแอป: path ในเว็บ → URL เต็ม, ส่งเฉพาะ https (กัน javascript:/data:/http: หลุดออก API) */
-export function nativeDisplaySlides(slides: ReadonlyArray<{ id: string; mediaType: 'image' | 'video'; url: string; fit: 'cover' | 'contain' }>, origin: string) {
-  return slides.flatMap(slide => {
-    let resolved: URL;
-    try { resolved = new URL(slide.url, origin); } catch { return []; }
-    return resolved.protocol === 'https:' ? [{ id: slide.id, mediaType: slide.mediaType, url: resolved.toString(), fit: slide.fit }] : [];
-  });
-}
+export { nativeDisplaySlides } from '@/modules/customer-display-link/native-ads';
 
 export async function nativeParity(operation: string, method: string, url: URL, body: unknown, scope: ParityScope): Promise<Result | null> {
   if (!parityOperations.has(operation)) return null;
@@ -517,12 +515,8 @@ export async function nativeParity(operation: string, method: string, url: URL, 
         logActionError({ source: 'native-pos.customer-display', action: 'GET', error: res.error.message, storeId: scope.storeId, organizationId: scope.organizationId });
         return ok({ enabled: true, ads: null } satisfies NativeCustomerDisplayConfig);
       }
-      const settings = (await withLiveStoreAds(res.data, scope.storeId, scope.organizationId)) ?? DEFAULT_CUSTOMER_DISPLAY_SETTINGS;
-      const slides = [...(settings.topSlotEnabled ? settings.topSlides : []), ...(settings.adLayout === 'split' && settings.bottomSlotEnabled ? settings.bottomSlides : [])];
-      return ok({
-        enabled: true,
-        ads: settings.adEnabled ? { intervalSeconds: settings.slideIntervalSeconds, slides: nativeDisplaySlides(slides, url.origin) } : null,
-      } satisfies NativeCustomerDisplayConfig);
+      const settings = await withLiveStoreAds(res.data, scope.storeId, scope.organizationId);
+      return ok({ enabled: true, ads: nativeDisplayAds(settings, url.origin) } satisfies NativeCustomerDisplayConfig);
     }
 
     // log จอลูกค้าในแอป: เปิดได้/ถอดจอ/เปิดไม่สำเร็จ — ให้ผู้ดูแลเห็นใน /system/logs ว่าร้านไหนใช้ POS 2 จอ และพังตรงไหน
@@ -545,6 +539,53 @@ export async function nativeParity(operation: string, method: string, url: URL, 
         organizationId: scope.organizationId,
         actorUserId: scope.userId,
         context: { ...context, ...(error ? { error } : {}) },
+      });
+      return ok({ ok: true });
+    }
+
+    // จอลูกค้าผ่านเครือข่าย (E3): แคชเชียร์พิมพ์รหัสที่ขึ้นบนจอ /display → ผูกจอกับร้าน + เครื่องนี้
+    case 'display-pair': {
+      const billing = (await getOrganizationBillingState(scope.organizationId)) ?? DEFAULT_BILLING_STATE;
+      if (!canUseFeature(billing, 'customerDisplay')) return fail('แพ็กเกจของร้านยังไม่เปิดฟีเจอร์จอลูกค้า', 403);
+      const input = (body ?? {}) as { code?: unknown; deviceId?: unknown };
+      const result = await approveDisplayPairing({ code: input.code, senderDeviceId: input.deviceId, userId: scope.userId, storeId: scope.storeId, organizationId: scope.organizationId });
+      if (!result.ok) return fail(result.error);
+      await logSystemEvent({
+        level: 'info',
+        source: 'native-pos.customer-display',
+        action: 'display-link.approved',
+        message: 'แคชเชียร์จับคู่จอลูกค้าผ่านเครือข่ายกับเครื่องนี้',
+        storeId: scope.storeId,
+        organizationId: scope.organizationId,
+        actorUserId: scope.userId,
+        context: { linkId: result.linkId, label: result.label },
+      });
+      return ok({ ok: true, id: result.linkId });
+    }
+
+    case 'display-links': {
+      const input = (body ?? {}) as { deviceId?: unknown };
+      try {
+        return ok({ links: await listSenderDisplayLinks({ storeId: scope.storeId, senderDeviceId: input.deviceId }) } satisfies NativeDisplayLinks);
+      } catch (error) {
+        logActionError({ source: 'native-pos.customer-display', action: 'display-links', error, storeId: scope.storeId, organizationId: scope.organizationId });
+        return fail('โหลดรายการจอลูกค้าไม่สำเร็จ', 500);
+      }
+    }
+
+    case 'display-unlink': {
+      const input = (body ?? {}) as { id?: unknown };
+      const revoked = await revokeDisplayLink({ linkId: input.id, storeId: scope.storeId, userId: scope.userId });
+      if (!revoked) return fail('ไม่พบจอนี้ หรือยกเลิกไปแล้ว', 404);
+      await logSystemEvent({
+        level: 'info',
+        source: 'native-pos.customer-display',
+        action: 'display-link.revoked',
+        message: 'ยกเลิกการจับคู่จอลูกค้าผ่านเครือข่าย',
+        storeId: scope.storeId,
+        organizationId: scope.organizationId,
+        actorUserId: scope.userId,
+        context: { linkId: input.id },
       });
       return ok({ ok: true });
     }

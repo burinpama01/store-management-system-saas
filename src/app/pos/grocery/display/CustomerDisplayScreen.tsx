@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CUSTOMER_DISPLAY_CHANNEL,
   CUSTOMER_DISPLAY_PAID_FLASH_MS,
+  isCustomerDisplayQrImage,
   resolveCustomerDisplayPaymentTransition,
   validateCustomerDisplayMessage,
   type CustomerDisplayPaidFlash,
@@ -29,6 +30,42 @@ import { QrCode } from "@/shared/components/ui/QrCode";
 import { useWakeLock } from "@/shared/hooks/useWakeLock";
 
 const CUSTOMER_DISPLAY_SETTINGS_ENDPOINT = "/api/pos/customer-display/settings";
+
+/**
+ * แหล่งข้อมูลของจอ — ค่าเริ่มต้น = POS ในเครื่องเดียวกัน (BroadcastChannel + ค่าโฆษณาจาก session ที่ล็อกอิน)
+ * จอผ่านเครือข่าย (/display) ส่งแหล่งของตัวเอง: บิลทาง Supabase Realtime + โฆษณาด้วย token ของจอ
+ */
+export interface CustomerDisplaySource {
+  /** ฟังบิล — คืนฟังก์ชันเลิกฟัง */
+  subscribe: (onMessage: (value: unknown) => void) => () => void;
+  /** โฆษณาล่าสุด: undefined = ใช้ของเดิมต่อ (ออฟไลน์/อ่านไม่ได้) */
+  loadSettings: () => Promise<CustomerDisplaySettings | null | undefined>;
+  /** แจ้งว่าสื่อโฆษณาโหลดไม่ขึ้น (จอผ่านเครือข่ายไม่มี session จึงข้ามได้) */
+  reportMediaError?: (slide: CustomerDisplayAdSlide) => void;
+}
+
+const LOCAL_SOURCE: CustomerDisplaySource = {
+  subscribe(onMessage) {
+    const channel = new BroadcastChannel(CUSTOMER_DISPLAY_CHANNEL);
+    channel.onmessage = (event: MessageEvent<unknown>) => onMessage(event.data);
+    return () => channel.close();
+  },
+  async loadSettings() {
+    const res = await fetch(CUSTOMER_DISPLAY_SETTINGS_ENDPOINT, { cache: "no-store" });
+    // 401/403/500 หรือ session หมด (middleware redirect ไป /login) = เก็บโฆษณาเดิมไว้ ไม่ทำให้จอว่าง
+    if (!res.ok || res.redirected) return undefined;
+    const body = (await res.json()) as { settings?: CustomerDisplaySettings | null };
+    return body.settings;
+  },
+  reportMediaError(slide) {
+    void fetch(CUSTOMER_DISPLAY_SETTINGS_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: slide.url, mediaType: slide.mediaType, slot: slide.slot }),
+      keepalive: true,
+    }).catch(() => {});
+  },
+};
 
 function money(value: number) {
   return new Intl.NumberFormat("th-TH", {
@@ -132,8 +169,11 @@ function CustomerDisplayAdRotator({
 export function CustomerDisplayScreen({
   adSettings,
   idleAdMs = CUSTOMER_DISPLAY_IDLE_AD_MS,
+  source = LOCAL_SOURCE,
 }: {
   adSettings?: CustomerDisplaySettings | null;
+  /** ค่าเริ่มต้น = POS เครื่องเดียวกัน; จอผ่านเครือข่ายส่งแหล่งของตัวเอง (ต้องคงที่ตลอดอายุจอ) */
+  source?: CustomerDisplaySource;
   /** เวลาว่างก่อนสลับเป็นโฆษณาเต็มจอ (ค่าเริ่มต้น 600 วิ) */
   idleAdMs?: number;
 }) {
@@ -179,13 +219,8 @@ export function CustomerDisplayScreen({
     // แจ้งผู้ดูแลครั้งเดียวต่อไฟล์ต่อการเปิดจอ
     if (reportedMediaUrlsRef.current.has(slide.url)) return;
     reportedMediaUrlsRef.current.add(slide.url);
-    void fetch(CUSTOMER_DISPLAY_SETTINGS_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: slide.url, mediaType: slide.mediaType, slot: slide.slot }),
-      keepalive: true,
-    }).catch(() => {});
-  }, []);
+    source.reportMediaError?.(slide);
+  }, [source]);
 
   useEffect(() => {
     let disposed = false;
@@ -194,12 +229,9 @@ export function CustomerDisplayScreen({
       if (disposed || inFlight || document.visibilityState !== "visible") return;
       inFlight = true;
       try {
-        const res = await fetch(CUSTOMER_DISPLAY_SETTINGS_ENDPOINT, { cache: "no-store" });
-        // 401/403/500 หรือ session หมด (middleware redirect ไป /login) = เก็บโฆษณาเดิมไว้ ไม่ทำให้จอว่าง
-        if (!res.ok || res.redirected || disposed) return;
-        const body = (await res.json()) as { settings?: CustomerDisplaySettings | null };
-        if (disposed || body.settings === undefined) return;
-        const signature = customerDisplaySettingsSignature(body.settings);
+        const settings = await source.loadSettings();
+        if (disposed || settings === undefined) return;
+        const signature = customerDisplaySettingsSignature(settings);
         const changed = signature !== adSignatureRef.current;
         // ลองโหลดสื่อที่เคยเสียอีกครั้งเมื่อร้านแก้โฆษณา หรือเน็ตเพิ่งกลับมา
         // (ไม่ล้างทุกรอบ — ไม่งั้นไฟล์ที่เสียถาวรจะโผล่ภาพแตกทุก 5 นาที)
@@ -208,7 +240,7 @@ export function CustomerDisplayScreen({
         if (changed) reportedMediaUrlsRef.current = new Set();
         if (!changed) return;
         adSignatureRef.current = signature;
-        setLiveAdSettings(body.settings);
+        setLiveAdSettings(settings);
       } catch {
         // ออฟไลน์ — แสดงโฆษณาเดิมต่อ
       } finally {
@@ -228,13 +260,12 @@ export function CustomerDisplayScreen({
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
     };
-  }, []);
+  }, [source]);
 
   useEffect(() => {
-    const channel = new BroadcastChannel(CUSTOMER_DISPLAY_CHANNEL);
-    channel.onmessage = (event: MessageEvent<unknown>) => {
-      if (!validateCustomerDisplayMessage(event.data)) return;
-      const next = event.data;
+    return source.subscribe((data) => {
+      if (!validateCustomerDisplayMessage(data)) return;
+      const next = data;
       const transition = resolveCustomerDisplayPaymentTransition(pendingPaymentRef.current, next);
       pendingPaymentRef.current = transition.pendingPayment;
       setPendingPayment(transition.pendingPayment);
@@ -250,9 +281,8 @@ export function CustomerDisplayScreen({
         activityKeyRef.current = activityKey;
         markActivity();
       }
-    };
-    return () => channel.close();
-  }, [markActivity]);
+    });
+  }, [markActivity, source]);
 
   // หน้า "ชำระเงินสำเร็จ" ปิดเองหลัง 5 วิ
   useEffect(() => {
@@ -387,7 +417,11 @@ export function CustomerDisplayScreen({
             {payment.method === "truemoney" ? null : (
               <p className="customer-display-qr-kicker">QR พร้อมเพย์ล็อกยอด</p>
             )}
-            <QrCode value={payment.promptPayPayload} size={280} />
+            {isCustomerDisplayQrImage(payment.imageUri) && !payment.promptPayPayload.trim() ? (
+              <img src={payment.imageUri} alt="QR ชำระเงิน" width={280} height={280} />
+            ) : (
+              <QrCode value={payment.promptPayPayload} size={280} />
+            )}
             <div>
               {payment.method === "truemoney" ? null : <span>ยอดที่ต้องจ่าย</span>}
               <strong>{money(payment.amount)}</strong>

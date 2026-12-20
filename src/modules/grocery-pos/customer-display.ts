@@ -7,6 +7,7 @@ import {
   type CustomerDisplaySnapshot,
   type CustomerDisplayStatus,
 } from "@/shared/customer-display/snapshot";
+import { pushNetworkDisplaySnapshot } from "./network-display";
 
 export {
   CUSTOMER_DISPLAY_CHANNEL,
@@ -66,66 +67,8 @@ function normalizeOptionalNumber(value: unknown) {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-function isValidCustomerDisplayCustomer(value: unknown): value is CustomerDisplayCustomer {
-  if (!value || typeof value !== "object") return false;
-  const customer = value as Partial<CustomerDisplayCustomer>;
-  const hasName = typeof customer.name === "string" && customer.name.trim().length > 0;
-  const hasPointsEarned = typeof customer.pointsEarned === "number" && Number.isFinite(customer.pointsEarned);
-  const hasPointsBalance = typeof customer.pointsBalance === "number" && Number.isFinite(customer.pointsBalance);
-  return (
-    (customer.name === undefined || hasName) &&
-    (customer.pointsEarned === undefined || hasPointsEarned) &&
-    (customer.pointsBalance === undefined || hasPointsBalance) &&
-    (hasName || hasPointsEarned || hasPointsBalance)
-  );
-}
-
-function isValidCustomerDisplayPayment(value: unknown): value is CustomerDisplayPayment {
-  if (!value || typeof value !== "object") return false;
-  const payment = value as Partial<CustomerDisplayPayment>;
-  return (
-    (payment.method === "qr_promptpay" || payment.method === "truemoney") &&
-    typeof payment.amount === "number" &&
-    Number.isFinite(payment.amount) &&
-    payment.amount > 0 &&
-    typeof payment.promptPayPayload === "string" &&
-    payment.promptPayPayload.trim().length > 0
-  );
-}
-
-function isValidCustomerDisplayItem(value: unknown): value is CustomerDisplaySnapshot["items"][number] {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Partial<CustomerDisplaySnapshot["items"][number]>;
-  return (
-    typeof item.name === "string" &&
-    item.name.trim().length > 0 &&
-    (item.variantName === undefined || typeof item.variantName === "string") &&
-    Array.isArray(item.options) &&
-    item.options.every((option) => typeof option === "string" && option.trim().length > 0) &&
-    typeof item.quantity === "number" &&
-    Number.isFinite(item.quantity) &&
-    typeof item.unitPrice === "number" &&
-    Number.isFinite(item.unitPrice) &&
-    typeof item.totalPrice === "number" &&
-    Number.isFinite(item.totalPrice)
-  );
-}
-
-export function validateCustomerDisplayMessage(value: unknown): value is CustomerDisplaySnapshot {
-  if (!value || typeof value !== "object") return false;
-  const snapshot = value as Partial<CustomerDisplaySnapshot>;
-  return (
-    snapshot.channel === CUSTOMER_DISPLAY_CHANNEL &&
-    ["idle", "scanning", "checkout", "paid"].includes(String(snapshot.status)) &&
-    Array.isArray(snapshot.items) &&
-    snapshot.items.every(isValidCustomerDisplayItem) &&
-    typeof snapshot.subtotal === "number" &&
-    typeof snapshot.discount === "number" &&
-    typeof snapshot.total === "number" &&
-    (snapshot.customer === undefined || isValidCustomerDisplayCustomer(snapshot.customer)) &&
-    (snapshot.payment === undefined || isValidCustomerDisplayPayment(snapshot.payment))
-  );
-}
+import { isValidCustomerDisplayPayment } from "@/shared/customer-display/validate";
+export { isCustomerDisplayQrImage, validateCustomerDisplayMessage } from "@/shared/customer-display/validate";
 
 /** เวลาที่จอลูกค้าโชว์ "ชำระเงินสำเร็จ" ก่อนปิดเอง */
 export const CUSTOMER_DISPLAY_PAID_FLASH_MS = 5_000;
@@ -189,6 +132,8 @@ export function publishCustomerDisplaySnapshot(
   input: CustomerDisplayInput = {},
 ): CustomerDisplaySnapshot | null {
   const snapshot = buildCustomerDisplaySnapshot(cart, input);
+  // จอลูกค้าผ่านเครือข่าย (E3) — เฉพาะเมื่อเบราว์เซอร์นี้จับคู่จอไว้ (ไม่มีจอ = ไม่ส่ง)
+  pushNetworkDisplaySnapshot(snapshot);
   if (typeof BroadcastChannel === "undefined") return snapshot;
   const channel = new BroadcastChannel(CUSTOMER_DISPLAY_CHANNEL);
   try {
