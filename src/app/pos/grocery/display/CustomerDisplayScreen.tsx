@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CUSTOMER_DISPLAY_CHANNEL,
   CUSTOMER_DISPLAY_PAID_FLASH_MS,
+  isCustomerDisplayQrImage,
   resolveCustomerDisplayPaymentTransition,
   validateCustomerDisplayMessage,
   type CustomerDisplayPaidFlash,
@@ -29,6 +30,42 @@ import { QrCode } from "@/shared/components/ui/QrCode";
 import { useWakeLock } from "@/shared/hooks/useWakeLock";
 
 const CUSTOMER_DISPLAY_SETTINGS_ENDPOINT = "/api/pos/customer-display/settings";
+
+/**
+ * แหล่งข้อมูลของจอ — ค่าเริ่มต้น = POS ในเครื่องเดียวกัน (BroadcastChannel + ค่าโฆษณาจาก session ที่ล็อกอิน)
+ * จอผ่านเครือข่าย (/display) ส่งแหล่งของตัวเอง: บิลทาง Supabase Realtime + โฆษณาด้วย token ของจอ
+ */
+export interface CustomerDisplaySource {
+  /** ฟังบิล — คืนฟังก์ชันเลิกฟัง */
+  subscribe: (onMessage: (value: unknown) => void) => () => void;
+  /** โฆษณาล่าสุด: undefined = ใช้ของเดิมต่อ (ออฟไลน์/อ่านไม่ได้) */
+  loadSettings: () => Promise<CustomerDisplaySettings | null | undefined>;
+  /** แจ้งว่าสื่อโฆษณาโหลดไม่ขึ้น (จอผ่านเครือข่ายไม่มี session จึงข้ามได้) */
+  reportMediaError?: (slide: CustomerDisplayAdSlide) => void;
+}
+
+const LOCAL_SOURCE: CustomerDisplaySource = {
+  subscribe(onMessage) {
+    const channel = new BroadcastChannel(CUSTOMER_DISPLAY_CHANNEL);
+    channel.onmessage = (event: MessageEvent<unknown>) => onMessage(event.data);
+    return () => channel.close();
+  },
+  async loadSettings() {
+    const res = await fetch(CUSTOMER_DISPLAY_SETTINGS_ENDPOINT, { cache: "no-store" });
+    // 401/403/500 หรือ session หมด (middleware redirect ไป /login) = เก็บโฆษณาเดิมไว้ ไม่ทำให้จอว่าง
+    if (!res.ok || res.redirected) return undefined;
+    const body = (await res.json()) as { settings?: CustomerDisplaySettings | null };
+    return body.settings;
+  },
+  reportMediaError(slide) {
+    void fetch(CUSTOMER_DISPLAY_SETTINGS_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: slide.url, mediaType: slide.mediaType, slot: slide.slot }),
+      keepalive: true,
+    }).catch(() => {});
+  },
+};
 
 function money(value: number) {
   return new Intl.NumberFormat("th-TH", {
@@ -132,8 +169,11 @@ function CustomerDisplayAdRotator({
 export function CustomerDisplayScreen({
   adSettings,
   idleAdMs = CUSTOMER_DISPLAY_IDLE_AD_MS,
+  source = LOCAL_SOURCE,
 }: {
   adSettings?: CustomerDisplaySettings | null;
+  /** ค่าเริ่มต้น = POS เครื่องเดียวกัน; จอผ่านเครือข่ายส่งแหล่งของตัวเอง (ต้องคงที่ตลอดอายุจอ) */
+  source?: CustomerDisplaySource;
   /** เวลาว่างก่อนสลับเป็นโฆษณาเต็มจอ (ค่าเริ่มต้น 600 วิ) */
   idleAdMs?: number;
 }) {
@@ -179,13 +219,8 @@ export function CustomerDisplayScreen({
     // แจ้งผู้ดูแลครั้งเดียวต่อไฟล์ต่อการเปิดจอ
     if (reportedMediaUrlsRef.current.has(slide.url)) return;
     reportedMediaUrlsRef.current.add(slide.url);
-    void fetch(CUSTOMER_DISPLAY_SETTINGS_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: slide.url, mediaType: slide.mediaType, slot: slide.slot }),
-      keepalive: true,
-    }).catch(() => {});
-  }, []);
+    source.reportMediaError?.(slide);
+  }, [source]);
 
   useEffect(() => {
     let disposed = false;
@@ -194,12 +229,9 @@ export function CustomerDisplayScreen({
       if (disposed || inFlight || document.visibilityState !== "visible") return;
       inFlight = true;
       try {
-        const res = await fetch(CUSTOMER_DISPLAY_SETTINGS_ENDPOINT, { cache: "no-store" });
-        // 401/403/500 หรือ session หมด (middleware redirect ไป /login) = เก็บโฆษณาเดิมไว้ ไม่ทำให้จอว่าง
-        if (!res.ok || res.redirected || disposed) return;
-        const body = (await res.json()) as { settings?: CustomerDisplaySettings | null };
-        if (disposed || body.settings === undefined) return;
-        const signature = customerDisplaySettingsSignature(body.settings);
+        const settings = await source.loadSettings();
+        if (disposed || settings === undefined) return;
+        const signature = customerDisplaySettingsSignature(settings);
         const changed = signature !== adSignatureRef.current;
         // ลองโหลดสื่อที่เคยเสียอีกครั้งเมื่อร้านแก้โฆษณา หรือเน็ตเพิ่งกลับมา
         // (ไม่ล้างทุกรอบ — ไม่งั้นไฟล์ที่เสียถาวรจะโผล่ภาพแตกทุก 5 นาที)
@@ -208,7 +240,7 @@ export function CustomerDisplayScreen({
         if (changed) reportedMediaUrlsRef.current = new Set();
         if (!changed) return;
         adSignatureRef.current = signature;
-        setLiveAdSettings(body.settings);
+        setLiveAdSettings(settings);
       } catch {
         // ออฟไลน์ — แสดงโฆษณาเดิมต่อ
       } finally {
@@ -228,13 +260,12 @@ export function CustomerDisplayScreen({
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("online", onOnline);
     };
-  }, []);
+  }, [source]);
 
   useEffect(() => {
-    const channel = new BroadcastChannel(CUSTOMER_DISPLAY_CHANNEL);
-    channel.onmessage = (event: MessageEvent<unknown>) => {
-      if (!validateCustomerDisplayMessage(event.data)) return;
-      const next = event.data;
+    return source.subscribe((data) => {
+      if (!validateCustomerDisplayMessage(data)) return;
+      const next = data;
       const transition = resolveCustomerDisplayPaymentTransition(pendingPaymentRef.current, next);
       pendingPaymentRef.current = transition.pendingPayment;
       setPendingPayment(transition.pendingPayment);
@@ -250,9 +281,8 @@ export function CustomerDisplayScreen({
         activityKeyRef.current = activityKey;
         markActivity();
       }
-    };
-    return () => channel.close();
-  }, [markActivity]);
+    });
+  }, [markActivity, source]);
 
   // หน้า "ชำระเงินสำเร็จ" ปิดเองหลัง 5 วิ
   useEffect(() => {
@@ -263,6 +293,12 @@ export function CustomerDisplayScreen({
 
 
   const items = snapshot?.items ?? [];
+  // รายการยาวเกินกรอบ → เลื่อนให้เห็นรายการล่าสุดเสมอ (จอลูกค้าไม่มีคนเลื่อนเอง)
+  const listRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [items.length, snapshot?.total]);
   // QR ยังโชว์ต่อแม้ POS ส่ง checkout ซ้ำโดยไม่มี QR (ยอดเท่าเดิม)
   const payment = snapshot?.status === "checkout" ? (snapshot.payment ?? pendingPayment ?? undefined) : undefined;
   const idleAdEligible = Boolean(fullscreenSlot) && !payment && !paidFlash && canEnterCustomerDisplayIdleAd(snapshot);
@@ -319,7 +355,7 @@ export function CustomerDisplayScreen({
             ) : null}
           </section>
 
-          <section className="customer-display-list">
+          <section ref={listRef} className="customer-display-list">
             {items.length === 0 ? <p className="customer-display-empty">ยังไม่มีสินค้า</p> : null}
             {items.map((item, index) => (
               <div className="customer-display-item" key={`${item.name}-${index}`}>
@@ -387,7 +423,11 @@ export function CustomerDisplayScreen({
             {payment.method === "truemoney" ? null : (
               <p className="customer-display-qr-kicker">QR พร้อมเพย์ล็อกยอด</p>
             )}
-            <QrCode value={payment.promptPayPayload} size={280} />
+            {isCustomerDisplayQrImage(payment.imageUri) && !payment.promptPayPayload.trim() ? (
+              <img src={payment.imageUri} alt="QR ชำระเงิน" width={280} height={280} />
+            ) : (
+              <QrCode value={payment.promptPayPayload} size={280} />
+            )}
             <div>
               {payment.method === "truemoney" ? null : <span>ยอดที่ต้องจ่าย</span>}
               <strong>{money(payment.amount)}</strong>
@@ -423,15 +463,21 @@ export function CustomerDisplayScreen({
 
       <style jsx>{`
         .customer-display {
-          min-height: 100vh;
+          /* จอลูกค้าห้ามเลื่อนทั้งหน้า: สูงเท่าจอพอดี รายการสินค้าเลื่อนในกรอบเอง (ยอดรวม/โฆษณาไม่หลุดจอ) */
+          height: 100vh;
+          height: 100dvh;
+          overflow: hidden;
+          box-sizing: border-box;
           background: var(--color-bg);
           color: var(--color-text-primary);
           padding: 24px;
         }
         .customer-display-layout {
-          min-height: calc(100vh - 48px);
+          height: 100%;
+          min-height: 0;
           display: grid;
           grid-template-columns: minmax(0, 1fr) minmax(280px, 32vw);
+          grid-template-rows: minmax(0, 1fr);
           gap: 24px;
         }
         .customer-display-layout--no-ad {
@@ -440,7 +486,7 @@ export function CustomerDisplayScreen({
         .customer-display-main {
           min-height: 0;
           display: grid;
-          grid-template-rows: auto 1fr auto;
+          grid-template-rows: auto minmax(0, 1fr) auto;
           gap: 24px;
         }
         .customer-display-total {
@@ -776,9 +822,23 @@ export function CustomerDisplayScreen({
         @media (max-width: 960px) {
           .customer-display-layout {
             grid-template-columns: 1fr;
+            grid-template-rows: minmax(0, 1fr) auto;
+          }
+          .customer-display-layout--no-ad {
+            grid-template-rows: minmax(0, 1fr);
           }
           .customer-display-ad-panel {
-            min-height: 260px;
+            height: clamp(150px, 28dvh, 300px);
+            min-height: 0;
+          }
+          /* จอแนวตั้ง: กรอบโฆษณากว้างแต่เตี้ย → วางสองช่องเคียงกัน + แสดงรูปทั้งภาพ (QR ในโฆษณาไม่ถูกตัด)
+             ตั้งใจ override fit=cover ทุกกรณีบนจอ < 960px (cover ในกรอบเตี้ยจะตัดหัว/ท้ายโปสเตอร์) — แอปทำแบบเดียวกัน */
+          .customer-display-ad-split {
+            grid-template-rows: minmax(0, 1fr);
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          }
+          .customer-display :global(.customer-display-ad-media) {
+            object-fit: contain;
           }
           .customer-display :global(.customer-display-ad-content strong) {
             max-width: 18ch;
@@ -789,8 +849,11 @@ export function CustomerDisplayScreen({
           .customer-display {
             padding: 20px;
           }
+          .customer-display-main {
+            gap: 14px;
+          }
           .customer-display-layout {
-            min-height: calc(100vh - 40px);
+            gap: 14px;
           }
           .customer-display-total {
             display: grid;
@@ -824,6 +887,71 @@ export function CustomerDisplayScreen({
           }
           .customer-display-qr-dialog strong {
             font-size: 38px;
+          }
+        }
+        @media (max-height: 560px) and (orientation: landscape) {
+          .customer-display {
+            padding: 12px;
+          }
+          .customer-display-layout {
+            grid-template-columns: minmax(0, 1fr) minmax(200px, 34vw);
+            grid-template-rows: minmax(0, 1fr);
+            gap: 12px;
+          }
+          .customer-display-layout--no-ad {
+            grid-template-columns: 1fr;
+          }
+          .customer-display-ad-panel {
+            height: auto;
+          }
+          /* คอลัมน์โฆษณาแคบด้านข้าง → ซ้อนบน-ล่างตามเดิม */
+          .customer-display-ad-split {
+            grid-template-columns: minmax(0, 1fr);
+            grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+          }
+          /* QR ล็อกยอด: วาง QR ซ้าย ยอดขวา และย่อ QR ตามความสูงจอ (ไม่ให้ยอดหลุดล่างจอ) */
+          .customer-display-qr-layer {
+            padding: 10px;
+          }
+          .customer-display-qr-dialog:not(.customer-display-paid-dialog) {
+            width: auto;
+            max-width: 100%;
+            grid-template-columns: auto auto;
+            align-items: center;
+            column-gap: 24px;
+            row-gap: 8px;
+            padding: 14px 20px;
+          }
+          .customer-display-qr-kicker {
+            grid-column: 1 / -1;
+            font-size: 18px;
+          }
+          .customer-display-qr-dialog > :global(img) {
+            width: min(280px, calc(100dvh - 110px));
+            height: auto;
+          }
+          .customer-display-qr-dialog strong {
+            font-size: 36px;
+          }
+          .customer-display-main {
+            gap: 10px;
+          }
+          .customer-display-total {
+            padding: 12px 16px;
+          }
+          .customer-display-total p {
+            font-size: 16px;
+          }
+          .customer-display-total h1 {
+            font-size: 40px;
+            margin-top: 4px;
+          }
+          .customer-display-list {
+            padding: 12px;
+            gap: 10px;
+          }
+          .customer-display-item {
+            font-size: 18px;
           }
         }
       `}</style>

@@ -9,7 +9,9 @@ const m = vi.hoisted(() => ({
   receipt: vi.fn(), storeTables: vi.fn(), beamOptions: vi.fn(), billing: vi.fn(), memberSwitch: vi.fn(), passAccess: vi.fn(), covered: vi.fn(), onlineEnabled: vi.fn(),
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
   clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(), salesTarget: vi.fn(), logError: vi.fn(), qrPending: vi.fn(),
+  displayApprove: vi.fn(), displayList: vi.fn(), displayRevoke: vi.fn(),
 }));
+vi.mock('@/modules/customer-display-link/service', () => ({ approveDisplayPairing: m.displayApprove, listSenderDisplayLinks: m.displayList, revokeDisplayLink: m.displayRevoke }));
 vi.mock('@/app/pos/actions', () => ({ listTablesForOpenAction: m.listTables, openTableAction: m.openTable, closeTableAction: m.closeTable, addItemsToTableAction: m.addItems, listTableBillsAction: m.listBills, settleWholeTableAction: m.settle, voidTableQrItemAction: m.voidItem, verifyPosMemberCodeAction: m.verify, listPosMemberPassesAction: m.passes }));
 vi.mock('@/app/(dashboard)/qr-orders/actions', () => ({ updatePrepStatusAction: m.prep, rejectQrOrderAction: m.reject }));
 vi.mock('@/app/(dashboard)/website/orders/actions', () => ({ listOnlineOrdersAction: m.onlineList, acceptOnlineOrderAction: m.onlineAccept, updateOnlineOrderStatusAction: m.onlineStatus, pendingOnlineOrdersAction: m.onlinePending, listRiderCandidatesAction: m.riders, settleCodCashAction: m.codSettle, settleRiderCodCashAction: m.codRider }));
@@ -176,6 +178,35 @@ describe('native parity operations', () => {
     expect((await call('parity-config', 'GET', undefined, '', posOnly))?.body).toMatchObject({ online: false, rider: true });
     m.onlineEnabled.mockResolvedValue(false);
     expect((await call('parity-config'))?.body).toMatchObject({ online: false, rider: false });
+  });
+
+  it('display-pair binds the display code to this store/user/device and logs it; errors come back as 400', async () => {
+    m.displayApprove.mockResolvedValue({ ok: true, linkId: 'link-1', label: 'คอมพิวเตอร์ Windows' });
+    const result = await call('display-pair', 'POST', { code: 'abc def', deviceId: 'device-123456' });
+    expect(result).toEqual({ status: 200, body: { ok: true, id: 'link-1' } });
+    expect(m.displayApprove).toHaveBeenCalledWith({ code: 'abc def', senderDeviceId: 'device-123456', userId: 'user', storeId, organizationId: 'org' });
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'display-link.approved', storeId, actorUserId: 'user' }));
+    m.displayApprove.mockResolvedValue({ ok: false, error: 'ไม่พบรหัสนี้' });
+    expect(await call('display-pair', 'POST', { code: 'ZZZZZZ', deviceId: 'device-123456' })).toEqual({ status: 400, body: { error: 'ไม่พบรหัสนี้' } });
+    expect((await call('display-pair', 'GET'))?.status).toBe(405);
+    expect((await call('display-pair', 'POST', {}, '', { ...scope, can: () => false }))?.status).toBe(403);
+  });
+
+  it('display-links lists only this device links in this store; display-unlink is scoped to the store', async () => {
+    m.displayList.mockResolvedValue([{ id: 'link-1', label: null, topic: 'cd-x', status: 'paired', pairedAt: null, lastSeenAt: null }]);
+    const listed = await call('display-links', 'POST', { deviceId: 'device-123456' });
+    expect(listed?.status).toBe(200);
+    expect((listed?.body as { links: unknown[] }).links).toHaveLength(1);
+    expect(m.displayList).toHaveBeenCalledWith({ storeId, senderDeviceId: 'device-123456' });
+    m.displayList.mockRejectedValue(new Error('db down'));
+    expect((await call('display-links', 'POST', { deviceId: 'device-123456' }))?.status).toBe(500);
+
+    m.displayRevoke.mockResolvedValue(true);
+    expect((await call('display-unlink', 'POST', { id: 'link-1' }))?.status).toBe(200);
+    expect(m.displayRevoke).toHaveBeenCalledWith({ linkId: 'link-1', storeId, userId: 'user' });
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'display-link.revoked' }));
+    m.displayRevoke.mockResolvedValue(false);
+    expect((await call('display-unlink', 'POST', { id: 'other-store-link' }))?.status).toBe(404);
   });
 
   it('qr-pending counts non-buffet QR orders for the in-app long alert (kitchen staff without pos.use too)', async () => {

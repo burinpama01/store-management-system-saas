@@ -53,6 +53,12 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/s/") ||
     // ลงโฆษณาบนจอร้านผ่าน QR (ผู้ลงโฆษณาไม่ได้ล็อกอิน) — "/ads/<slug>" เท่านั้น
     request.nextUrl.pathname.startsWith("/ads/") ||
+    // จอลูกค้าผ่านเครือข่าย (E3): จอไม่มีใครล็อกอิน — auth ด้วยรหัสลับจอ/token ใน handler
+    // ระวัง: "/pos/display" ของแคชเชียร์ยังต้องล็อกอิน (ไม่ขึ้นต้น "/display")
+    request.nextUrl.pathname === "/display" ||
+    request.nextUrl.pathname === "/api/customer-display/pair/start" ||
+    request.nextUrl.pathname === "/api/customer-display/pair/poll" ||
+    request.nextUrl.pathname === "/api/customer-display/link" ||
     request.nextUrl.pathname === "/pricing" ||
     request.nextUrl.pathname === "/register" ||
     request.nextUrl.pathname === "/privacy-policy" ||

@@ -75,6 +75,10 @@ function AdSlideshow({ ads }: { ads: DisplayAds }) {
   const slides = displayImageSlides(ads);
   const [index, setIndex] = useState(0);
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
+  // พื้นที่แนวตั้ง (มือถือ/แท็บเล็ตตั้ง): แสดงรูปทั้งภาพ ไม่ให้ขอบ/QR ในโปสเตอร์ถูกตัด — เหมือนเว็บที่จอแคบ
+  // วัดจากพื้นที่ของตัวเอง (ไม่ใช้ useWindowDimensions เพราะบนจอที่สองจะได้ขนาดหน้าต่างหลัก)
+  const [portrait, setPortrait] = useState(false);
+  const measure = (e: LayoutChangeEvent) => { const { width, height } = e.nativeEvent.layout; setPortrait(height > width); };
   const usable = slides.filter(slide => !broken.has(slide.id));
   const slide = usable.length ? usable[index % usable.length] : null;
   useEffect(() => {
@@ -83,7 +87,7 @@ function AdSlideshow({ ads }: { ads: DisplayAds }) {
     return () => clearTimeout(timer);
   }, [index, usable.length, ads.intervalSeconds]);
   if (!slide) return <View style={[s.fill, { backgroundColor: theme.soft }]} />;
-  return <Image key={slide.id} accessibilityLabel="โฆษณาร้าน" source={{ uri: slide.url }} resizeMode={slide.fit === 'contain' ? 'contain' : 'cover'} style={[s.fill, { backgroundColor: '#000' }]} onError={() => setBroken(prev => new Set(prev).add(slide.id))} />;
+  return <View onLayout={measure} style={[s.fill, { backgroundColor: '#000' }]}><Image key={slide.id} accessibilityLabel="โฆษณาร้าน" source={{ uri: slide.url }} resizeMode={slide.fit === 'contain' || portrait ? 'contain' : 'cover'} style={[s.fill, { backgroundColor: '#000' }]} onError={() => setBroken(prev => new Set(prev).add(slide.id))} /></View>;
 }
 
 const s = StyleSheet.create({
