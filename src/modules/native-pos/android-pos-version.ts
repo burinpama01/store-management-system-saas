@@ -11,10 +11,10 @@ import type { NativeAppUpdate } from "./parity-contracts";
  * — **ลำดับห้ามสลับ: อัปโหลด APK ก่อน แล้วค่อยขึ้นเลขนี้** ไม่งั้นเครื่องถูกชวนไปโหลดไฟล์รุ่นเก่า
  * 0 = ยังไม่มี APK ให้โหลด ⇒ ไม่มีใครถูกชวน
  */
-export const ANDROID_POS_LATEST_BUILD = 0;
+export const ANDROID_POS_LATEST_BUILD = 31;
 export const ANDROID_POS_MIN_BUILD = 0;
 export const ANDROID_POS_VERSION_NAME = "1.1.0";
-export const ANDROID_POS_NOTES = "แอป StoreOS POS ฉบับ Android";
+export const ANDROID_POS_NOTES = "แอป StoreOS POS ฉบับ Android ตัวจริง — ถ้าเครื่องนี้ใช้รุ่นเบต้า ให้ถอนแอปเบต้าก่อนแล้วค่อยติดตั้ง";
 /** ลิงก์ดาวน์โหลดสาธารณะ (https) — redirect ไปไฟล์ APK ใน Supabase storage */
 export const ANDROID_POS_UPDATE_URL = "https://store-os-manage.vercel.app/download/android-pos";
 /** ชื่อไฟล์ใน bucket `app` */

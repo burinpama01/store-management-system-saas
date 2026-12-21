@@ -20,8 +20,8 @@
 ## สิ่งที่ต้องมีก่อน build จริง
 | อย่าง | สถานะ | ใช้ทำอะไร |
 |---|---|---|
-| `google-services.json` ของ `com.burin.storeos.pos` (Firebase `storeos-9d84d`) | ยังไม่มี — ต้องลงทะเบียนแอป Android ใน Firebase | push แจ้งเตือน (build ล้มถ้าไม่มีไฟล์) |
-| keystore สำหรับเซ็น APK | ยังไม่ได้เลือก (EAS จัดการให้ หรือใช้ keystore ของเราเอง) | ติดตั้ง/อัปเดตทับได้ |
+| `google-services.json` ของ `com.burin.storeos.pos` (Firebase `storeos-9d84d`) | มีแล้ว | push แจ้งเตือน (build ล้มถ้าไม่มีไฟล์) |
+| keystore สำหรับเซ็น APK | **ใช้ upload key เดิมของ StoreOS** (ผู้ใช้เลือก 2026-12-21) ตัวเดียวกับ `com.storeos.app` อ่านจาก `mobile/android/keystore.properties` (gitignored) | ติดตั้ง/อัปเดตทับได้ — ห้ามเปลี่ยน |
 | Google Maps API key (Maps SDK for Android) | ไม่มี — ไม่บังคับ | แผนที่ในโหมดขับ (ตอนนี้ Android แสดงรายการขั้นตอน + ปุ่มเปิด Google Maps) |
 
 ## build
@@ -33,6 +33,8 @@
   - `JAVA_HOME=C:\Program Files\Android\Android Studio\jbr`
   - `npx expo prebuild --platform android` แล้ว `android\gradlew.bat assembleRelease`
     (release ของ template เซ็นด้วย debug keystore — ใช้ทดสอบเท่านั้น ห้ามแจก)
+  - ตัวจริง: build แบบ arm64-v8a เท่านั้น (bucket จำกัดไฟล์ ~50MB) แล้วเซ็นทับด้วย `apksigner sign` + keystore ข้างบน (ส่งรหัสผ่าน env ห้ามพิมพ์) และตรวจ cert SHA-256 = `bfb45398…7828`
+  - Gradle ต้องใช้ locale en (`-Duser.language=en -Duser.country=US`) ไม่งั้นปี พ.ศ. ทำให้ mergeReleaseJavaResource ล้ม
 
 ## ต่างจาก iOS
 - push: ขอสิทธิ์ `POST_NOTIFICATIONS` ตอนเข้าร้าน (Android 13+); ไอคอนแจ้งเตือนสีขาว `assets/notification-icon.png`
