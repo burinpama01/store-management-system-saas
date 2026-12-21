@@ -19,6 +19,8 @@ export const linePad = (size: number) => Math.round(size * 0.3);
 function P({ size, style, children }: { size: number; style?: object; children: React.ReactNode }) {
   return <Text allowFontScaling={false} style={{ color: '#000', fontSize: size, lineHeight: size * LH, paddingVertical: linePad(size), ...style }}>{children}</Text>;
 }
+/** แต้มทศนิยมได้ 2 ตำแหน่ง (เหมือน pointsStr ของใบเสร็จเว็บ) */
+const points = (n: number) => n.toLocaleString('th-TH', { maximumFractionDigits: 2 });
 const METHOD: Record<string, string> = { cash: 'เงินสด', bank_transfer: 'โอนธนาคาร', beam: 'Beam QR', promptpay: 'พร้อมเพย์', card: 'บัตร' };
 
 export interface ReceiptPaperProps {
@@ -85,6 +87,12 @@ export const ReceiptPaper = forwardRef<View, ReceiptPaperProps>(function Receipt
       {/* Received and change are what the customer checks at the counter: print them large. */}
       {p.receivedSatang !== undefined ? <>{row('รับเงิน', money(p.receivedSatang), big, true)}{row('เงินทอน', money(p.changeSatang ?? 0), big, true)}</> : null}
     </View>)}
+    {/* บิลผูกลูกค้า: แต้มที่ได้ + คงเหลือ และภารกิจสะสม — ตำแหน่ง/ข้อความเดียวกับใบเสร็จเว็บ */}
+    {order.loyalty ? <>{rule}<P size={body} style={{ fontWeight: '700', textAlign: 'center' }}>สะสมแต้ม</P>
+      {row('แต้มที่ได้รับ', `+${points(order.loyalty.pointsEarned)}`, body, true)}
+      {order.loyalty.pointsBalance !== undefined ? row('แต้มคงเหลือ', points(order.loyalty.pointsBalance)) : null}</> : null}
+    {order.missions?.length ? <>{rule}<P size={body} style={{ fontWeight: '700', textAlign: 'center' }}>ภารกิจสะสม</P>
+      {order.missions.map((mission, i) => <View key={`m${i}`}>{row(mission.name, mission.progress, small)}<P size={small} style={{ fontWeight: '700', textAlign: 'center' }}>{mission.note}</P></View>)}</> : null}
     {order.vat ? <>{rule}{row('มูลค่าสินค้าก่อน VAT', money(order.vat.beforeVatSatang), small)}{row(`VAT ${order.vat.ratePercent}% (รวมในราคา)`, money(order.vat.vatSatang), small)}{centered('ราคารวมภาษีมูลค่าเพิ่มแล้ว', small)}</> : null}
     {claim ? <View style={{ alignItems: 'center', marginTop: 12, gap: 6 }}>
       {rule}
