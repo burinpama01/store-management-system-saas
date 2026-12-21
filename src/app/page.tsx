@@ -102,6 +102,13 @@ export default async function LandingPage() {
               <span aria-hidden="true">📱</span> ดาวน์โหลดแอป (Android)
             </a>
             <a
+              href="/download/android-pos"
+              className="btn-secondary reference-secondary-cta"
+              rel="nofollow"
+            >
+              <span aria-hidden="true">🛒</span> แอปขายหน้าร้าน StoreOS POS (Android 64 บิต)
+            </a>
+            <a
               href="/download/windows-launcher"
               className="btn-secondary reference-secondary-cta"
               rel="nofollow"
