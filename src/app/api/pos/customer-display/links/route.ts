@@ -31,6 +31,7 @@ export async function GET(request: Request) {
     return NextResponse.json(
       {
         topics: links.map((link) => link.topic),
+        displays: links.map((link) => ({ id: link.id, label: link.label, status: link.status })),
         supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
         publishableKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
       },

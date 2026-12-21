@@ -9,6 +9,7 @@ import type { Printer, ReceiptSettings } from "@/modules/stores/types";
 import { buildReceiptData } from "@/modules/printing/types";
 import { printReceiptWithFallback, type ReceiptPrintResult } from "@/modules/printing/receipt-printer";
 import { describePrintError } from "@/modules/printing/launcher-direct-print";
+import { DisplayPairingButton } from "@/app/pos/DisplayPairingPanel";
 import { emptyCart, updateQuantity, removeFromCart, applyOrderDiscount, repriceCartForTier } from "@/modules/pos/cart";
 import { PRICE_TIER_LABELS, PRICE_TIERS, resolveTierBasePrice, resolveUnitTierPrice, type PriceTier } from "@/modules/pos/pricing";
 import { addBarcodeMatchToGroceryCart, type GroceryBarcodeMatch } from "@/modules/grocery-pos/cart-adapter";
@@ -56,6 +57,7 @@ interface GroceryPosTerminalProps {
   offlineUnavailableMessage: string | null;
   canManageCatalog: boolean;
   canDiscount: boolean;
+  customerDisplayEnabled: boolean;
 }
 
 function money(value: number, currency: string) {
@@ -245,6 +247,7 @@ export function GroceryPosTerminal({
   offlineUnavailableMessage,
   canManageCatalog,
   canDiscount,
+  customerDisplayEnabled,
 }: GroceryPosTerminalProps) {
   const router = useRouter();
   const [cart, setCart] = useState<Cart>(() => emptyCart(storeId));
@@ -901,6 +904,7 @@ export function GroceryPosTerminal({
           <a className="grocery-pos-link secondary" href="/pos/grocery/display">
             เปิดจอคู่ร้านของชำ
           </a>
+          {customerDisplayEnabled ? <DisplayPairingButton className="grocery-pos-link secondary" /> : null}
           <a className="grocery-pos-link secondary" href="/pos">
             กลับ POS เดิม
           </a>

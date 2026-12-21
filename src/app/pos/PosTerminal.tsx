@@ -4,6 +4,7 @@ import { PrintQueueAlert } from "@/modules/printing/PrintQueueAlert";
 import { posPaymentLabel } from "@/modules/pos/payment-label";
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, type KeyboardEvent, type ReactNode, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
+import { DisplayPairingPanel } from "./DisplayPairingPanel";
 import { ConnectionBadge } from "@/shared/components/ConnectionBadge";
 import { POS_TOPBAR_ACTIONS_ID } from "@/modules/pos/topbar-slot";
 import { onPosCommand } from "@/modules/pos/section-bus";
@@ -1111,7 +1112,7 @@ function CartPanel({
                 ? [selectedCustomerName, appliedCoupon ? `คูปอง ${appliedCoupon.code}` : null]
                     .filter(Boolean)
                     .join(" · ")
-                : "แตะเพื่อใช้คูปอง / โค้ดแลกรางวัล หรือเปิดจอลูกค้า"}
+                : "แตะเพื่อใช้คูปอง / โค้ดแลกรางวัล หรือเปิด/จับคู่จอลูกค้า"}
             </span>
           </span>
           <span aria-hidden="true" className="shrink-0 text-xs text-slate-400">
@@ -2096,6 +2097,8 @@ function CustomerCouponPanel({
           {message}
         </p>
       )}
+
+      {customerDisplayEnabled ? <DisplayPairingPanel /> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
         {customerDisplayEnabled ? (

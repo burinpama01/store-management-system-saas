@@ -52,6 +52,7 @@ export default async function GroceryPosPage() {
         offlineUnavailableMessage={offlineUnavailableMessage}
         canManageCatalog={resolved.can("catalog.manage")}
         canDiscount={resolved.can("pos.discount")}
+        customerDisplayEnabled={canUseFeature(resolvedBillingState, "customerDisplay")}
       />
     </div>
   );

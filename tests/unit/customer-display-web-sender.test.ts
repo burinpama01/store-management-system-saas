@@ -12,7 +12,7 @@ vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log, logActionE
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { GET } from '@/app/api/pos/customer-display/links/route';
-import { pairWebDisplayAction, revokeStoreDisplayLinkAction } from '@/app/(dashboard)/settings/customer-display/display-link-actions';
+import { pairWebDisplayAction, revokeStoreDisplayLinkAction, unpairWebDisplayAction } from '@/app/(dashboard)/settings/customer-display/display-link-actions';
 import { promptPayQrImage, webDisplayDeviceId, WEB_DISPLAY_DEVICE_KEY } from '@/modules/grocery-pos/network-display';
 import { isCustomerDisplayQrImage } from '@/shared/customer-display/validate';
 
@@ -99,5 +99,45 @@ describe('promptPayQrImage (แอปที่เป็นจอวาด QR จ
     expect(first).toMatch(/^data:image\/png;base64,/);
     expect(isCustomerDisplayQrImage(first)).toBe(true);
     expect(await promptPayQrImage(payload)).toBe(first);
+  });
+});
+
+describe('หน้าขาย: พนักงานจับคู่/ยกเลิกจอของเครื่องตัวเอง', () => {
+  const staffOnly = () => m.permission.mockImplementation(async (key: string) => { if (key !== 'pos.use') throw new Error(`Missing permission: ${key}`); });
+
+  it('พนักงาน (มีแค่ pos.use) จับคู่ได้ และยกเลิกได้เฉพาะจอของเบราว์เซอร์นี้', async () => {
+    staffOnly();
+    m.approve.mockResolvedValue({ ok: true, linkId: 'l1', label: null });
+    m.revoke.mockResolvedValue(true);
+    expect(await pairWebDisplayAction({ code: 'ABCDEF', deviceId: 'web-abcdefgh' })).toEqual({ error: null });
+    expect(await unpairWebDisplayAction({ linkId: 'l1', deviceId: 'web-abcdefgh' })).toEqual({ error: null });
+    expect(m.revoke).toHaveBeenCalledWith({ linkId: 'l1', storeId: 's1', userId: 'u1', senderDeviceId: 'web-abcdefgh' });
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'display-link.revoked', actorUserId: 'u1' }));
+  });
+
+  it('ยกเลิกจอทั้งสาขายังเป็นของผู้จัดการ · deviceId ผิดรูปแบบไม่แตะ DB', async () => {
+    staffOnly();
+    expect((await revokeStoreDisplayLinkAction('l1')).error).toContain('settings.manage_store');
+    expect((await unpairWebDisplayAction({ linkId: 'l1', deviceId: 'ipad-device-0001' })).error).toBeTruthy();
+    expect(m.revoke).not.toHaveBeenCalled();
+  });
+
+  it('แพ็กเกจปิดฟีเจอร์แล้ว: จับคู่ใหม่ไม่ได้ แต่ยังยกเลิกจอเก่าได้', async () => {
+    m.feature.mockRejectedValue(new Error('แพ็กเกจไม่รองรับ'));
+    m.revoke.mockResolvedValue(true);
+    expect((await pairWebDisplayAction({ code: 'ABCDEF', deviceId: 'web-abcdefgh' })).error).toBe('แพ็กเกจไม่รองรับ');
+    expect(await unpairWebDisplayAction({ linkId: 'l1', deviceId: 'web-abcdefgh' })).toEqual({ error: null });
+  });
+
+  it('ปุ่มจับคู่ในหน้าขายทั้งสองแบบขึ้นเฉพาะร้านที่มีฟีเจอร์จอลูกค้า', () => {
+    expect(readFileSync('src/app/pos/PosTerminal.tsx', 'utf8')).toContain('{customerDisplayEnabled ? <DisplayPairingPanel /> : null}');
+    expect(readFileSync('src/app/pos/grocery/GroceryPosTerminal.tsx', 'utf8')).toContain('{customerDisplayEnabled ? <DisplayPairingButton');
+  });
+
+  it('รายการจอสำหรับหน้าขายมีแค่ id/ชื่อ/สถานะ', async () => {
+    allow();
+    m.list.mockResolvedValue([{ id: 'l1', label: 'คอม', status: 'paired', topic: 'cd-1', pairedAt: null, lastSeenAt: null }]);
+    const res = await GET(new Request('https://x/api/pos/customer-display/links?deviceId=web-abcdefgh'));
+    expect((await res.json()).displays).toEqual([{ id: 'l1', label: 'คอม', status: 'paired' }]);
   });
 });

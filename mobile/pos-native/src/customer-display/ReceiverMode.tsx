@@ -186,8 +186,8 @@ export function ReceiverMode({ base, onExit }: { base: string; onExit: () => voi
       {phase.kind === 'pairing' && <>
         <Text style={s.label}>รหัสจับคู่</Text>
         {phase.code ? <Text accessibilityLabel={`รหัส ${phase.code.split('').join(' ')}`} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} style={s.code}>{phase.code}</Text> : <ActivityIndicator color={theme.primary} size="large" />}
-        <Text style={s.help}>ในแอป StoreOS POS เครื่องที่ใช้ขาย: เพิ่มเติม → ตั้งค่า → จอลูกค้าผ่านเครือข่าย แล้วพิมพ์รหัสนี้</Text>
-        <Text style={s.hint}>หรือในหน้าหลังร้าน: ตั้งค่า → จอลูกค้า (สำหรับเว็บ POS) · รหัสเปลี่ยนเองทุก 10 นาที</Text>
+        <Text style={s.help}>ในแอป StoreOS POS เครื่องที่ใช้ขาย: เพิ่มเติม → จับคู่จอลูกค้า แล้วพิมพ์รหัสนี้</Text>
+        <Text style={s.hint}>หรือหน้าขายบนเว็บ: ปุ่ม “ลูกค้า / คูปอง / จอลูกค้า” · รหัสเปลี่ยนเองทุก 10 นาที</Text>
         <Text style={s.hint}>ย้ายจอไปร้าน/สาขาอื่น: ให้ร้านเดิมกด “ยกเลิก” จอนี้ จอจะกลับมาขึ้นรหัสใหม่ แล้วให้ร้านใหม่พิมพ์รหัสนั้น</Text>
         {phase.error && <Text accessibilityRole="alert" style={s.error}>{phase.error}</Text>}
       </>}

@@ -242,17 +242,19 @@ export async function listSenderDisplayLinks(input: { storeId: string; senderDev
     .map((row) => ({ id: row.id, label: row.display_label, topic: row.topic, status: row.status, pairedAt: row.paired_at, lastSeenAt: row.last_seen_at }));
 }
 
-/** ยกเลิกจอ — เฉพาะจอของสาขานี้ */
-export async function revokeDisplayLink(input: { linkId: unknown; storeId: string; userId: string }): Promise<boolean> {
+/** ยกเลิกจอ — เฉพาะจอของสาขานี้ · ใส่ senderDeviceId = เฉพาะจอที่รับบิลจากเครื่องนั้น (หน้าขายของพนักงาน) */
+export async function revokeDisplayLink(input: { linkId: unknown; storeId: string; userId: string; senderDeviceId?: string }): Promise<boolean> {
   if (typeof input.linkId !== "string" || !isUuid(input.linkId)) return false;
+  if (input.senderDeviceId !== undefined && !isSenderDeviceId(input.senderDeviceId)) return false;
   const client = await db();
-  const { data } = await client
+  let update = client
     .from("customer_display_links")
     .update({ status: "revoked", revoked_by: input.userId, revoked_at: new Date().toISOString(), token_hash: null })
     .eq("id", input.linkId)
     .eq("store_id", input.storeId)
-    .in("status", ["approved", "paired"])
-    .select("id");
+    .in("status", ["approved", "paired"]);
+  if (input.senderDeviceId !== undefined) update = update.eq("sender_device_id", input.senderDeviceId);
+  const { data } = await update.select("id");
   return Array.isArray(data) && data.length > 0;
 }
 

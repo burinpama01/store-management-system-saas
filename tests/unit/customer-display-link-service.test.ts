@@ -143,7 +143,8 @@ describe('customer display pairing flow', () => {
     const linkId = db.rows[0].id as string;
     // สาขาอื่นยกเลิกไม่ได้
     expect(await revokeDisplayLink({ linkId, storeId: '90000000-0000-4000-8000-000000000009', userId: store.userId })).toBe(false);
-    expect(await revokeDisplayLink({ linkId, storeId: store.storeId, userId: store.userId })).toBe(true);
+    expect(await revokeDisplayLink({ linkId, storeId: store.storeId, userId: store.userId, senderDeviceId: 'web-other-device-1' })).toBe(false);
+    expect(await revokeDisplayLink({ linkId, storeId: store.storeId, userId: store.userId, senderDeviceId: device })).toBe(true);
     expect(await resolveDisplayToken(polled.token)).toBeNull();
     expect(await listSenderDisplayLinks({ storeId: store.storeId, senderDeviceId: device })).toHaveLength(0);
   });

@@ -44,6 +44,32 @@ export async function pairWebDisplayAction(input: { code: string; deviceId: stri
   }
 }
 
+/** หน้าขาย: ยกเลิกจอที่รับบิลจากเบราว์เซอร์นี้ — ทุกคนที่ขายได้ (จอของเครื่องอื่นต้องไปหลังร้าน)
+ * ไม่ตรวจแพ็กเกจโดยตั้งใจ: ร้านที่แพ็กเกจหมดต้องยังยกเลิกจอเก่าได้ */
+export async function unpairWebDisplayAction(input: { linkId: string; deviceId: string }): Promise<{ error: string | null }> {
+  try {
+    await requirePermission("pos.use");
+    if (typeof input.deviceId !== "string" || !input.deviceId.startsWith("web-")) return { error: "ไม่พบรหัสเบราว์เซอร์นี้ ลองรีเฟรชหน้า" };
+    const { user, ctx } = await storeContext();
+    const ok = await revokeDisplayLink({ linkId: input.linkId, storeId: ctx.storeId, userId: user.id, senderDeviceId: input.deviceId });
+    if (!ok) return { error: "ไม่พบจอนี้ หรือยกเลิกไปแล้ว" };
+    await logSystemEvent({
+      level: "info",
+      source: "pos.customer-display",
+      action: "display-link.revoked",
+      message: "ยกเลิกการจับคู่จอลูกค้าผ่านเครือข่ายจากหน้าขาย",
+      storeId: ctx.storeId,
+      organizationId: ctx.organizationId,
+      actorUserId: user.id,
+      context: { linkId: input.linkId, sender: "web" },
+    });
+    revalidatePath(PAGE);
+    return { error: null };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "ยกเลิกไม่สำเร็จ" };
+  }
+}
+
 /** ยกเลิกจอ (จากแอปหรือเว็บก็ได้) — ผู้จัดการร้านเท่านั้น */
 export async function revokeStoreDisplayLinkAction(linkId: string): Promise<{ error: string | null }> {
   try {
