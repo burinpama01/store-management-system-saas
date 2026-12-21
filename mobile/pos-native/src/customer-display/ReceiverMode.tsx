@@ -6,7 +6,7 @@ import { theme } from '../theme';
 import { CustomerDisplayScreen } from './CustomerDisplayScreen';
 import { publishDisplay, readDisplay, type DisplayAds } from './store';
 import { RealtimeDisplayReceiver, type SocketLike } from './shared/realtime-receiver';
-import { validateCustomerDisplayMessage } from './shared/validate';
+import { isOutdatedSnapshot, validateCustomerDisplayMessage } from './shared/validate';
 import { keepPendingDisplayPayment } from '../domain/customer-display';
 import type { CustomerDisplaySnapshot } from '../../../../src/shared/customer-display/snapshot';
 
@@ -130,6 +130,7 @@ export function ReceiverMode({ base, onExit }: { base: string; onExit: () => voi
     const current = linkRef.current;
     if (!topic || !current) return;
     let snapshot: CustomerDisplaySnapshot = idle();
+    let lastPayload: CustomerDisplaySnapshot | null = null;
     let receivedAt = Date.now();
     const render = () => { const l = linkRef.current ?? current; publishDisplay({ snapshot, storeName: l.storeName, demo: false, ads: l.ads }); };
     render();
@@ -137,7 +138,7 @@ export function ReceiverMode({ base, onExit }: { base: string; onExit: () => voi
       supabaseUrl: current.supabaseUrl,
       publishableKey: current.publishableKey,
       topic,
-      onSnapshot: (payload) => { if (!validateCustomerDisplayMessage(payload)) return; snapshot = keepPendingDisplayPayment(snapshot, payload); receivedAt = Date.now(); render(); },
+      onSnapshot: (payload) => { if (!validateCustomerDisplayMessage(payload) || isOutdatedSnapshot(lastPayload, payload)) return; lastPayload = payload; snapshot = keepPendingDisplayPayment(snapshot, payload); receivedAt = Date.now(); render(); },
       onStatus: (status) => setConnected(status === 'connected'),
     }, {
       createSocket: (url) => new WebSocket(url) as unknown as SocketLike,

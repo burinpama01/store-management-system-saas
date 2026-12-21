@@ -8,9 +8,9 @@ function harness(request:any){const exports:any={};const slots:any[]=[];let curs
   if(name==='react-native')return {View:'View',Text:'Text',TextInput:'TextInput',Pressable:'Pressable'};
   if(name==='./PhoneKeypad')return {PhoneKeypad:'PhoneKeypad'};if(name==='./domain/loyalty')return {canCreateCustomer,phoneLookupReady};if(name==='./domain/sales')return {salesAmount:()=>0};if(name==='./theme')return {theme:{}};throw Error(name);
  }});
- function render(){cursor=0;return exports.SalesTools({value:{couponCode:'SAVE'},customer:null,disabled:false,demo:false,change,request,perform})}
+ let picked:any=null;const onConfirm=vi.fn();function render(){cursor=0;return exports.SalesTools({value:{couponCode:'SAVE'},customer:picked,onConfirm,disabled:false,demo:false,change,request,perform})}
  const flat=(n:any):any[]=>!n?[]:[n,...(n.children??[]).flat(Infinity).flatMap(flat)];
- return {change,perform,type:(phone:string)=>{flat(render()).find(n=>n.type==='PhoneKeypad').props.onChange(phone)},invalidText:()=>flat(render()).filter(n=>n.type==='View').some(n=>(n.children??[]).flat(Infinity).some((c:any)=>typeof c==='string')),text:()=>flat(render()).filter(n=>n.type==='Text').map(n=>n.children.flat(Infinity).join('')).join(' '),unmount:()=>cleanup()};
+ return {onConfirm,pick:(c:any)=>{picked=c},press:(label:string)=>flat(render()).find(n=>n.props?.accessibilityLabel===label).props.onPress(),has:(type:string)=>flat(render()).some(n=>n.type===type),change,perform,type:(phone:string)=>{flat(render()).find(n=>n.type==='PhoneKeypad').props.onChange(phone)},invalidText:()=>flat(render()).filter(n=>n.type==='View').some(n=>(n.children??[]).flat(Infinity).some((c:any)=>typeof c==='string')),text:()=>flat(render()).filter(n=>n.type==='Text').map(n=>n.children.flat(Infinity).join('')).join(' '),unmount:()=>cleanup()};
 }
 it('searches once at ten digits, selects the exact customer and clears selection when correcting the phone',async()=>{
  const customer={id:'a',name:'ลูกค้าทดสอบ',phoneHint:'••••5678'};const request=vi.fn().mockResolvedValue({customer});const h=harness(request);
@@ -25,4 +25,9 @@ it('warns on missing/invalid phone and ignores a response superseded by a correc
  h.type('9812345678');await h.perform.mock.results[1].value;expect(h.text()).toContain('ขึ้นต้นด้วย 0');
  let resolve:any;const pending=harness(vi.fn(()=>new Promise(r=>resolve=r)));pending.type('0812345678');pending.type('081234567');resolve({customer:{id:'old',name:'เก่า',phoneHint:''}});await pending.perform.mock.results[0].value;
  expect(pending.change.mock.calls.some(c=>c[0].customerId==='old')).toBe(false);
+});
+it('shows one clear button to use the chosen customer, and lets the cashier choose another',()=>{
+ const h=harness(vi.fn());h.pick({id:'a',name:'ลูกค้าทดสอบ',phoneHint:'••••5678'});
+ expect(h.has('PhoneKeypad')).toBe(false);h.press('ใช้ลูกค้ารายนี้');expect(h.onConfirm).toHaveBeenCalledOnce();
+ h.press('เปลี่ยนลูกค้า');expect(h.change).toHaveBeenLastCalledWith({couponCode:'SAVE',customerId:null},null);
 });

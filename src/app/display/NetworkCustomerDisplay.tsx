@@ -1,5 +1,6 @@
 "use client";
 
+import { isOutdatedSnapshot } from "@/shared/customer-display/validate";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { CustomerDisplayScreen, type CustomerDisplaySource } from "@/app/pos/grocery/display/CustomerDisplayScreen";
@@ -126,8 +127,12 @@ function LinkedDisplay({ token, link, mode, onUnpaired }: { token: string; link:
           shown = next;
           onMessage(next);
         };
+        const last: Partial<Record<"local" | "network", { status: string; updatedAt?: unknown }>> = {};
         const receive = (feed: "local" | "network", payload: unknown) => {
           if (!isDisplaySnapshotMessage(payload)) return;
+          const stamped: { status: string; updatedAt?: unknown } = payload;
+          if (isOutdatedSnapshot(last[feed] ?? null, stamped)) return;
+          last[feed] = stamped;
           emit(picker.push(feed, payload, Date.now()));
         };
         const channel = client

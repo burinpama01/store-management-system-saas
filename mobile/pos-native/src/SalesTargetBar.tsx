@@ -10,7 +10,7 @@ type Request = <T>(operation: string, body?: unknown) => Promise<T>;
  * store turned on the sales bonus + target bar (the server answers enabled:false otherwise, and
  * then the bar stops asking until the screen is opened again).
  */
-export function SalesTargetBar({ request }: { request: Request }) {
+export function SalesTargetBar({ request, compact = false }: { request: Request; compact?: boolean }) {
   const [data, setData] = useState<NativeSalesTarget | null>(null);
   // The parent makes a new request function every render: keep the latest without restarting the poll.
   const requestRef = useRef(request); requestRef.current = request;
@@ -38,12 +38,12 @@ export function SalesTargetBar({ request }: { request: Request }) {
   }, []);
   const view = salesTargetView(data);
   if (!view) return null;
-  return <View accessibilityRole="summary" accessibilityLiveRegion="polite" style={{ backgroundColor: '#EEF2FF', borderBottomWidth: 1, borderColor: '#E0E7FF', paddingHorizontal: 16, paddingVertical: 8, gap: 6 }}>
+  return <View accessibilityRole="summary" accessibilityLiveRegion="polite" style={{ backgroundColor: '#EEF2FF', borderBottomWidth: 1, borderColor: '#E0E7FF', paddingHorizontal: 16, paddingVertical: compact ? 3 : 8, gap: compact ? 2 : 6 }}>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 12, rowGap: 2 }}>
       <Text style={{ color: '#312E81', fontSize: 13, fontWeight: '700' }}>{view.sales}</Text>
       <Text style={{ color: '#312E81', fontSize: 13, flexShrink: 1 }}>{view.message}</Text>
     </View>
-    <View style={{ height: 6, borderRadius: 3, backgroundColor: '#E0E7FF', overflow: 'hidden' }}>
+    <View style={{ height: compact ? 3 : 6, borderRadius: 3, backgroundColor: '#E0E7FF', overflow: 'hidden' }}>
       <View style={{ height: 6, borderRadius: 3, backgroundColor: '#6366F1', width: `${view.percent}%` }} />
     </View>
   </View>;

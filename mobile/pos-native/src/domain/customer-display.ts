@@ -6,7 +6,9 @@ export const DISPLAY_PAID_FLASH_MS = 5_000;
 export interface DisplayLine { name: string; quantity: number; unitSatang: number; choiceLabel?: string; passId?: string | null }
 
 /** Which screen the customer should see now. */
-export function displayStatus(input: { lineCount: number; paying: boolean; paidAt: number | null; now: number }): CustomerDisplayStatus {
+export function displayStatus(input: { lineCount: number; paying: boolean; paidAt: number | null; now: number; beamPaid?: boolean }): CustomerDisplayStatus {
+  // Beam ยืนยันเงินแล้ว = ลูกค้าเห็นว่าจ่ายสำเร็จทันที ไม่ต้องรอปิดบิลเสร็จ
+  if (input.beamPaid) return 'paid';
   if (input.paidAt !== null && input.now - input.paidAt < DISPLAY_PAID_FLASH_MS) return 'paid';
   if (input.lineCount === 0) return 'idle';
   return input.paying ? 'checkout' : 'scanning';

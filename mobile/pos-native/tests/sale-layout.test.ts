@@ -47,6 +47,15 @@ it('shows 3 menu columns on phones (2 when cards are large) and more on tablets 
   expect(tablet('medium')).toBeGreaterThan(tablet('large'));
 });
 
+it('uses the space-saving layout on 7-inch tablets in landscape: side panel, small rail, several columns', () => {
+  const tablet = saleLayout(1024, 1, undefined, 552);
+  expect(tablet).toMatchObject({ rail: true, wide: true, compact: true, sidebarWidth: 72, cartWidth: 280, columns: 4 });
+  expect(saleLayout(961, 1, undefined, 560)).toMatchObject({ wide: true, compact: true, columns: 3 });
+  // iPads and 10-inch tablets keep the normal layout.
+  expect(saleLayout(1280, 1, undefined, 750).compact).toBe(false);
+  expect(saleLayout(1133, 1, undefined, 700).compact).toBe(false);
+});
+
 it('remembers a valid card size per device and counts bill quantities per product', () => {
   expect(parseTileSize('large')).toBe('large');
   expect(parseTileSize('huge')).toBe('medium');

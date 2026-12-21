@@ -9,7 +9,7 @@ export function BeamPayment({pending,busy,demo,onCheck}:{pending:PendingPayment;
  return <View style={s.panel}>
   <Text style={s.title}>Beam QR · ฿{(pending.input.expectedTotalSatang/100).toFixed(2)}</Text>
   <Text style={s.text}>{demo?'สาธิตเท่านั้น · ไม่มีการรับเงินจริง':'ยอดและสถานะยืนยันจากระบบหลังบ้าน'}</Text>
-  {qr?.imageUri&&<Image accessibilityLabel="QR สำหรับรายการชำระเดิม" source={{uri:qr.imageUri}} resizeMode="contain" style={s.qr}/>}
+  {qr?.status==='PAID'?<Text accessibilityRole="alert" style={s.paid}>✓ ได้รับเงินแล้ว กำลังปิดบิล…</Text>:qr?.imageUri&&<Image accessibilityLabel="QR สำหรับรายการชำระเดิม" source={{uri:qr.imageUri}} resizeMode="contain" style={s.qr}/>}
   <Text accessibilityRole="alert" style={s.text}>{qr?statusLabels[qr.status]??'ตรวจรายการเดิมใน StoreOS':'ยังไม่ทราบผลสร้าง QR · ตรวจคำขอเดิม'}</Text>
   {canAutoCheckBeam(pending,demo)&&<Text style={s.text}>ตรวจสถานะอัตโนมัติขณะเปิดแอป · เมื่อยืนยันรับเงินจะปิดบิลเดิม</Text>}
   {qr?.expiresAt&&<Text style={s.text}>ใช้ได้ถึง {new Date(qr.expiresAt).toLocaleTimeString('th-TH')}</Text>}
@@ -17,4 +17,4 @@ export function BeamPayment({pending,busy,demo,onCheck}:{pending:PendingPayment;
   <Text style={s.text}>รายการสินค้าและยอดถูกล็อกไว้ หากเน็ตหลุดให้ตรวจรายการนี้ต่อ ไม่สร้าง QR ใหม่หรือเปลี่ยนวิธีชำระ</Text>
  </View>;
 }
-const s=StyleSheet.create({panel:{gap:14,padding:18,borderRadius:16,backgroundColor:theme.soft},title:{fontSize:24,fontWeight:'700',color:theme.text},text:{fontSize:15,lineHeight:23,color:theme.muted},qr:{width:'100%',height:260,backgroundColor:'#fff'},button:{backgroundColor:theme.primary,borderRadius:12,minHeight:52,padding:16,alignItems:'center'},buttonText:{fontSize:17,fontWeight:'700',color:'#fff'}});
+const s=StyleSheet.create({panel:{gap:14,padding:18,borderRadius:16,backgroundColor:theme.soft},title:{fontSize:24,fontWeight:'700',color:theme.text},text:{fontSize:15,lineHeight:23,color:theme.muted},qr:{width:'100%',height:260,backgroundColor:'#fff'},button:{backgroundColor:theme.primary,borderRadius:12,minHeight:52,padding:16,alignItems:'center'},paid:{fontSize:26,fontWeight:'800',color:theme.success,textAlign:'center',paddingVertical:24},buttonText:{fontSize:17,fontWeight:'700',color:'#fff'}});

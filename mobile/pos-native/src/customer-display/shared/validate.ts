@@ -75,3 +75,13 @@ export function validateCustomerDisplayMessage(value: unknown): value is Custome
     (snapshot.payment === undefined || isValidCustomerDisplayPayment(snapshot.payment))
   );
 }
+
+/**
+ * บิลที่มาช้ากว่าบิลที่โชว์อยู่ (คำขอเก่าค้างในเน็ตแล้วเพิ่งถึง) — ห้ามเอามาทับ
+ * ห่างเกิน 1 นาที = นาฬิกาเครื่องขายถูกปรับ ไม่ใช่ข้อความค้าง → รับตามปกติ
+ */
+export function isOutdatedSnapshot(prev: { updatedAt?: unknown } | null, next: { updatedAt?: unknown }): boolean {
+  if (!prev || typeof prev.updatedAt !== "string" || typeof next.updatedAt !== "string") return false;
+  const behind = Date.parse(prev.updatedAt) - Date.parse(next.updatedAt);
+  return behind > 0 && behind < 60_000;
+}

@@ -5,8 +5,8 @@ import { theme } from './theme';
 import {PhoneKeypad} from './PhoneKeypad';
 import {canCreateCustomer,phoneLookupReady} from './domain/loyalty';
 import type {NativeCustomerDetail} from '../../../src/modules/native-pos/loyalty-contracts';
-type Props = { value: NativeSalesInput; customer: NativeCustomer | null; disabled: boolean; demo: boolean; change: (value: NativeSalesInput, customer?: NativeCustomer | null) => void; request: <T>(operation: string, body?: unknown) => Promise<T>; perform: (work: () => Promise<void>) => Promise<void> };
-export function SalesTools({ value, customer, disabled, demo, change, request, perform }: Props) {
+type Props = { /** ยืนยันใช้ลูกค้าที่เลือก แล้วกลับไปบิล/หน้ารับชำระ */ onConfirm: () => void; value: NativeSalesInput; customer: NativeCustomer | null; disabled: boolean; demo: boolean; change: (value: NativeSalesInput, customer?: NativeCustomer | null) => void; request: <T>(operation: string, body?: unknown) => Promise<T>; perform: (work: () => Promise<void>) => Promise<void> };
+export function SalesTools({ value, customer, disabled, demo, change, request, perform, onConfirm }: Props) {
   const [query,setQuery] = useState('');
   const [coupon,setCoupon] = useState(value.couponCode ?? ''); const [searched,setSearched] = useState(false);
   const [name,setName]=useState('');const [uncertain,setUncertain]=useState(false);const [detail,setDetail]=useState<NativeCustomerDetail|null>(null);
@@ -32,10 +32,11 @@ export function SalesTools({ value, customer, disabled, demo, change, request, p
   const input={ borderWidth:1,borderColor:theme.border,borderRadius:12,minHeight:48,padding:12,fontSize:16,color:theme.text };
   return <View style={{gap:12}}><Text style={{color:theme.muted}}>เลือกลูกค้าและใส่คูปองก่อนรับเงิน (ส่วนลดท้ายบิลอยู่ปุ่มแยก) {demo?'· ข้อมูลสาธิต':''}</Text>
     <Text style={{fontWeight:'700'}}>ลูกค้า {customer ? `· ${customer.name}` : '· ไม่ระบุ'}</Text>
+    {customer?<View style={{gap:12,padding:16,borderRadius:16,backgroundColor:theme.soft}}><Text style={{color:theme.text,fontSize:22,fontWeight:'700'}}>{customer.name}</Text>{customer.phoneHint?<Text style={{color:theme.muted,fontSize:16}}>{customer.phoneHint}</Text>:null}{button('ใช้ลูกค้ารายนี้',onConfirm,true)}{button('เปลี่ยนลูกค้า',()=>{searchVersion.current++;setQuery('');setPhoneNotice('');setDetail(null);change({...value,customerId:null},null)})}</View>:<>
     <PhoneKeypad value={query} maxLength={10} disabled={disabled||uncertain} onChange={changePhone}/>
-    {phoneNotice?<Text accessibilityRole="alert" style={{color:customer?theme.primary:theme.danger,lineHeight:24}}>{phoneNotice}</Text>:null}
+    {phoneNotice?<Text accessibilityRole="alert" style={{color:customer?theme.primary:phoneNotice.startsWith('กรอก')?theme.muted:theme.danger,lineHeight:24}}>{phoneNotice}</Text>:null}
     {button('ค้นหาเบอร์นี้อีกครั้ง',()=>void perform(()=>lookupPhone(query)))}
-    {value.customerId&&button('ไม่ระบุลูกค้า',()=>change({...value,customerId:null},null))}
+    </>}
     {uncertain&&<Text accessibilityRole="alert" style={{color:theme.danger}}>ยังไม่ทราบผลเพิ่มลูกค้า ค้นหาเบอร์เดิมก่อนเพิ่มอีกครั้ง</Text>}
     {searched&&!uncertain&&<View style={{gap:12}}><Text>เพิ่มลูกค้าด้วยเบอร์ {query}</Text><TextInput accessibilityLabel="ชื่อลูกค้าใหม่" editable={!disabled} value={name} onChangeText={setName} maxLength={120} style={input} placeholder="ชื่อลูกค้า"/>{button('เพิ่มลูกค้าและเลือกเข้าบิล',()=>void perform(async()=>{
       if(!canCreateCustomer(name,query)||!phoneLookupReady(query))throw new Error('ระบุชื่อและเบอร์โทร 10 หลัก');
