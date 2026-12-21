@@ -286,7 +286,7 @@ function PosApp({ onReady }: { onReady: () => void }) {
       try { const saved = JSON.parse(raw); const recovered = restoreDraft(JSON.stringify(saved.draft), data.store.id, data.userId); if (!recovered) throw new Error(); restored = recovered; operation = saved.pending ?? null; if (operation?.input?.method==='beam')operation=restoreBeamPending(operation);else if (operation && (!operation.operationId || !operation.input || !['sending', 'unknown', 'partial'].includes(operation.state))) throw new Error(); }
       catch { throw new Error('ข้อมูลบิลที่เก็บไว้ไม่สมบูรณ์ กรุณาตรวจสอบก่อนเริ่มบิลใหม่'); }
     }
-    cartRef.current = restored; setCart(restored); setPending(operation); setBoot(data); setDemo(demoMode); setOrders([]); setDelivery(demoMode ? demoDelivery : []); setNextPage(null); setTab('sale'); setTableTarget(null); setStationJobs([]); setParity(null); setBillingBlock(null); setCashGate('unknown'); cashGateLoad.current++; attendanceLanding.current = 'pending'; setScreen(initialEntryScreen(true));
+    cartRef.current = restored; setCart(restored); setPending(operation); setPaidAt(null); setBoot(data); setDemo(demoMode); setOrders([]); setDelivery(demoMode ? demoDelivery : []); setNextPage(null); setTab('sale'); setTableTarget(null); setStationJobs([]); setParity(null); setBillingBlock(null); setCashGate('unknown'); cashGateLoad.current++; attendanceLanding.current = 'pending'; setScreen(initialEntryScreen(true));
   }
   async function restoreSession() { await run(async () => { const saved = await savedSession(); if (!saved) return; setSession(saved); setBase(saved.base); await enter(await api<NativeBootstrap>(saved, null, 'bootstrap'), false); }); setStarting(false); }
   useEffect(() => { void restoreSession(); }, []);
@@ -471,11 +471,11 @@ function PosApp({ onReady }: { onReady: () => void }) {
   useEffect(() => {
     const now = Date.now();
     const status = displayStatus({ lineCount: displayLines?.length ?? 0, paying: displayPaying, paidAt, now, beamPaid });
-    publishDisplay({ storeName: displayStore, demo: isDemo, ads: displayConfig?.ads ?? null, snapshot: nativeDisplaySnapshot({ lines: status === 'paid' ? [] : displayLines ?? [], totalSatang: status === 'paid' && !beamPaid ? paidTotal : total, status, qr: displayQrFor({ method, promptPay: ppQr, beam: displayBeam, beamPending: !!displayBeam }) }) });
+    publishDisplay({ storeId: cart?.storeId, storeName: displayStore, demo: isDemo, ads: displayConfig?.ads ?? null, snapshot: nativeDisplaySnapshot({ lines: status === 'paid' ? [] : displayLines ?? [], totalSatang: status === 'paid' && !beamPaid ? paidTotal : total, status, qr: displayQrFor({ method, promptPay: ppQr, beam: displayBeam, beamPending: !!displayBeam }) }) });
     if (status !== 'paid' || paidAt === null) return;
     const timer = setTimeout(() => setPaidAt(null), Math.max(0, DISPLAY_PAID_FLASH_MS - (now - paidAt)));
     return () => clearTimeout(timer);
-  }, [displayLines, displayPaying, paidAt, total, method, ppQr, displayBeam, displayStore, isDemo, displayConfig, paidTotal]);
+  }, [displayLines, displayPaying, paidAt, total, method, ppQr, displayBeam, displayStore, isDemo, displayConfig, paidTotal, cart?.storeId]);
   // เปิดจอลูกค้าเองเมื่อพบจอที่สอง (POS 2 จอ / ต่อ HDMI) และเมื่อเสียบจอระหว่างใช้งาน
   const signedIn = !!boot?.store;
   useEffect(() => { void AsyncStorage.getItem(CUSTOMER_DISPLAY_KEY).then(raw => setDisplayOn(raw !== '0')).catch(() => undefined); }, []);

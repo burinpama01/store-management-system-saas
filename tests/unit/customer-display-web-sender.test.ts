@@ -52,6 +52,17 @@ describe('GET /api/pos/customer-display/links (เว็บ POS ถามช่�
   });
 });
 
+describe('หน้าขายค้างข้ามการสลับสาขา', () => {
+  it('ถามจอของสาขาที่ไม่ใช่สาขาปัจจุบัน = 409 ไม่อ่านรายการจอ', async () => {
+    allow();
+    m.list.mockResolvedValue([]);
+    expect((await GET(new Request('https://x/api/pos/customer-display/links?deviceId=web-abcdefgh&storeId=s2'))).status).toBe(409);
+    expect(m.list).not.toHaveBeenCalled();
+    const res = await GET(new Request('https://x/api/pos/customer-display/links?deviceId=web-abcdefgh&storeId=s1'));
+    expect((await res.json()).storeId).toBe('s1');
+  });
+});
+
 describe('หลังร้าน: จับคู่จอกับเว็บ POS / ยกเลิกจอ', () => {
   it('จับคู่ต้อง pos.use + ฟีเจอร์ และผูกกับสาขาปัจจุบัน + บันทึก log', async () => {
     m.approve.mockResolvedValue({ ok: true, linkId: 'l1', label: 'คอมพิวเตอร์ Windows' });
@@ -85,7 +96,7 @@ describe('เว็บ POS ส่งบิลไปจอผ่านเคร�
   });
 
   it('ต่อเข้ากับ publishCustomerDisplaySnapshot ที่ทุกหน้าขายเรียกอยู่แล้ว · หน้าหลังร้านมีการ์ดจอผ่านเครือข่าย', () => {
-    expect(readFileSync('src/modules/grocery-pos/customer-display.ts', 'utf8')).toContain('pushNetworkDisplaySnapshot(snapshot);');
+    expect(readFileSync('src/modules/grocery-pos/customer-display.ts', 'utf8')).toContain('pushNetworkDisplaySnapshot(snapshot, input.storeId)');
     const page = readFileSync('src/app/(dashboard)/settings/customer-display/page.tsx', 'utf8');
     expect(page).toContain('<NetworkDisplayLinks');
     expect(page).toContain('listStoreDisplayLinks');

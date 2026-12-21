@@ -8,7 +8,8 @@ export type DisplayAds = NonNullable<NativeCustomerDisplayConfig['ads']>;
  * Bridge between the POS screen and the customer screen. Both React roots (main window and the
  * second-screen Presentation) run in the same JS runtime, so a module-level store is enough.
  */
-export interface DisplayState { snapshot: CustomerDisplaySnapshot | null; storeName: string; demo: boolean; ads: DisplayAds | null }
+/** storeId = สาขาของบิลที่โชว์ — ตัวส่งผ่านเครือข่ายเทียบก่อนส่ง (โหมดรับบิลไม่ใช้) */
+export interface DisplayState { storeId?: string; snapshot: CustomerDisplaySnapshot | null; storeName: string; demo: boolean; ads: DisplayAds | null }
 let state: DisplayState = { snapshot: null, storeName: '', demo: false, ads: null };
 const listeners = new Set<() => void>();
 

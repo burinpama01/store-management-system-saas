@@ -18,6 +18,7 @@ import {
   resolveCustomerDisplayPublishCart,
   type CustomerDisplayCustomer,
 } from "@/modules/grocery-pos/customer-display";
+import { leaveNetworkDisplay } from "@/modules/grocery-pos/network-display";
 import {
   buildGroceryCatalogVersion,
   buildGroceryOfflineOrderOperation,
@@ -334,6 +335,9 @@ export function GroceryPosTerminal({
     };
   }, [offlineEnabled, offlineUnavailableMessage, storeId]);
 
+  // สลับสาขา/ออกจากหน้าขาย: จอของสาขานี้ต้องไม่ได้รับบิลต่อ
+  useEffect(() => () => leaveNetworkDisplay(storeId), [storeId]);
+
   useEffect(() => {
     const status = checkoutOrder?.status === "paid" ? "paid" : checkoutOrder ? "checkout" : displayCart.items.length > 0 ? "scanning" : "idle";
     publishCustomerDisplaySnapshot(resolveCustomerDisplayPublishCart({
@@ -341,6 +345,7 @@ export function GroceryPosTerminal({
       paidCart: paidDisplayCartRef.current,
       status,
     }), {
+      storeId,
       status,
       customerName: status === "paid" ? paidCustomerNameRef.current : selectedCustomer?.name,
       customer: status === "paid" ? paidCustomerRef.current : selectedCustomer
@@ -350,7 +355,7 @@ export function GroceryPosTerminal({
           }
         : null,
     });
-  }, [checkoutOrder, displayCart, selectedCustomer]);
+  }, [checkoutOrder, displayCart, selectedCustomer, storeId]);
 
   function resetCheckoutDraft() {
     setAppliedCoupon(null);
@@ -648,6 +653,7 @@ export function GroceryPosTerminal({
           }
         : null;
       publishCustomerDisplaySnapshot(displayCart, {
+        storeId,
         status: "paid",
         customerName: selectedCustomer?.name,
         customer: paidCustomerRef.current,

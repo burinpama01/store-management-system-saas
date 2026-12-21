@@ -16,6 +16,9 @@ export const NETWORK_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 20_000] as const;
 /** เน็ตสะดุดแล้วคำขอค้าง: ตัดทิ้งเร็วแล้วส่งบิลล่าสุดแทน */
 export const NETWORK_TIMEOUT_MS = 5_000;
 
+/** โหลดรายการจอครั้งแรกของสาขาไม่สำเร็จ: ลองใหม่เร็ว ๆ ไม่ปล่อยจอว่างรอรอบ 5 นาที · ครบแล้วกลับไปใช้รอบปกติ */
+export const LINKS_RETRY_MS = [3_000, 6_000, 12_000, 30_000, 60_000] as const;
+
 export interface BroadcastTarget { supabaseUrl: string; publishableKey: string; topics: readonly string[] }
 
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number }>;
@@ -49,6 +52,8 @@ export class DisplayBroadcaster {
   private dueAt = 0;
   private resend: unknown = null;
   private sending = false;
+  /** ขยับเมื่อจอปลายทางเพิ่ม/เปลี่ยนสาขา — ผลของการส่งรอบก่อนหน้าใช้ตัดสินว่าจอใหม่ได้บิลแล้วไม่ได้ */
+  private generation = 0;
 
   constructor(private readonly deps: BroadcasterDeps) {}
 
@@ -57,7 +62,7 @@ export class DisplayBroadcaster {
     const before = new Set(this.target?.topics ?? []);
     this.target = next && next.topics.length ? next : null;
     const added = (this.target?.topics ?? []).some(topic => !before.has(topic));
-    if (added && this.snapshot) { this.sentKey = ''; this.schedule(0); }
+    if (added) { this.generation += 1; this.sentKey = ''; if (this.snapshot) this.schedule(0); }
     if (!this.target) this.clearResend();
   }
 
@@ -69,7 +74,16 @@ export class DisplayBroadcaster {
   }
 
   stop() {
+    this.reset();
+  }
+
+  /** เปลี่ยนสาขา/ออกจากหน้าขาย: ลืมทั้งจอและบิลเดิม — บิลของสาขาหนึ่งต้องไม่ไปขึ้นจอของอีกสาขา */
+  reset() {
+    this.generation += 1;
     this.target = null;
+    this.snapshot = null;
+    this.sentKey = '';
+    this.failures = 0;
     if (this.debounce !== null) this.deps.clearTimeout(this.debounce);
     this.debounce = null;
     this.clearResend();
@@ -112,6 +126,7 @@ export class DisplayBroadcaster {
     const key = snapshotKey(snapshot);
     if (key === this.sentKey && this.deps.now() - this.sentAt < NETWORK_RESEND_MS) { this.armResend(); return; }
     this.sending = true;
+    const generation = this.generation;
     this.startedAt = this.deps.now();
     let failed = false;
     try {
@@ -121,14 +136,18 @@ export class DisplayBroadcaster {
         body: JSON.stringify(broadcastBody(target.topics, snapshot)),
         signal: AbortSignal.timeout(NETWORK_TIMEOUT_MS),
       });
-      if (res.ok) { this.sentKey = key; this.sentAt = this.deps.now(); }
-      else { failed = true; this.deps.onError?.(res.status); }
+      if (res.ok && generation === this.generation) { this.sentKey = key; this.sentAt = this.deps.now(); }
+      else if (!res.ok) { failed = true; this.deps.onError?.(res.status); }
     } catch {
       // ออฟไลน์ — รอบส่งซ้ำจะลองใหม่ (จอผ่านเครือข่ายต้องมีเน็ตทั้งสองเครื่องอยู่แล้ว)
       failed = true;
       this.deps.onError?.(null);
     } finally {
       this.sending = false;
+    }
+    if (generation !== this.generation) {
+      if (this.target && this.snapshot) this.schedule(0);
+      return;
     }
     this.failures = failed ? this.failures + 1 : 0;
     this.armResend(failed);

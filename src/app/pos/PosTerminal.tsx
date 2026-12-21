@@ -116,6 +116,7 @@ import {
   type CustomerDisplayCustomer,
   type CustomerDisplayPayment,
 } from "@/modules/grocery-pos/customer-display";
+import { leaveNetworkDisplay } from "@/modules/grocery-pos/network-display";
 
 // ─── Types ────────────────────────────────────────────────────────
 
@@ -4445,6 +4446,9 @@ export function PosTerminal({
     // Load once per store/terminal mount; manual refresh handles later updates.
   }, [refreshBillHistory, storeId, storeTimezone]);
 
+  // สลับสาขา/ออกจากหน้าขาย: จอของสาขานี้ต้องไม่ได้รับบิลต่อ
+  useEffect(() => () => leaveNetworkDisplay(storeId), [storeId]);
+
   useEffect(() => {
     if (!customerDisplayEnabled) return;
     const status = phase === "receipt" ? "paid" : phase === "payment" ? "checkout" : displayCart.items.length > 0 ? "scanning" : "idle";
@@ -4453,6 +4457,7 @@ export function PosTerminal({
       paidCart: paidDisplayCartRef.current,
       status,
     }), {
+      storeId,
       status,
       customerName: status === "paid" ? paidCustomerNameRef.current : selectedCustomer?.name,
       customer: status === "paid" ? paidCustomerRef.current : selectedCustomer
@@ -4462,11 +4467,12 @@ export function PosTerminal({
           }
         : null,
     });
-  }, [customerDisplayEnabled, displayCart, phase, selectedCustomer]);
+  }, [customerDisplayEnabled, displayCart, phase, selectedCustomer, storeId]);
 
   function handleShowPromptPayOnCustomerDisplay(payment: CustomerDisplayPayment, cart: Cart = displayCart) {
     if (!customerDisplayEnabled) return;
     publishCustomerDisplaySnapshot(cart, {
+      storeId,
       status: "checkout",
       customerName: selectedCustomer?.name,
       customer: selectedCustomer
@@ -5520,6 +5526,7 @@ export function PosTerminal({
         : null;
       if (customerDisplayEnabled) {
         publishCustomerDisplaySnapshot(displayCart, {
+          storeId,
           status: "paid",
           customerName: selectedCustomer?.name,
           customer: paidCustomerRef.current,
