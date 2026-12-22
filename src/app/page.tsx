@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LandingNewFeatures } from "@/shared/components/marketing/LandingNewFeatures";
 import { LandingWorkflow } from "@/shared/components/marketing/LandingWorkflow";
 import { MarketingFooter, MarketingHeader } from "@/shared/components/marketing/MarketingShell";
 import { LandingPlayground } from "@/shared/components/marketing/LandingPlayground";
@@ -16,10 +17,10 @@ export const dynamic = "force-dynamic";
 export const metadata = {
   title: "StoreOS - ระบบจัดการร้านครบวงจร POS, QR Ordering, รายงาน",
   description:
-    "StoreOS ระบบจัดการร้านอาหาร คาเฟ่ บุฟเฟต์ และหลายสาขา ครบทั้ง POS, QR ordering, สต็อก, ลงเวลา, รายงาน และการชำระเงิน",
+    "StoreOS ระบบจัดการร้านอาหาร คาเฟ่ บุฟเฟต์ และหลายสาขา ครบทั้ง POS บน Android และ Windows, QR ordering, สั่งออนไลน์, จอลูกค้า, สต็อก, ต้นทุน, ลงเวลา, เงินเดือน และรายงาน",
 };
 
-const FEATURE_CHIPS = ["POS", "QR Ordering", "สต็อก", "ลงเวลา", "รายงาน", "หลายสาขา"];
+const FEATURE_CHIPS = ["POS", "QR Ordering", "สั่งออนไลน์", "จอลูกค้า", "สมาชิก", "สต็อก", "ลงเวลา", "เงินเดือน", "รายงาน", "หลายสาขา"];
 
 const FLOW_STEPS = [
   {
@@ -40,7 +41,7 @@ const FLOW_STEPS = [
   {
     title: "ลงเวลา",
     detail: "เช็กอินพนักงานและวันหยุดร้าน",
-    bullets: ["ลงชื่อเข้าและออกงาน", "ดูปฏิทินและสถานะการลงเวลา", "จัดการวันลาและวันหยุดร้าน", "ตั้งค่า GPS ยืนยันพื้นที่เข้างาน"],
+    bullets: ["ลงชื่อเข้าและออกงาน", "ดูปฏิทินและสถานะการลงเวลา", "ขอลาและอนุมัติคำขอในระบบ", "ตั้งค่า GPS ยืนยันพื้นที่เข้างาน"],
   },
   {
     title: "รายงาน",
@@ -57,7 +58,7 @@ const FLOW_STEPS = [
 const TRUST_ITEMS = [
   { title: "ใช้งานง่าย", detail: "ออกแบบเพื่อร้านอาหารจริง" },
   { title: "ข้อมูลเป็นสัดส่วน", detail: "แยกข้อมูลตามองค์กรและสาขา" },
-  { title: "เชื่อมต่อครบ", detail: "POS, QR, PromptPay, รายงาน" },
+  { title: "เชื่อมต่อครบ", detail: "POS, QR, พร้อมเพย์, เครื่องพิมพ์, จอลูกค้า" },
   { title: "ทีมเห็นข้อมูลตรงกัน", detail: "เจ้าของ แอดมิน และพนักงาน" },
 ];
 
@@ -161,6 +162,8 @@ export default async function LandingPage() {
           ))}
         </div>
       </section>
+
+      <LandingNewFeatures />
 
       <section className="reference-final" id="customers">
         <span className="play-eyebrow">ให้เรื่องจัดการร้าน เป็นเรื่องง่าย</span>
