@@ -1,11 +1,12 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
 import { listBackdateRequests } from "@/modules/attendance/backdate-requests";
+import { listLeaveRequests, type LeaveRequest } from "@/modules/attendance/leave-requests";
 import { listSalaryAdvances } from "@/modules/hr/advanced/repository";
 import { listStoreMemberships } from "@/modules/settings/repository";
 import { createSupabaseServerClient, createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { logSystemEvent } from "@/modules/system/event-log";
-import { advanceToItem, backdateToItem, sortApprovalItems, type ApprovalItem } from "./items";
+import { advanceToItem, backdateToItem, describeLeaveOverlap, leaveToItem, sortApprovalItems, type ApprovalItem } from "./items";
 
 const DONE_LIMIT = 40;
 
@@ -45,11 +46,46 @@ async function loadNames(organizationId: string, storeId: string, userIds: strin
   return names;
 }
 
+/** วันลาที่อนุมัติแล้วของทั้งสาขา ในช่วงที่ครอบคำขอลาที่ค้าง */
+async function loadTeamLeaves(storeId: string, pending: LeaveRequest[]): Promise<{ userId: string; employeeName: string; date: string }[]> {
+  if (pending.length === 0) return [];
+  const from = pending.map((r) => r.dateFrom).sort()[0];
+  const to = pending.map((r) => r.dateTo).sort().at(-1)!;
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase
+    .from("payroll_adjustments")
+    .select("user_id, employee_name, date")
+    .eq("store_id", storeId)
+    .eq("type", "leave")
+    .gte("date", from)
+    .lte("date", to);
+  return (data ?? []).map((r) => ({ userId: r.user_id, employeeName: r.employee_name, date: r.date }));
+}
+
+/** คำขอทุกเรื่องของพนักงานคนเดียว (หน้า "ขอลา" ของพนักงาน) — ล่าสุดก่อน */
+export async function loadMyRequests(scope: ApprovalScope): Promise<ApprovalItem[]> {
+  const mine = { storeId: scope.storeId, userId: scope.viewerUserId, limit: 20 };
+  const [leaves, backdates, advances] = await Promise.all([
+    listLeaveRequests(mine),
+    listBackdateRequests({ storeIds: [scope.storeId], userId: scope.viewerUserId, limit: 20 }),
+    scope.advancesEnabled ? listSalaryAdvances(scope.storeId, { userId: scope.viewerUserId, limit: 20 }).catch(() => []) : Promise.resolve([]),
+  ]);
+  return [
+    ...leaves.data.map((r) => leaveToItem(r, scope.viewerUserId, scope.timezone)),
+    ...backdates.data.map((r) => backdateToItem(r, scope.viewerUserId, scope.timezone)),
+    ...advances.map((a) => advanceToItem(a, "", scope.viewerUserId, scope.timezone)),
+  ]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 20);
+}
+
 export async function loadApprovals(scope: ApprovalScope): Promise<{ pending: ApprovalItem[]; done: ApprovalItem[]; errors: string[] }> {
   const errors: string[] = [];
-  const [backPending, backAll, advances] = await Promise.all([
+  const [backPending, backAll, leavePending, leaveAll, advances] = await Promise.all([
     listBackdateRequests({ storeIds: [scope.storeId], status: "pending", limit: 100 }),
     listBackdateRequests({ storeIds: [scope.storeId], limit: DONE_LIMIT + 100 }),
+    listLeaveRequests({ storeId: scope.storeId, status: "pending", limit: 100 }),
+    listLeaveRequests({ storeId: scope.storeId, limit: DONE_LIMIT + 100 }),
     scope.advancesEnabled
       ? listSalaryAdvances(scope.storeId, { limit: 150 }).catch((e: unknown) => {
           errors.push("โหลดคำขอเบิกเงินไม่สำเร็จ");
@@ -68,11 +104,19 @@ export async function loadApprovals(scope: ApprovalScope): Promise<{ pending: Ap
       : Promise.resolve([]),
   ]);
   if (backPending.error || backAll.error) errors.push("โหลดคำขอลงเวลาย้อนหลังไม่สำเร็จ");
+  if (leavePending.error || leaveAll.error) errors.push("โหลดคำขอลาไม่สำเร็จ");
 
-  const names = await loadNames(scope.organizationId, scope.storeId, [...new Set(advances.map((a) => a.userId))]);
+  const [names, teamLeaves] = await Promise.all([
+    loadNames(scope.organizationId, scope.storeId, [...new Set(advances.map((a) => a.userId))]),
+    loadTeamLeaves(scope.storeId, leavePending.data),
+  ]);
+  const leaves = new Map([...leaveAll.data, ...leavePending.data].map((r) => [r.id, r]));
   const backdates = new Map([...backAll.data, ...backPending.data].map((r) => [r.id, r]));
   const items: ApprovalItem[] = [
     ...[...backdates.values()].map((r) => backdateToItem(r, scope.viewerUserId, scope.timezone)),
+    ...[...leaves.values()].map((r) =>
+      leaveToItem(r, scope.viewerUserId, scope.timezone, r.status === "pending" ? describeLeaveOverlap(r, teamLeaves, leavePending.data) : null),
+    ),
     ...advances.map((a) => advanceToItem(a, names.get(a.userId) ?? "พนักงาน", scope.viewerUserId, scope.timezone)),
   ];
   return {
@@ -95,6 +139,13 @@ export async function getBackdateRequestInStore(storeId: string, id: string): Pr
   return data ? { userId: data.user_id, status: data.status } : null;
 }
 
+/** คำขอลาที่อยู่ในสาขานี้ (null = ไม่พบหรือเป็นของสาขาอื่น) */
+export async function getLeaveRequestInStore(storeId: string, id: string): Promise<{ userId: string; status: string } | null> {
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase.from("leave_requests").select("user_id, status").eq("store_id", storeId).eq("id", id).maybeSingle();
+  return data ? { userId: data.user_id, status: data.status } : null;
+}
+
 export function pendingApprovalsTag(storeId: string): string {
   return `pending-approvals:${storeId}`;
 }
@@ -111,11 +162,12 @@ export async function countPendingApprovals(storeId: string, advancesEnabled: bo
         const db: any = await createSupabaseServiceClient();
         const count = (table: string) =>
           db.from(table).select("id", { count: "exact", head: true }).eq("store_id", storeId).eq("status", "pending");
-        const [b, a] = await Promise.all([
+        const [b, l, a] = await Promise.all([
           count("attendance_backdate_requests"),
+          count("leave_requests"),
           advancesEnabled ? count("salary_advances") : Promise.resolve({ count: 0 }),
         ]);
-        return (b.count ?? 0) + (a.count ?? 0);
+        return (b.count ?? 0) + (l.count ?? 0) + (a.count ?? 0);
       },
       ["pending-approvals", storeId, advancesEnabled ? "adv" : "noadv"],
       { revalidate: 60, tags: [pendingApprovalsTag(storeId)] },

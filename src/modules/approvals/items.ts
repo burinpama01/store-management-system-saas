@@ -3,7 +3,7 @@
  * ไฟล์นี้เป็น pure function ล้วน (ทดสอบได้ ไม่แตะฐานข้อมูล)
  */
 
-export type ApprovalKind = "backdate" | "advance";
+export type ApprovalKind = "backdate" | "advance" | "leave";
 export type ApprovalState = "pending" | "approved" | "rejected" | "cancelled";
 
 export interface ApprovalField {
@@ -32,11 +32,24 @@ export interface ApprovalItem {
   /** เบิกเงิน: ยอดและวิธีรับ ใช้ถามย้ำก่อนยืนยัน */
   amount?: number;
   payMethod?: "cash" | "transfer";
+  /** ลา: มีรูปแนบให้เปิดดู */
+  hasImage?: boolean;
+  /** ลา: คนอื่นที่ลาทับช่วงเดียวกัน */
+  overlap?: string | null;
 }
 
 export const APPROVAL_KIND_LABEL: Record<ApprovalKind, string> = {
   backdate: "ลงเวลาย้อนหลัง",
   advance: "เบิกเงิน",
+  leave: "ลา",
+};
+
+export type LeaveType = "sick" | "personal" | "vacation";
+
+export const LEAVE_TYPE_LABEL: Record<LeaveType, string> = {
+  sick: "ลาป่วย",
+  personal: "ลากิจ",
+  vacation: "ลาพักร้อน",
 };
 
 export const APPROVAL_STATE_LABEL: Record<ApprovalState, string> = {
@@ -161,6 +174,81 @@ export function advanceToItem(r: AdvanceInput, employeeName: string, viewerUserI
     amount: r.requestedAmount,
     payMethod: method,
   };
+}
+
+export interface LeaveInput {
+  id: string;
+  userId: string;
+  employeeName: string;
+  leaveType: LeaveType;
+  dateFrom: string;
+  dateTo: string;
+  reason: string | null;
+  hasImage: boolean;
+  status: "pending" | "approved" | "rejected" | "cancelled";
+  decidedAt: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+}
+
+/** จำนวนวันรวมวันแรกและวันสุดท้าย */
+export function leaveDayCount(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+}
+
+export function leaveToItem(r: LeaveInput, viewerUserId: string, timezone: string, overlap: string | null = null): ApprovalItem {
+  const f = makeFormatters(timezone);
+  const days = leaveDayCount(r.dateFrom, r.dateTo);
+  const range = r.dateFrom === r.dateTo ? f.day(r.dateFrom) : `${f.day(r.dateFrom)} – ${f.day(r.dateTo)}`;
+  return {
+    kind: "leave",
+    id: r.id,
+    userId: r.userId,
+    employeeName: r.employeeName || "พนักงาน",
+    state: r.status,
+    title: LEAVE_TYPE_LABEL[r.leaveType],
+    highlight: `${days} วัน`,
+    subtitle: `${range}${r.hasImage ? " · มีรูปแนบ" : ""}`,
+    fields: [
+      { label: "วันที่ลา", value: `${range} (${days} วัน)` },
+      { label: "เหตุผล", value: r.reason?.trim() || "—" },
+      { label: "ส่งเมื่อ", value: f.dateTime(r.createdAt) },
+    ],
+    decisionNote: r.decisionNote,
+    createdAt: r.createdAt,
+    decidedAt: r.decidedAt,
+    isOwn: r.userId === viewerUserId,
+    hasImage: r.hasImage,
+    overlap,
+  };
+}
+
+/**
+ * คนอื่นที่ลาทับช่วงของคำขอนี้ — บอกผู้อนุมัติก่อนกดยืนยัน (null = ไม่มี)
+ * แยกคนที่อนุมัติแล้วกับคนที่ยังรออนุมัติ เพราะผู้อนุมัติยังเลือกได้ว่าจะให้ใครลา
+ */
+export function describeLeaveOverlap(
+  request: Pick<LeaveInput, "userId" | "dateFrom" | "dateTo">,
+  approved: { userId: string; employeeName: string; date: string }[],
+  pending: Pick<LeaveInput, "userId" | "employeeName" | "dateFrom" | "dateTo">[] = [],
+): string | null {
+  const onLeave = new Map<string, string>();
+  for (const l of approved) {
+    if (l.userId !== request.userId && l.date >= request.dateFrom && l.date <= request.dateTo) onLeave.set(l.userId, l.employeeName);
+  }
+  const waiting = new Map<string, string>();
+  for (const r of pending) {
+    if (r.userId !== request.userId && r.dateFrom <= request.dateTo && r.dateTo >= request.dateFrom) waiting.set(r.userId, r.employeeName);
+  }
+  const text = (label: string, names: Map<string, string>) => {
+    const list = [...names.values()];
+    return `${label} ${list.length} คน: ${list.slice(0, 3).join(", ")}${list.length > 3 ? " และคนอื่น" : ""}`;
+  };
+  const parts = [
+    ...(onLeave.size ? [text("ช่วงนี้มีคนลาอยู่แล้ว", onLeave)] : []),
+    ...(waiting.size ? [text("ขอลาช่วงเดียวกันและยังรออนุมัติ", waiting)] : []),
+  ];
+  return parts.length ? parts.join(" · ") : null;
 }
 
 /** รอ: เก่าสุดก่อน (ค้างนานสุดอยู่บน) · เสร็จแล้ว: ล่าสุดก่อน */

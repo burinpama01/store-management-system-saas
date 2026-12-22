@@ -24,7 +24,7 @@ export default async function ApprovalsPage() {
       pending={pending}
       done={done}
       errors={errors}
-      kinds={advancesEnabled ? ["backdate", "advance"] : ["backdate"]}
+      kinds={advancesEnabled ? ["backdate", "advance", "leave"] : ["backdate", "leave"]}
     />
   );
 }

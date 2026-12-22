@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { advanceToItem, backdateToItem, sortApprovalItems } from "@/modules/approvals/items";
+import { advanceToItem, backdateToItem, describeLeaveOverlap, leaveDayCount, leaveToItem, sortApprovalItems } from "@/modules/approvals/items";
 
 const VIEWER = "11111111-1111-4111-8111-111111111111";
 const EMP = "22222222-2222-4222-8222-222222222222";
@@ -110,5 +110,67 @@ describe("หน้ารออนุมัติ — สัญญากับ�
 
   it("เมนูรออนุมัติเห็นเฉพาะคนที่มีสิทธิ์จัดการเวลาทำงาน", () => {
     expect(layout).toMatch(/can\("attendance\.manage"\)\s*\n\s*\? \[\{ href: "\/approvals"/);
+  });
+});
+
+describe("คำขอลา (A2)", () => {
+  const root = process.cwd();
+  const read = (p: string) => readFileSync(join(root, p), "utf8");
+  const leave = {
+    id: "l1",
+    userId: EMP,
+    employeeName: "น้องบี",
+    leaveType: "sick" as const,
+    dateFrom: "2026-12-30",
+    dateTo: "2027-01-02",
+    reason: "เป็นไข้",
+    hasImage: true,
+    status: "pending" as const,
+    decidedAt: null,
+    decisionNote: null,
+    createdAt: "2026-12-22T01:00:00Z",
+  };
+
+  it("นับวันรวมวันแรกและวันสุดท้าย ข้ามปีได้", () => {
+    expect(leaveDayCount("2026-12-30", "2027-01-02")).toBe(4);
+    expect(leaveDayCount("2026-12-30", "2026-12-30")).toBe(1);
+    expect(leaveToItem(leave, VIEWER, "Asia/Bangkok")).toMatchObject({ title: "ลาป่วย", highlight: "4 วัน", hasImage: true, isOwn: false });
+  });
+
+  it("เตือนเมื่อมีคนอื่นลาทับช่วง ไม่นับตัวเองและวันนอกช่วง", () => {
+    const row = (userId: string, employeeName: string, date: string) => ({ userId, employeeName, date });
+    expect(describeLeaveOverlap(leave, [row(EMP, "น้องบี", "2026-12-31"), row("u3", "น้องซี", "2027-01-03")])).toBeNull();
+    expect(describeLeaveOverlap(leave, [row("u4", "น้องดี", "2026-12-31"), row("u4", "น้องดี", "2027-01-01")])).toBe("ช่วงนี้มีคนลาอยู่แล้ว 1 คน: น้องดี");
+  });
+
+  it("เตือนเมื่อคนอื่นขอลาช่วงเดียวกันและยังรออนุมัติ", () => {
+    const other = { ...leave, id: "l2", userId: "u5", employeeName: "น้องอี", dateFrom: "2027-01-02", dateTo: "2027-01-05" };
+    expect(describeLeaveOverlap(leave, [], [leave, other])).toBe("ขอลาช่วงเดียวกันและยังรออนุมัติ 1 คน: น้องอี");
+    expect(describeLeaveOverlap(leave, [], [leave, { ...other, dateFrom: "2027-01-03" }])).toBeNull();
+  });
+
+  it("เปิดรูปแนบผ่านหน้ารออนุมัติต้องมีสิทธิ์จัดการเวลาทำงาน", () => {
+    const src = read("src/app/(dashboard)/approvals/actions.ts");
+    const body = src.slice(src.indexOf("export async function getLeaveImageAction"));
+    expect(body.indexOf("await managerContext()")).toBeGreaterThan(-1);
+    expect(body.indexOf("await managerContext()")).toBeLessThan(body.indexOf("getLeaveImageUrl("));
+  });
+
+  it("เปิดหน้าขอลาได้แม้ยังไม่ลงเวลาวันนี้", () => {
+    expect(read("src/app/(dashboard)/layout.tsx")).toContain('path === "/my-leave"');
+  });
+
+  it("แจ้งเตือนผู้อนุมัติไม่เปิดเผยเหตุผลการลา", () => {
+    const src = read("src/app/(dashboard)/my-leave/actions.ts");
+    const notify = src.slice(src.indexOf("notifyOwnerSafely({"), src.indexOf("refresh(ctx.storeId);"));
+    expect(notify).not.toContain("reason");
+  });
+
+  it("migration: เขียนผ่าน RPC เท่านั้น, bucket ส่วนตัว, ห้ามอนุมัติของตัวเอง, ตรวจงวดปิดทั้งตอนขอและอนุมัติ", () => {
+    const sql = read("supabase/migrations/20261228120000_leave_requests.sql");
+    expect(sql).toContain("revoke insert, update, delete, truncate on table public.leave_requests from authenticated");
+    expect(sql).toContain("values ('leave-evidence', 'leave-evidence', false)");
+    expect(sql).toContain("v_req.user_id = v_uid");
+    expect(sql.match(/if public\.leave_range_in_closed_payroll\(/g)).toHaveLength(2);
   });
 });

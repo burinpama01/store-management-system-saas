@@ -55,7 +55,9 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     installedAppVersion && isOutdated(installedAppVersion, ANDROID_VERSION_NAME)
       ? installedAppVersion
       : null;
-  if (path !== "/attendance" && (await shouldStartAtAttendance({ user, ctx: storeContext, resolved }))) {
+  // ขอลา/อนุมัติ ต้องเปิดได้แม้ยังไม่ลงเวลา (คนป่วยอยู่บ้านไม่มีทางลงเวลาก่อน)
+  const openBeforeClockIn = path === "/my-leave" || path === "/approvals";
+  if (path !== "/attendance" && !openBeforeClockIn && (await shouldStartAtAttendance({ user, ctx: storeContext, resolved }))) {
     redirect("/attendance");
   }
   const { stores } = await getUserStores();
@@ -151,6 +153,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     ...(!costingVisible && currentStoreRow?.inventory_enabled ? [{ href: "/purchase-bills", label: "ส่งบิลซื้อ" }] : []),
     ...(can("reports.view") ? [{ href: "/notifications", label: "แจ้งเตือน" }] : []),
     ...(can("attendance.clock") ? [{ href: "/attendance", label: "การเข้างาน" }] : []),
+    ...(can("attendance.clock") ? [{ href: "/my-leave", label: "ขอลา" }] : []),
     // งานหน้าร้าน (เช็กลิสต์) — เห็นเมื่อสาขาเปิดระบบแล้วเท่านั้น; เจ้าของตั้งค่าได้ที่ /ops/templates
     ...(currentStoreRow?.operations_enabled ? [{ href: "/ops", label: "งานหน้าร้าน" }] : []),
     ...(myPayslipVisible ? [{ href: "/my-payslips", label: "สลิปของฉัน" }] : []),

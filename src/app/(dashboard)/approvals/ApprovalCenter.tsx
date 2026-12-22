@@ -10,7 +10,7 @@ import {
   type ApprovalItem,
   type ApprovalKind,
 } from "@/modules/approvals/items";
-import { decideApprovalAction, getAdvanceCapAction } from "./actions";
+import { decideApprovalAction, getAdvanceCapAction, getLeaveImageAction } from "./actions";
 
 type Tab = "pending" | "done";
 type Filter = "all" | ApprovalKind;
@@ -59,7 +59,7 @@ export function ApprovalCenter(props: {
     <div className="page-shell mx-auto max-w-2xl space-y-3">
       <div>
         <h1 className="text-xl font-bold text-[var(--ink)]">รออนุมัติ</h1>
-        <p className="text-xs text-[var(--muted)]">{props.storeName} · ลงเวลาย้อนหลัง{props.kinds.includes("advance") ? " และเบิกเงิน" : ""}</p>
+        <p className="text-xs text-[var(--muted)]">{props.storeName} · {props.kinds.map((k) => APPROVAL_KIND_LABEL[k]).join(" · ")}</p>
       </div>
 
       {notice && (
@@ -80,7 +80,7 @@ export function ApprovalCenter(props: {
             role="tab"
             aria-selected={tab === t}
             onClick={() => setTab(t)}
-            className={`min-h-11 text-sm ${tab === t ? "font-bold text-[var(--tenant-primary)] shadow-[inset_0_-3px_0_var(--tenant-primary)]" : "text-[var(--muted)]"}`}
+            className={`min-h-11 rounded-none text-sm ${tab === t ? "font-bold text-[var(--tenant-primary)] shadow-[inset_0_-3px_0_var(--tenant-primary)]" : "text-[var(--muted)]"}`}
           >
             {t === "pending" ? `รอ (${props.pending.length})` : "เสร็จแล้ว"}
           </button>
@@ -94,7 +94,7 @@ export function ApprovalCenter(props: {
               key={f}
               onClick={() => setFilter(f)}
               aria-pressed={filter === f}
-              className={`min-h-9 rounded-full border px-3 text-sm ${filter === f ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary-soft)] font-bold text-[var(--tenant-primary-strong)]" : "border-[var(--border)] text-[var(--ink-2)]"}`}
+              className={`min-h-9 rounded-full border px-3 text-sm ${filter === f ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary-soft)] font-bold text-[var(--tenant-primary-strong)]" : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink-2)]"}`}
             >
               {f === "all" ? "ทั้งหมด" : APPROVAL_KIND_LABEL[f]}
             </button>
@@ -217,6 +217,13 @@ function ApprovalDetail(props: { item: ApprovalItem; onBack: () => void; onDone:
         {item.kind === "backdate" && isPendingItem && (
           <p className="rounded-lg bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[#5e3d00]">กดยืนยันแล้วระบบบันทึกเวลาให้ และคิดค่าแรงตามเวลานี้</p>
         )}
+        {item.kind === "leave" && item.hasImage && <LeaveImage id={item.id} />}
+        {item.kind === "leave" && isPendingItem && (
+          <p className="rounded-lg bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[#5e3d00]">
+            กดยืนยันแล้วระบบลงวันลาให้ทุกวันในช่วงนี้ ไม่นับเป็นขาดงาน
+            {item.overlap ? ` · ${item.overlap}` : ""}
+          </p>
+        )}
         {item.isOwn && isPendingItem && (
           <p className="rounded-lg bg-gray-100 px-3 py-2 text-sm text-gray-600">นี่เป็นคำขอของคุณเอง ให้ผู้อนุมัติคนอื่นกด</p>
         )}
@@ -265,6 +272,28 @@ function ApprovalDetail(props: { item: ApprovalItem; onBack: () => void; onDone:
         </div>
       )}
     </div>
+  );
+}
+
+function LeaveImage({ id }: { id: string }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    getLeaveImageAction(id).then((r) => {
+      if (!alive) return;
+      if (r.url) setUrl(r.url);
+      else setError(r.error);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  if (error) return <p className="text-sm text-red-600">รูปแนบ: {error}</p>;
+  if (!url) return <p className="text-sm text-[var(--muted)]">กำลังโหลดรูปแนบ…</p>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- ลิงก์ชั่วคราวจาก bucket ส่วนตัว
+    <img src={url} alt="รูปแนบคำขอลา" onError={() => setError("โหลดรูปไม่ได้ กลับแล้วเปิดคำขอใหม่")} className="max-h-[60vh] w-full rounded-lg border border-[var(--border)] object-contain" />
   );
 }
 
