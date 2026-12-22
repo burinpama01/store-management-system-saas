@@ -95,6 +95,12 @@ describe("หน้ารออนุมัติ — สัญญากับ�
     expect(actions).toContain("req.userId === user.id");
   });
 
+  it("หน้าพนักงานก็อนุมัติเบิกเงินของตัวเองไม่ได้", () => {
+    const staff = readFileSync(join(root, "src/app/(dashboard)/staff/advance-actions.ts"), "utf8");
+    const approve = staff.slice(staff.indexOf("export async function approveSalaryAdvanceAction"), staff.indexOf("export async function rejectSalaryAdvanceAction"));
+    expect(approve).toContain("adv.userId === user.id");
+  });
+
   it("ลงเวลาย้อนหลัง: ตรวจว่าเป็นคำขอของสาขาที่เลือกก่อนส่งให้ RPC", () => {
     const guard = actions.indexOf("getBackdateRequestInStore(ctx.storeId, id)");
     const call = actions.indexOf("decideBackdateRequestAction(id");
