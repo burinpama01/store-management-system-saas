@@ -1,0 +1,108 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { advanceToItem, backdateToItem, sortApprovalItems } from "@/modules/approvals/items";
+
+const VIEWER = "11111111-1111-4111-8111-111111111111";
+const EMP = "22222222-2222-4222-8222-222222222222";
+
+const backdate = {
+  id: "b1",
+  userId: EMP,
+  employeeName: "น้องซี",
+  attendanceRecordId: null,
+  date: "2026-12-20",
+  clockInAt: "2026-12-20T02:00:00Z",
+  clockOutAt: "2026-12-20T11:00:00Z",
+  note: "ลืมกดเข้างาน",
+  status: "pending" as const,
+  decidedAt: null,
+  decisionNote: null,
+  createdAt: "2026-12-21T01:12:00Z",
+};
+
+const advance = {
+  id: "a1",
+  userId: EMP,
+  status: "pending" as const,
+  requestedAmount: 500,
+  approvedAmount: null,
+  reason: "ค่าเดินทาง",
+  payMethod: "cash" as const,
+  decidedAt: null,
+  decisionNote: null,
+  createdAt: "2026-12-21T03:00:00Z",
+};
+
+describe("หน้ารออนุมัติ — แปลงคำขอเป็นรายการ", () => {
+  it("ลงเวลาย้อนหลังทั้งวัน แสดงเวลาเข้า-ออกตามเวลาร้าน", () => {
+    const item = backdateToItem(backdate, VIEWER, "Asia/Bangkok");
+    expect(item.highlight).toBe("09:00–18:00");
+    expect(item.state).toBe("pending");
+    expect(item.isOwn).toBe(false);
+    expect(item.fields.map((f) => f.label)).toContain("เข้างาน");
+  });
+
+  it("ลืมกดออกงาน ขอเฉพาะเวลาออก ไม่แสดงเวลาเข้า", () => {
+    const item = backdateToItem({ ...backdate, attendanceRecordId: "r1" }, VIEWER, "Asia/Bangkok");
+    expect(item.highlight).toBe("ออก 18:00");
+    expect(item.fields.map((f) => f.label)).not.toContain("เข้างาน");
+    expect(item.subtitle).toContain("ลืมกดออกงาน");
+  });
+
+  it("คำขอของผู้ดูเองถูกทำเครื่องหมาย isOwn", () => {
+    expect(backdateToItem({ ...backdate, userId: VIEWER }, VIEWER, "Asia/Bangkok").isOwn).toBe(true);
+    expect(advanceToItem({ ...advance, userId: VIEWER }, "ฉัน", VIEWER, "Asia/Bangkok").isOwn).toBe(true);
+  });
+
+  it("เบิกเงิน: จ่ายแล้ว = อนุมัติแล้ว และแสดงยอดที่จ่ายจริง", () => {
+    const pending = advanceToItem(advance, "น้องเอ", VIEWER, "Asia/Bangkok");
+    expect(pending.highlight).toBe("฿500");
+    expect(pending.amount).toBe(500);
+    expect(pending.payMethod).toBe("cash");
+    const paid = advanceToItem({ ...advance, status: "paid", approvedAmount: 300 }, "น้องเอ", VIEWER, "Asia/Bangkok");
+    expect(paid.state).toBe("approved");
+    expect(paid.highlight).toBe("฿300");
+    expect(paid.fields.find((f) => f.label === "ยอดที่จ่าย")?.value).toBe("฿300");
+  });
+
+  it("เบิกเงินที่ไม่ระบุวิธีรับ ถือเป็นเงินสด (ตรงกับตัวอนุมัติเดิม)", () => {
+    expect(advanceToItem({ ...advance, payMethod: null }, "น้องเอ", VIEWER, "Asia/Bangkok").payMethod).toBe("cash");
+  });
+
+  it("เรียง: รอ = เก่าสุดก่อน, เสร็จแล้ว = ตัดสินล่าสุดก่อน", () => {
+    const a = backdateToItem({ ...backdate, id: "x", createdAt: "2026-12-01T00:00:00Z", decidedAt: "2026-12-05T00:00:00Z" }, VIEWER, "Asia/Bangkok");
+    const b = backdateToItem({ ...backdate, id: "y", createdAt: "2026-12-02T00:00:00Z", decidedAt: "2026-12-03T00:00:00Z" }, VIEWER, "Asia/Bangkok");
+    expect(sortApprovalItems([b, a], "pending").map((i) => i.id)).toEqual(["x", "y"]);
+    expect(sortApprovalItems([b, a], "done").map((i) => i.id)).toEqual(["x", "y"]);
+  });
+});
+
+describe("หน้ารออนุมัติ — สัญญากับตัวอนุมัติเดิม", () => {
+  const root = process.cwd();
+  const actions = readFileSync(join(root, "src/app/(dashboard)/approvals/actions.ts"), "utf8");
+  const layout = readFileSync(join(root, "src/app/(dashboard)/layout.tsx"), "utf8");
+
+  it("ใช้ตัวอนุมัติเดิม ไม่เขียนสถานะเอง", () => {
+    expect(actions).toContain("decideBackdateRequestAction(");
+    expect(actions).toContain("approveSalaryAdvanceAction(");
+    expect(actions).toContain("rejectSalaryAdvanceAction(");
+    expect(actions).not.toMatch(/from\("(attendance_backdate_requests|salary_advances)"\)[\s\S]{0,80}\.update\(/);
+  });
+
+  it("อนุมัติคำขอของตัวเองไม่ได้ ทั้งเบิกเงินและลงเวลา", () => {
+    expect(actions).toContain("adv.userId === user.id");
+    expect(actions).toContain("req.userId === user.id");
+  });
+
+  it("ลงเวลาย้อนหลัง: ตรวจว่าเป็นคำขอของสาขาที่เลือกก่อนส่งให้ RPC", () => {
+    const guard = actions.indexOf("getBackdateRequestInStore(ctx.storeId, id)");
+    const call = actions.indexOf("decideBackdateRequestAction(id");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(call);
+  });
+
+  it("เมนูรออนุมัติเห็นเฉพาะคนที่มีสิทธิ์จัดการเวลาทำงาน", () => {
+    expect(layout).toMatch(/can\("attendance\.manage"\)\s*\n\s*\? \[\{ href: "\/approvals"/);
+  });
+});

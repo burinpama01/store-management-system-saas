@@ -36,6 +36,7 @@ import type { CommandItem } from "@/modules/assistant/command-index";
 import { decideCostingAccess } from "@/modules/costing/access-policy";
 import { isConsignmentNavVisible } from "@/modules/consignment/access-policy";
 import { isOnlineOrderingEnabled } from "@/modules/online-orders/repository";
+import { countPendingApprovals } from "@/modules/approvals/load";
 
 export const dynamic = "force-dynamic";
 
@@ -126,6 +127,10 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     !!assistantBilling &&
     canUseMemberPrivileges(assistantBilling) &&
     (await isOnlineOrderingEnabled(storeContext.storeId));
+  // หน้ารออนุมัติ (A1): เจ้าของ/ผู้จัดการ — ตัวเลขค้างบนเมนู
+  const pendingApprovals = can("attendance.manage")
+    ? await countPendingApprovals(storeContext.storeId, !!payrollSwitches?.salaryAdvance)
+    : 0;
   const navItems = [
     ...(can("dashboard.view") ? [{ href: "/dashboard", label: "ภาพรวม" }] : []),
     ...(can("catalog.manage") ? [{ href: "/catalog", label: "เมนูสินค้า" }] : []),
@@ -151,6 +156,9 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     ...(myPayslipVisible ? [{ href: "/my-payslips", label: "สลิปของฉัน" }] : []),
     ...(myAdvanceVisible ? [{ href: "/my-advance", label: "เบิกเงิน" }] : []),
     ...(can("attendance.clock") ? [{ href: "/my-profile", label: "ข้อมูลของฉัน" }] : []),
+    ...(can("attendance.manage")
+      ? [{ href: "/approvals", label: pendingApprovals > 0 ? `รออนุมัติ (${pendingApprovals})` : "รออนุมัติ" }]
+      : []),
     ...(can("attendance.manage") ? [{ href: "/staff", label: "พนักงาน" }] : []),
     ...(
       storeContext && canManageQr && currentStoreRow?.buffet_enabled

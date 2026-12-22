@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>แผนหน้ารออนุมัติ v1</title>
+<style>
+:root{--ink:#2b2420;--mut:#6f635b;--line:#e6dcd2;--bg:#faf6f1;--card:#fff;--p:#b04a26;--ps:#fbe9e0;--ok:#23734a;--oks:#e3f4ea;--bad:#b3261e;--w:#8a5a00;--ws:#faf0d8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans Thai","Leelawadee UI",Tahoma,sans-serif}
+main{max-width:1120px;margin:auto;padding:32px 20px 64px}h1{font-size:30px;line-height:1.3;margin:0 0 8px}h2{font-size:21px;margin:44px 0 12px}p{max-width:70ch;margin:6px 0}
+.mut{color:var(--mut)}.status{display:inline-block;background:var(--ws);color:var(--w);border-radius:6px;padding:2px 10px;font-weight:700;font-size:14px}
+.phones{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:24px;align-items:start}
+figure{margin:0}figcaption{font-weight:700;margin-bottom:8px}
+.ph{background:var(--card);border:1px solid var(--line);border-radius:26px;overflow:hidden;min-height:560px;display:flex;flex-direction:column}
+.bar{padding:16px;text-align:center;font-weight:700;border-bottom:1px solid var(--line);position:relative}.bar i{position:absolute;left:16px;font-style:normal;color:var(--p)}
+.tabs{display:grid;grid-template-columns:1fr 1fr;text-align:center;border-bottom:1px solid var(--line)}.tabs span{padding:10px}.tabs .on{color:var(--p);font-weight:700;box-shadow:inset 0 -3px var(--p)}
+.body{padding:14px;flex:1}.chips{display:flex;gap:6px;margin-bottom:12px;font-size:13px;flex-wrap:wrap}.chips span{border:1px solid var(--line);border-radius:99px;padding:3px 10px}.chips .on{background:var(--ps);border-color:var(--p);color:var(--p);font-weight:700}
+.it{border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}.it b{display:block}.it small{color:var(--mut);display:block}.it .r{float:right;color:var(--p);font-weight:700}
+dl{display:grid;grid-template-columns:104px 1fr;gap:8px 10px;margin:0;font-size:15px}dt{color:var(--mut)}dd{margin:0;font-weight:600}
+.note{background:var(--ws);color:#5e3d00;border-radius:10px;padding:10px 12px;font-size:14px;margin-top:14px}
+.act{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px;border-top:1px solid var(--line)}.btn{border-radius:14px;padding:13px;text-align:center;font-weight:700}.no{border:1.5px solid var(--bad);color:var(--bad)}.yes{background:var(--p);color:#fff}.full{grid-column:1/-1}
+.f{border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin:3px 0 11px}.lb{font-size:14px;color:var(--mut)}
+.t{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:640px;background:var(--card)}th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}th{background:#f4ece4}
+li{margin:5px 0;max-width:75ch}.q{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:10px 0}
+</style></head><body><main>
+<span class="status">รอผู้ใช้อนุมัติแผน</span>
+<h1>หน้า “รออนุมัติ” สำหรับเจ้าของและผู้จัดการ</h1>
+<p>รวมคำขอ 3 เรื่องไว้หน้าเดียว: ลงเวลาย้อนหลัง เบิกเงิน และลา เปิดคำขอแล้วมีให้กดแค่ <b>ปฏิเสธ</b> กับ <b>ยืนยัน</b></p>
+<p class="mut">21 ธ.ค. 2569 · ชื่อและตัวเลขในภาพเป็นข้อมูลสมมติ</p>
+
+<h2>หน้าจอของผู้อนุมัติ</h2>
+<div class="phones">
+<figure><figcaption>1. รายการรออนุมัติ</figcaption><div class="ph"><div class="bar">รออนุมัติ</div><div class="tabs"><span class="on">รอ (3)</span><span>เสร็จแล้ว</span></div><div class="body">
+<div class="chips"><span class="on">ทั้งหมด</span><span>ลงเวลา</span><span>เบิกเงิน</span><span>ลา</span></div>
+<div class="it"><span class="r">฿500</span><b>เบิกเงิน</b>น้องเอ<small>เงินสด · ส่งเมื่อ 10 นาทีก่อน</small></div>
+<div class="it"><span class="r">2 วัน</span><b>ลาป่วย</b>น้องบี<small>22–23 ธ.ค. · มีรูปแนบ</small></div>
+<div class="it"><span class="r">09:00–18:00</span><b>ลงเวลาย้อนหลัง</b>น้องซี<small>20 ธ.ค. · ลืมกดเข้างาน</small></div></div></div></figure>
+<figure><figcaption>2. ลงเวลาย้อนหลัง</figcaption><div class="ph"><div class="bar"><i>‹</i>ลงเวลาย้อนหลัง</div><div class="body"><dl><dt>พนักงาน</dt><dd>น้องซี</dd><dt>วันที่</dt><dd>20 ธ.ค. 2569</dd><dt>เข้างาน</dt><dd>09:00</dd><dt>ออกงาน</dt><dd>18:00</dd><dt>เหตุผล</dt><dd>ลืมกดเข้างาน</dd><dt>ส่งเมื่อ</dt><dd>21 ธ.ค. 08:12</dd></dl><div class="note">เดือนนี้ขอไปแล้ว 2 ครั้ง รวมครั้งนี้</div></div><div class="act"><div class="btn no">ปฏิเสธ</div><div class="btn yes">ยืนยัน</div></div></div></figure>
+<figure><figcaption>3. เบิกเงิน</figcaption><div class="ph"><div class="bar"><i>‹</i>เบิกเงิน</div><div class="body"><dl><dt>พนักงาน</dt><dd>น้องเอ</dd><dt>ยอดที่ขอ</dt><dd style="font-size:22px">฿500</dd><dt>รับเงินแบบ</dt><dd>เงินสด</dd><dt>เบิกได้สูงสุด</dt><dd>฿1,840</dd><dt>เหตุผล</dt><dd>ค่าเดินทาง</dd></dl><div class="note">กดยืนยันแล้วระบบบันทึกว่าจ่ายเงิน ตัดเงินสดในลิ้นชัก และหักจากค่าแรงรอบนี้</div></div><div class="act"><div class="btn no">ปฏิเสธ</div><div class="btn yes">ยืนยัน</div></div></div></figure>
+<figure><figcaption>4. ลา</figcaption><div class="ph"><div class="bar"><i>‹</i>คำขอลา</div><div class="body"><dl><dt>พนักงาน</dt><dd>น้องบี</dd><dt>ประเภท</dt><dd>ลาป่วย</dd><dt>วันที่ลา</dt><dd>22–23 ธ.ค. (2 วัน)</dd><dt>เหตุผล</dt><dd>เป็นไข้</dd><dt>รูปแนบ</dt><dd>ใบรับรองแพทย์ 1 รูป</dd></dl><div class="note">วันที่ 23 ธ.ค. มีน้องดีลาอยู่แล้ว 1 คน</div></div><div class="act"><div class="btn no">ปฏิเสธ</div><div class="btn yes">ยืนยัน</div></div></div></figure>
+</div>
+<ul><li>กด <b>ปฏิเสธ</b>: มีช่องเหตุผลสั้น ๆ ไม่บังคับ พนักงานเห็นเหตุผลนั้น</li><li>กด <b>ยืนยัน</b> เบิกเงิน: ถามย้ำยอดกับวิธีจ่ายอีกครั้ง เพราะเป็นเรื่องเงิน อีกสองเรื่องมีผลทันที</li><li>แก้ยอดหรือแก้เวลาในหน้านี้ไม่ได้ ถ้าไม่ตรงให้ปฏิเสธแล้วพนักงานส่งใหม่</li></ul>
+
+<h2>หน้าจอของพนักงาน (ส่วนใหม่คือขอลา)</h2>
+<div class="phones" style="grid-template-columns:repeat(auto-fit,minmax(265px,340px))">
+<figure><figcaption>5. ขอลา</figcaption><div class="ph"><div class="bar"><i>‹</i>ขอลา</div><div class="body"><div class="lb">ประเภท</div><div class="chips" style="font-size:15px"><span class="on">ลาป่วย</span><span>ลากิจ</span><span>ลาพักร้อน</span></div><div class="lb">ตั้งแต่วันที่</div><div class="f">22 ธ.ค. 2569</div><div class="lb">ถึงวันที่</div><div class="f">23 ธ.ค. 2569</div><div class="lb">เหตุผล</div><div class="f">เป็นไข้</div><div class="lb">แนบรูป (ไม่บังคับ)</div><div class="f">+ เลือกรูป</div></div><div class="act"><div class="btn yes full">ส่งคำขอ</div></div></div></figure>
+<figure><figcaption>6. คำขอของฉัน</figcaption><div class="ph"><div class="bar">คำขอของฉัน</div><div class="body"><div class="it"><span class="r" style="color:var(--w)">รออนุมัติ</span><b>ลาป่วย</b><small>22–23 ธ.ค. · ยกเลิกคำขอได้</small></div><div class="it"><span class="r" style="color:var(--ok)">อนุมัติแล้ว</span><b>เบิกเงิน ฿500</b><small>21 ธ.ค. · เงินสด</small></div><div class="it"><span class="r" style="color:var(--bad)">ปฏิเสธ</span><b>ลงเวลาย้อนหลัง</b><small>18 ธ.ค. · “วันนั้นร้านปิด”</small></div></div></div></figure></div>
+
+<h2>แต่ละเรื่องมีอะไรอยู่แล้ว</h2>
+<div class="t"><table><tr><th>เรื่อง</th><th>ตอนนี้</th><th>ต้องทำ</th><th>เมื่อกดยืนยัน</th></tr>
+<tr><td>ลงเวลาย้อนหลัง</td><td>พนักงานขอได้ อนุมัติที่หน้าลงเวลา</td><td>นำมาแสดงในหน้ารวม ใช้ตัวอนุมัติเดิม</td><td>บันทึกเวลาเข้า-ออก ค่าแรงคิดใหม่ตามเวลา</td></tr>
+<tr><td>เบิกเงิน</td><td>พนักงานขอได้ อนุมัติที่หน้าเงินเดือน</td><td>นำมาแสดงในหน้ารวม ใช้ตัวอนุมัติเดิม</td><td>บันทึกว่าจ่ายแล้ว และหักจากค่าแรง ระบบตรวจเพดานกับเงินในลิ้นชักซ้ำก่อน</td></tr>
+<tr><td>ลา</td><td>ผู้จัดการบันทึกให้เอง พนักงานขอเองไม่ได้</td><td>หน้าขอลา ที่เก็บคำขอ รูปแนบ และการอนุมัติ</td><td>ลงวันลาบนปฏิทินทุกวันในช่วง ไม่นับเป็นขาดงาน</td></tr></table></div>
+
+<h2>กติกา</h2>
+<ul><li>ผู้อนุมัติคือคนที่มีสิทธิ์จัดการเวลาทำงานของสาขานั้น (เจ้าของและผู้จัดการ) และเห็นเฉพาะสาขาที่มีสิทธิ์</li>
+<li>อนุมัติคำขอลงเวลาย้อนหลังและคำขอลาของตัวเองไม่ได้</li>
+<li>ถ้ามีคนกดก่อนแล้ว อีกคนจะเห็นว่า “คำขอนี้ถูกดำเนินการไปแล้ว” เงินไม่จ่ายซ้ำ</li>
+<li>ลาเป็นวันเต็ม และขอทับวันที่ลาแล้วหรืองวดเงินเดือนที่ปิดแล้วไม่ได้</li>
+<li>รูปใบรับรองแพทย์เก็บแบบส่วนตัว เปิดได้เฉพาะเจ้าของคำขอกับผู้อนุมัติ</li>
+<li>เบิกเงินแสดงเฉพาะร้านที่แพ็กเกจและสวิตช์เบิกเงินเปิดอยู่</li>
+<li>ทุกการยืนยัน/ปฏิเสธถูกบันทึกใน system log</li></ul>
+
+<h2>อยู่ตรงไหน</h2>
+<p>หน้าเว็บ <b>/approvals</b> ในเมนูหลังร้าน เปิดจากมือถือและแอป StoreOS ตัวหลักได้ มีตัวเลขคำขอค้างที่เมนู และส่งแจ้งเตือนให้ผู้อนุมัติเมื่อมีคำขอใหม่ ไม่ต้อง build iOS ใหม่ แอป POS ยังไม่แตะในรอบนี้</p>
+
+<h2>ลำดับงาน</h2>
+<ol><li><b>A1 หน้ารวม:</b> ลงเวลาย้อนหลัง + เบิกเงิน แท็บรอ/เสร็จแล้ว ตัวเลขค้าง และแจ้งเตือน ใช้ตัวอนุมัติเดิม</li>
+<li><b>A2 ลา:</b> ตารางคำขอลา (ต้องเพิ่มในฐานข้อมูลจริง ขออนุญาตก่อน) หน้าขอลา รูปแนบ และการอนุมัติ</li>
+<li><b>ตรวจ:</b> ทดสอบกดพร้อมกันสองคน เงินไม่พอ งวดปิดแล้ว ข้ามสาขา และจอมือถือ 375 px ตามด้วย code review</li></ol>
+<p class="mut">ยังไม่ทำในรอบนี้: ขอสลับวันหยุด ขอ OT เลขไมล์ อนุมัติหลายชั้น ลาครึ่งวัน และโควตาวันลาต่อปี</p>
+
+<h2>เรื่องที่ต้องตัดสินใจ</h2>
+<div class="q"><b>ลาแล้วได้ค่าแรงไหม</b><p>ข้อเสนอ: ใช้แบบที่ระบบคิดอยู่ตอนนี้ คือรายเดือนไม่ถูกหัก ส่วนรายวันและรายชั่วโมงไม่ได้ค่าแรงวันที่ลา ทั้ง 3 ประเภทเหมือนกัน ถ้าต้องการให้ลาป่วยหรือลาพักร้อนได้ค่าแรง ต้องเพิ่มกติกาเงินเดือนอีกรอบหนึ่ง และควรตรวจกับกฎหมายแรงงานก่อน</p></div>
+</main></body></html>

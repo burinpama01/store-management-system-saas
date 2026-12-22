@@ -735,8 +735,8 @@ export async function selfBackdatedClockAction(formData: FormData): Promise<{ er
       storeId: ctx.storeId,
       title: "คำขออนุมัติใหม่",
       message: recordId
-        ? `${requesterName} ขอลงเวลาออกย้อนหลัง (ลืมกดออกงาน) — รออนุมัติในหน้าลงเวลา`
-        : `${requesterName} ขอลงเวลาย้อนหลังวันที่ ${date} — รออนุมัติในหน้าลงเวลา`,
+        ? `${requesterName} ขอลงเวลาออกย้อนหลัง (ลืมกดออกงาน) — รออนุมัติที่เมนูรออนุมัติ`
+        : `${requesterName} ขอลงเวลาย้อนหลังวันที่ ${date} — รออนุมัติที่เมนูรออนุมัติ`,
       metadata: { employeeName: requesterName, date, kind: "backdated_clock", requestId: result.id },
     });
 
