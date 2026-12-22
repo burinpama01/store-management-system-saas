@@ -159,6 +159,8 @@ export async function approveSalaryAdvanceAction(formData: FormData): Promise<{ 
     if (!UUID_RE.test(id)) return { error: "คำขอไม่ถูกต้อง" };
     const adv = await getSalaryAdvance(ctx.storeId, id);
     if (!adv || adv.status !== "pending") return { error: "คำขอนี้ถูกดำเนินการไปแล้ว" };
+    // อนุมัติ (= จ่ายเงิน) คำขอของตัวเองไม่ได้ — ให้ผู้อนุมัติคนอื่นกด
+    if (adv.userId === user.id) return { error: "อนุมัติคำขอเบิกเงินของตัวเองไม่ได้ ให้ผู้อนุมัติคนอื่นกด" };
     // ค่าเริ่มต้น = วิธีที่พนักงานเลือกตอนขอ · ผู้อนุมัติเปลี่ยนได้
     const methodRaw = formData.get("payMethod");
     const payMethod: "cash" | "transfer" = methodRaw === "transfer" || methodRaw === "cash" ? methodRaw : adv.payMethod ?? "cash";

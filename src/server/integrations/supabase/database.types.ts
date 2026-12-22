@@ -4653,6 +4653,63 @@ export interface Database {
         Update: never;
         Relationships: [];
       };
+      leave_requests: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          user_id: string;
+          employee_name: string;
+          leave_type: "sick" | "personal" | "vacation";
+          date_from: string;
+          date_to: string;
+          reason: string | null;
+          image_path: string | null;
+          status: "pending" | "approved" | "rejected" | "cancelled";
+          decided_by_user_id: string | null;
+          decided_at: string | null;
+          decision_note: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          user_id?: string;
+          employee_name?: string;
+          leave_type?: "sick" | "personal" | "vacation";
+          date_from?: string;
+          date_to?: string;
+          reason?: string | null;
+          image_path?: string | null;
+          status?: "pending" | "approved" | "rejected" | "cancelled";
+          decided_by_user_id?: string | null;
+          decided_at?: string | null;
+          decision_note?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          store_id?: string;
+          user_id?: string;
+          employee_name?: string;
+          leave_type?: "sick" | "personal" | "vacation";
+          date_from?: string;
+          date_to?: string;
+          reason?: string | null;
+          image_path?: string | null;
+          status?: "pending" | "approved" | "rejected" | "cancelled";
+          decided_by_user_id?: string | null;
+          decided_at?: string | null;
+          decision_note?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       attendance_backdate_requests: {
         Row: {
           id: string;
@@ -5482,6 +5539,21 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      request_leave: {
+        Args: {
+          p_store_id: string;
+          p_type: string;
+          p_from: string;
+          p_to: string;
+          p_reason: string | null;
+          p_image_path: string | null;
+        };
+        Returns: string;
+      };
+      decide_leave_request: {
+        Args: { p_request_id: string; p_action: string; p_note: string | null };
+        Returns: Database["public"]["Tables"]["leave_requests"]["Row"];
+      };
       request_attendance_backdate: {
         Args: {
           p_store_id: string;
