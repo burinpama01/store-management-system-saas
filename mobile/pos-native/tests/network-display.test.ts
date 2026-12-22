@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DisplayBroadcaster, NETWORK_DEBOUNCE_MS, NETWORK_RESEND_MS, broadcastBody, snapshotKey } from '../src/customer-display/shared/network-sender';
+import { DisplayBroadcaster, NETWORK_DEBOUNCE_MS, NETWORK_RESEND_MS, NETWORK_RETRY_MS, broadcastBody, snapshotKey } from '../src/customer-display/shared/network-sender';
 import type { CustomerDisplaySnapshot } from '../../../src/shared/customer-display/snapshot';
 
 const snap = (status: CustomerDisplaySnapshot['status'], total = 75, updatedAt = '2026-12-20T00:00:00.000Z'): CustomerDisplaySnapshot => ({
@@ -87,6 +87,57 @@ describe('network display broadcaster (E3)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the display moving while the cashier taps quickly, at most once per 250 ms', async () => {
+    sender.setTarget(target);
+    for (let i = 1; i <= 10; i += 1) { sender.push(snap('scanning', i * 10)); await vi.advanceTimersByTimeAsync(100); }
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(5);
+    await vi.advanceTimersByTimeAsync(NETWORK_DEBOUNCE_MS);
+    expect(sentPayloads().at(-1)!.total).toBe(100);
+  });
+
+  it('sends the newest bill as soon as a slow request ends, and retries a failure within a second', async () => {
+    let done!: (v: { ok: boolean; status: number }) => void;
+    fetchMock.mockReturnValueOnce(new Promise(resolve => { done = resolve; }));
+    sender.setTarget(target);
+    sender.push(snap('scanning', 10)); await vi.advanceTimersByTimeAsync(NETWORK_DEBOUNCE_MS);
+    sender.push(snap('scanning', 20)); await vi.advanceTimersByTimeAsync(2_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 });
+    done({ ok: true, status: 202 }); await vi.advanceTimersByTimeAsync(50);
+    expect(sentPayloads().at(-1)!.total).toBe(20);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(NETWORK_RETRY_MS[0]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sentPayloads()[2].total).toBe(20);
+  });
+
+  it('after a branch switch never mixes bills and displays of the two branches, even with a request in flight', async () => {
+    let done!: (v: { ok: boolean; status: number }) => void;
+    fetchMock.mockReturnValueOnce(new Promise(resolve => { done = resolve; }));
+    sender.setTarget(target); sender.push(snap('scanning', 10));
+    await vi.advanceTimersByTimeAsync(NETWORK_DEBOUNCE_MS);
+    sender.reset();
+    sender.push(snap('scanning', 99));
+    await vi.advanceTimersByTimeAsync(NETWORK_RESEND_MS * 2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    sender.setTarget({ ...target, topics: ['cd-b'] });
+    done({ ok: true, status: 202 });
+    await vi.advanceTimersByTimeAsync(NETWORK_DEBOUNCE_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const body = JSON.parse(fetchMock.mock.calls[1][1].body) as { messages: { topic: string; payload: { total: number } }[] };
+    expect(body.messages.map(m => [m.topic, m.payload.total])).toEqual([['cd-b', 99]]);
+  });
+
+  it('forgets the old branch bill: the new branch display gets nothing until its own bill arrives', async () => {
+    sender.setTarget(target); sender.push(snap('scanning', 10));
+    await vi.advanceTimersByTimeAsync(NETWORK_DEBOUNCE_MS);
+    sender.reset();
+    sender.setTarget({ ...target, topics: ['cd-b'] });
+    await vi.advanceTimersByTimeAsync(NETWORK_RESEND_MS * 2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('builds the broadcast body the display listens for (event "snapshot")', () => {
     expect(broadcastBody(['cd-a'], snap('idle', 0))).toEqual({ messages: [{ topic: 'cd-a', event: 'snapshot', payload: snap('idle', 0) }] });
   });
@@ -99,6 +150,11 @@ describe('network display wiring', () => {
     expect(app).toContain("useNetworkDisplay({ active: signedIn && !isDemo && !!displayStoreId && displayConfig?.enabled === true");
     expect(app).toContain("if (!signedIn || isDemo || !session || !displayStoreId) { setDisplayConfig(null); return; }");
     expect(app).toContain('{!isDemo && session && <NetworkDisplaySettings');
+  });
+  it('uses only displays and bills of the branch on screen', () => {
+    expect(ui).toContain('links.storeKey === storeKey ? links.list : []');
+    expect(ui).toContain('display.storeId === storeKey');
+    expect(app).toContain('publishDisplay({ storeId: cart?.storeId');
   });
   it('pairs with the code typed by the cashier and this device id; lists and unlinks via parity ops', () => {
     expect(ui).toContain("request('display-pair', { code: compact, deviceId: id })");

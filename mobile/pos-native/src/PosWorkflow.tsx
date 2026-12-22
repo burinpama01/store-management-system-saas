@@ -7,12 +7,15 @@ import type { Draft } from './domain/cart';
 import { cashAmount, workflowBlocked } from './domain/workflow';
 import { theme } from './theme';
 import {Receipt} from './Receipt';
+import type {ReceiptPrintState} from './domain/receipt-job';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
 type Props = {
   mode: 'cash' | 'tickets' | 'orders'; request: Request; cart: Draft;
   pending: boolean; busy: boolean; demo: boolean;
   storeName?: string; receiptHeader?: NativeReceiptHeader | null;
+  /** พิมพ์ใบเสร็จจากรายการบิลเลย ไม่ต้องเปิดดูก่อน */
+  printReceipt: (orderId: string) => void; prints: Record<string, ReceiptPrintState>;
   perform: (work: () => Promise<void>) => Promise<void>;
   park: (label: string) => Promise<void>;
   resume: (ticket?: { id: string; updatedAt: string }) => Promise<void>;
@@ -20,7 +23,7 @@ type Props = {
 };
 const money = (value: number) => `฿${(value / 100).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
-export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeName, receiptHeader, perform, park, resume, abandon }: Props) {
+export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeName, receiptHeader, printReceipt, prints, perform, park, resume, abandon }: Props) {
   const alive = useRef(true); const lock = useRef(false); const loadVersion = useRef(0);
   const [loading, setLoading] = useState(false); const [message, setMessage] = useState('');
   const [cash, setCash] = useState<NativeCashSession | null>(null); const [canRecord,setCanRecord] = useState(false);
@@ -97,7 +100,7 @@ export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeNam
     </>}
     {mode === 'orders' && <>
       <Text style={{color:theme.muted}}>ค้นหาช่วงวันได้สูงสุด 31 วัน โหลดไม่เกิน 100 บิลต่อครั้ง</Text>
-      {input('วันที่เริ่ม YYYY-MM-DD',from,setFrom)}{input('วันที่สิ้นสุด YYYY-MM-DD',date,setDate)}
+      <View style={{flexDirection:'row',gap:10}}><View style={{flex:1}}>{input('วันที่เริ่ม YYYY-MM-DD',from,setFrom)}</View><View style={{flex:1}}>{input('วันที่สิ้นสุด YYYY-MM-DD',date,setDate)}</View></View>
       {button('ค้นหาประวัติ',refresh)}{input('ค้นหาหมายเลขบิล',search,setSearch)}
       {detail ? <View style={{backgroundColor:'#fff',padding:20,borderRadius:16,gap:10}}>
         {detail.status!=='paid'&&<>
@@ -110,7 +113,7 @@ export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeNam
         {detail.status==='paid'&&<Receipt key={detail.id} orderId={detail.id} request={request} demo={demo} storeName={storeName??'StoreOS'} header={receiptHeader}/>}
         {button('ปิดรายละเอียด',async()=>setDetail(null),false,true)}
       </View> : null}
-      {orders.filter(order=>order.number.toLowerCase().includes(search.toLowerCase())).map(order=><View key={order.id} style={{backgroundColor:'#fff',padding:20,borderRadius:16,gap:10}}><Text style={{fontSize:18,fontWeight:'600',color:theme.text}}>{order.number}</Text><Text style={{color:theme.muted}}>{order.status} · {money(order.totalSatang)}</Text>{button('ดูบิล '+order.number,async()=>{const result=await request<{order:NativeOrderDetail}>(`order-detail?id=${encodeURIComponent(order.id)}`);if(alive.current)setDetail(result.order);})}</View>)}
+      {orders.filter(order=>order.number.toLowerCase().includes(search.toLowerCase())).map(order=><View key={order.id} style={{backgroundColor:'#fff',padding:20,borderRadius:16,gap:10}}><Text style={{fontSize:18,fontWeight:'600',color:theme.text}}>{order.number}</Text><Text style={{color:theme.muted}}>{order.status} · {money(order.totalSatang)}</Text><View style={{flexDirection:'row',gap:10}}>{order.status==='paid'?<Pressable accessibilityRole="button" accessibilityLabel={'พิมพ์ใบเสร็จ '+order.number} disabled={!!prints[order.id]?.busy} onPress={()=>printReceipt(order.id)} style={{flex:1,minHeight:48,padding:15,borderRadius:12,alignItems:'center',backgroundColor:theme.primary,opacity:prints[order.id]?.busy?.45:1}}><Text style={{color:'#fff',fontWeight:'600'}}>{prints[order.id]?.busy?'กำลังพิมพ์…':'พิมพ์'}</Text></Pressable>:null}<View style={{flex:1}}>{button('ดูบิล '+order.number,async()=>{const result=await request<{order:NativeOrderDetail}>(`order-detail?id=${encodeURIComponent(order.id)}`);if(alive.current)setDetail(result.order);},false,true)}</View></View>{prints[order.id]?.message?<Text accessibilityRole="alert" style={{color:prints[order.id].busy||prints[order.id].ok?theme.muted:theme.danger,lineHeight:22}}>{prints[order.id].message}</Text>:null}</View>)}
       {!orders.length && !loading ? <Text style={{color:theme.muted}}>ไม่มีบิลในช่วงวันที่นี้</Text> : null}
     </>}
     {message ? <Text accessibilityRole="alert" style={{color:theme.danger,lineHeight:24}}>{message}</Text> : null}

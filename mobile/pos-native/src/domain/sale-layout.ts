@@ -24,12 +24,13 @@ export const nextTileSize = (size: TileSize): TileSize => TILE_SIZES[(TILE_SIZES
  * - phones get 3 menu columns (2 for "large") so more items show without scrolling.
  */
 export function saleLayout(width: number, fontScale = 1, measuredCatalogWidth?: number, height = 1000, tileSize: TileSize = 'medium') {
-  const compact = height < 500;
+  // แท็บเล็ต 7 นิ้วแนวนอน (~1024×600) เตี้ยเท่ามือถือแนวนอน: ใช้เลย์เอาต์ประหยัดแนวตั้งเหมือนกัน
+  const compact = height < 500 || (height < 640 && width > height);
   const readable = fontScale < 1.5;
   const rail = (width >= 820 || (compact && width >= 600)) && readable;
   const wide = rail && (width >= 1024 || compact);
   const sidebarWidth = compact ? 72 : 88;
-  const cartWidth = width < 820 ? 260 : width < 1180 ? 320 : 350;
+  const cartWidth = width < 820 ? 260 : compact ? 280 : width < 1180 ? 320 : 350;
   // Measured width is capped at the room actually left: on iPad a too-wide first measurement made the
   // fixed-width cards hold the catalog open and squeeze the order panel (iPad Air 4, build 30).
   const available = width - (rail ? sidebarWidth : 0) - (wide ? cartWidth : 0) - 32;
@@ -39,7 +40,7 @@ export function saleLayout(width: number, fontScale = 1, measuredCatalogWidth?: 
   const floor = 100 * Math.min(fontScale, 2);
   const fixed = Math.max(1, Math.min(phoneColumns, Math.floor((catalogWidth + GAP) / (floor + GAP))));
   const auto = Math.max(1, Math.floor((catalogWidth + GAP) / (TILE_MIN[tileSize] * Math.max(1, fontScale) + GAP)));
-  const columns = catalogWidth < 600 ? fixed : auto;
+  const columns = catalogWidth >= 600 ? auto : compact ? Math.max(fixed, auto) : fixed;
   return { rail, wide, compact, sidebarWidth, cartWidth, catalogWidth, columns, cardWidth: Math.floor((catalogWidth - (columns - 1) * GAP) / columns) };
 }
 

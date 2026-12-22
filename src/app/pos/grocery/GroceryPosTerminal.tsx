@@ -9,6 +9,7 @@ import type { Printer, ReceiptSettings } from "@/modules/stores/types";
 import { buildReceiptData } from "@/modules/printing/types";
 import { printReceiptWithFallback, type ReceiptPrintResult } from "@/modules/printing/receipt-printer";
 import { describePrintError } from "@/modules/printing/launcher-direct-print";
+import { DisplayPairingButton } from "@/app/pos/DisplayPairingPanel";
 import { emptyCart, updateQuantity, removeFromCart, applyOrderDiscount, repriceCartForTier } from "@/modules/pos/cart";
 import { PRICE_TIER_LABELS, PRICE_TIERS, resolveTierBasePrice, resolveUnitTierPrice, type PriceTier } from "@/modules/pos/pricing";
 import { addBarcodeMatchToGroceryCart, type GroceryBarcodeMatch } from "@/modules/grocery-pos/cart-adapter";
@@ -17,6 +18,7 @@ import {
   resolveCustomerDisplayPublishCart,
   type CustomerDisplayCustomer,
 } from "@/modules/grocery-pos/customer-display";
+import { leaveNetworkDisplay } from "@/modules/grocery-pos/network-display";
 import {
   buildGroceryCatalogVersion,
   buildGroceryOfflineOrderOperation,
@@ -56,6 +58,7 @@ interface GroceryPosTerminalProps {
   offlineUnavailableMessage: string | null;
   canManageCatalog: boolean;
   canDiscount: boolean;
+  customerDisplayEnabled: boolean;
 }
 
 function money(value: number, currency: string) {
@@ -245,6 +248,7 @@ export function GroceryPosTerminal({
   offlineUnavailableMessage,
   canManageCatalog,
   canDiscount,
+  customerDisplayEnabled,
 }: GroceryPosTerminalProps) {
   const router = useRouter();
   const [cart, setCart] = useState<Cart>(() => emptyCart(storeId));
@@ -331,6 +335,9 @@ export function GroceryPosTerminal({
     };
   }, [offlineEnabled, offlineUnavailableMessage, storeId]);
 
+  // สลับสาขา/ออกจากหน้าขาย: จอของสาขานี้ต้องไม่ได้รับบิลต่อ
+  useEffect(() => () => leaveNetworkDisplay(storeId), [storeId]);
+
   useEffect(() => {
     const status = checkoutOrder?.status === "paid" ? "paid" : checkoutOrder ? "checkout" : displayCart.items.length > 0 ? "scanning" : "idle";
     publishCustomerDisplaySnapshot(resolveCustomerDisplayPublishCart({
@@ -338,6 +345,7 @@ export function GroceryPosTerminal({
       paidCart: paidDisplayCartRef.current,
       status,
     }), {
+      storeId,
       status,
       customerName: status === "paid" ? paidCustomerNameRef.current : selectedCustomer?.name,
       customer: status === "paid" ? paidCustomerRef.current : selectedCustomer
@@ -347,7 +355,7 @@ export function GroceryPosTerminal({
           }
         : null,
     });
-  }, [checkoutOrder, displayCart, selectedCustomer]);
+  }, [checkoutOrder, displayCart, selectedCustomer, storeId]);
 
   function resetCheckoutDraft() {
     setAppliedCoupon(null);
@@ -645,6 +653,7 @@ export function GroceryPosTerminal({
           }
         : null;
       publishCustomerDisplaySnapshot(displayCart, {
+        storeId,
         status: "paid",
         customerName: selectedCustomer?.name,
         customer: paidCustomerRef.current,
@@ -901,6 +910,7 @@ export function GroceryPosTerminal({
           <a className="grocery-pos-link secondary" href="/pos/grocery/display">
             เปิดจอคู่ร้านของชำ
           </a>
+          {customerDisplayEnabled ? <DisplayPairingButton className="grocery-pos-link secondary" /> : null}
           <a className="grocery-pos-link secondary" href="/pos">
             กลับ POS เดิม
           </a>

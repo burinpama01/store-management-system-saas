@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { NativeDisplayLink, NativeDisplayLinks } from '../../../../src/modules/native-pos/parity-contracts';
-import { DisplayBroadcaster } from './shared/network-sender';
+import { DisplayBroadcaster, LINKS_RETRY_MS } from './shared/network-sender';
 import { readDisplay, subscribeDisplay } from './store';
 import { theme } from '../theme';
 
@@ -28,7 +28,7 @@ type Request = <T>(operation: string, body?: unknown) => Promise<T>;
  */
 export function useNetworkDisplay(input: { active: boolean; supabaseUrl?: string; publishableKey?: string; request: Request; storeKey: string }) {
   const { active, supabaseUrl, publishableKey, storeKey } = input;
-  const [links, setLinks] = useState<NativeDisplayLink[]>([]);
+  const [links, setLinks] = useState<{ storeKey: string; list: NativeDisplayLink[] }>({ storeKey: '', list: [] });
   const [id, setId] = useState<string | null>(null);
   const requestRef = useRef(input.request);
   useEffect(() => { requestRef.current = input.request; });
@@ -45,30 +45,36 @@ export function useNetworkDisplay(input: { active: boolean; supabaseUrl?: string
   const refresh = useCallback(async () => {
     if (!active || !id) return;
     const result = await requestRef.current<NativeDisplayLinks>('display-links', { deviceId: id });
-    setLinks(result.links);
-  }, [active, id]);
+    setLinks({ storeKey, list: result.links });
+  }, [active, id, storeKey]);
 
   // โหลดรายการจอเมื่อเข้าร้าน + ทุก 5 นาที (เปลี่ยนร้าน = รายการของร้านใหม่)
   useEffect(() => {
     if (!active || !id) return;
-    let alive = true;
-    const load = () => requestRef.current<NativeDisplayLinks>('display-links', { deviceId: id }).then(result => { if (alive) setLinks(result.links); }).catch(() => undefined);
+    let alive = true; let loaded = false; let tries = 0; let retry: ReturnType<typeof setTimeout> | undefined;
+    const load = (): Promise<void> => requestRef.current<NativeDisplayLinks>('display-links', { deviceId: id }).then(result => { if (!alive) return; loaded = true; setLinks({ storeKey, list: result.links }); }).catch(() => {
+      if (!alive || loaded || tries >= LINKS_RETRY_MS.length) return;
+      clearTimeout(retry); retry = setTimeout(() => void load(), LINKS_RETRY_MS[tries++]);
+    });
     void load();
-    const timer = setInterval(load, NETWORK_LINKS_REFRESH_MS);
-    return () => { alive = false; clearInterval(timer); };
+    const timer = setInterval(() => void load(), NETWORK_LINKS_REFRESH_MS);
+    return () => { alive = false; clearInterval(timer); clearTimeout(retry); };
   }, [active, id, storeKey]);
 
   // ตั้งปลายทาง + ฟังบิลจากหน้าขาย (store เดียวกับจอที่สองในเครื่อง)
   // ออกจากร้าน/ปิดฟีเจอร์ = ไม่มีจอปลายทาง (รายการเดิมไม่ใช้ต่อ)
-  const visibleLinks = active && id ? links : [];
+  // จอของสาขาอื่นใช้ไม่ได้: สลับสาขาแล้วรายการใหม่ยังไม่มา/โหลดพลาด = ยังไม่ส่งไปไหน
+  const visibleLinks = active && id && links.storeKey === storeKey ? links.list : [];
   const topics = visibleLinks.map(link => link.topic).join(',');
+  useEffect(() => () => sender.reset(), [sender, storeKey]);
   useEffect(() => {
     if (!active || !supabaseUrl || !publishableKey || !topics) { sender.setTarget(null); return; }
     sender.setTarget({ supabaseUrl, publishableKey, topics: topics.split(',') });
-    sender.push(readDisplay().snapshot);
-    const unsubscribe = subscribeDisplay(() => sender.push(readDisplay().snapshot));
+    const push = () => { const display = readDisplay(); if (display.storeId === storeKey) sender.push(display.snapshot); };
+    push();
+    const unsubscribe = subscribeDisplay(push);
     return () => { unsubscribe(); };
-  }, [active, supabaseUrl, publishableKey, topics, sender]);
+  }, [active, supabaseUrl, publishableKey, topics, sender, storeKey]);
 
   useEffect(() => () => sender.stop(), [sender]);
 

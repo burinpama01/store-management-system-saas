@@ -129,11 +129,12 @@ export function resolveCustomerDisplayPublishCart(input: {
 
 export function publishCustomerDisplaySnapshot(
   cart: Cart,
-  input: CustomerDisplayInput = {},
+  input: CustomerDisplayInput & { storeId: string },
 ): CustomerDisplaySnapshot | null {
   const snapshot = buildCustomerDisplaySnapshot(cart, input);
   // จอลูกค้าผ่านเครือข่าย (E3) — เฉพาะเมื่อเบราว์เซอร์นี้จับคู่จอไว้ (ไม่มีจอ = ไม่ส่ง)
-  pushNetworkDisplaySnapshot(snapshot);
+  // บิลที่ค้างจากสาขาอื่น (หน้าขายเปลี่ยนสาขาโดยไม่โหลดใหม่) ไม่ส่งไปจอของสาขานี้
+  if (cart.storeId === input.storeId) pushNetworkDisplaySnapshot(snapshot, input.storeId);
   if (typeof BroadcastChannel === "undefined") return snapshot;
   const channel = new BroadcastChannel(CUSTOMER_DISPLAY_CHANNEL);
   try {

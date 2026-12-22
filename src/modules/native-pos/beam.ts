@@ -28,7 +28,7 @@ async function image(payload:string|null,base64:string|null=null):Promise<string
 }
 export async function checkNativeBeam(scope:NativeBeamScope,operationId:string,gatewayPaymentId:string,totalSatang:number):Promise<NativeBeamQr>{
  const row=await lookup(scope,'id',gatewayPaymentId);verify(row,scope,operationId,totalSatang);
- const result=await refreshBeamPayment({storeId:scope.storeId,gatewayPaymentId,minLookupIntervalMs:5000});
+ const result=await refreshBeamPayment({storeId:scope.storeId,gatewayPaymentId,minLookupIntervalMs:2500});
  if(!result.ok)throw new Error(result.error);if(Math.round(result.amount*100)!==totalSatang)throw new Error('ยอด Beam เปลี่ยน กรุณาตรวจรายการเดิม');
  return {gatewayPaymentId,totalSatang,status:result.status,imageUri:await image(row.injected_emv_payload),expiresAt:typeof row.metadata?.expiresAt==='string'?row.metadata.expiresAt:null};
 }

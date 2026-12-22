@@ -1,7 +1,7 @@
 // เว็บ POS → จอลูกค้าผ่านเครือข่าย (E3) — ส่ง snapshot เดียวกับ BroadcastChannel ไปช่อง Realtime ของจอที่จับคู่กับเบราว์เซอร์นี้
 // เริ่มเองตอน POS ส่งบิลครั้งแรก (ไม่ต้องแก้หน้าขายทุกหน้า) · รายการจอถามใหม่ทุก 5 นาที / ตอนกลับมาที่แท็บ
 // ไม่มีจอที่จับคู่ = ไม่ยิงอะไรเลยนอกจากถามรายการ (1 ครั้ง/5 นาทีขณะเปิด POS)
-import { DisplayBroadcaster } from "@/shared/customer-display/network-sender";
+import { DisplayBroadcaster, LINKS_RETRY_MS } from "@/shared/customer-display/network-sender";
 import type { CustomerDisplaySnapshot } from "@/shared/customer-display/snapshot";
 
 export const WEB_DISPLAY_DEVICE_KEY = "storeos.webPos.deviceId";
@@ -31,29 +31,49 @@ function safeStorage(): Storage | null {
 }
 
 let sender: DisplayBroadcaster | null = null;
+/** สาขาของบิลที่กำลังส่ง — จอปลายทางต้องเป็นของสาขานี้เท่านั้น */
+let currentStoreId: string | null = null;
+/** สาขานี้ได้รายการจอแล้ว (แม้ไม่มีจอ) */
+let linksLoaded = false;
+let linkRetries = 0;
+let retryTimer: number | null = null;
 let started = false;
 let disabled = false;
 let lastSnapshot: CustomerDisplaySnapshot | null = null;
 
+function retryLinks() {
+  if (linksLoaded || retryTimer !== null || linkRetries >= LINKS_RETRY_MS.length) return;
+  retryTimer = window.setTimeout(() => {
+    retryTimer = null;
+    void refreshLinks();
+  }, LINKS_RETRY_MS[linkRetries++]);
+}
+
 async function refreshLinks() {
-  if (disabled || !sender) return;
+  const storeId = currentStoreId;
+  if (disabled || !sender || !storeId) return;
   const deviceId = webDisplayDeviceId();
   if (!deviceId) return;
   try {
-    const res = await fetch(`/api/pos/customer-display/links?deviceId=${encodeURIComponent(deviceId)}`, { cache: "no-store" });
+    const res = await fetch(`/api/pos/customer-display/links?deviceId=${encodeURIComponent(deviceId)}&storeId=${encodeURIComponent(storeId)}`, { cache: "no-store" });
+    // สลับสาขาระหว่างรอคำตอบ = คำตอบนี้เป็นของสาขาเดิม ทิ้ง
+    if (currentStoreId !== storeId) return;
     // ไม่มีสิทธิ์/แพ็กเกจไม่มีฟีเจอร์ = เลิกถามจนกว่าจะโหลดหน้าใหม่
     if (res.status === 401 || res.status === 403) {
       disabled = true;
       sender.setTarget(null);
       return;
     }
-    if (!res.ok) return;
-    const body = (await res.json()) as { topics?: string[]; supabaseUrl?: string; publishableKey?: string };
+    if (!res.ok) return retryLinks();
+    const body = (await res.json()) as { storeId?: string; topics?: string[]; supabaseUrl?: string; publishableKey?: string };
+    if (currentStoreId !== storeId || body.storeId !== storeId) return;
     if (!body.supabaseUrl || !body.publishableKey || !Array.isArray(body.topics)) return;
+    linksLoaded = true;
     sender.setTarget({ supabaseUrl: body.supabaseUrl, publishableKey: body.publishableKey, topics: body.topics });
     sender.push(lastSnapshot);
   } catch {
-    // ออฟไลน์ — รอบถัดไปลองใหม่
+    // ออฟไลน์ — ลองใหม่
+    if (currentStoreId === storeId) retryLinks();
   }
 }
 
@@ -66,17 +86,36 @@ function start() {
     clearTimeout: (handle) => window.clearTimeout(handle as number),
     now: () => Date.now(),
   });
-  void refreshLinks();
   window.setInterval(() => void refreshLinks(), LINKS_REFRESH_MS);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void refreshLinks();
   });
 }
 
-/** เรียกจาก publishCustomerDisplaySnapshot ทุกครั้งที่บิลเปลี่ยน */
-export function pushNetworkDisplaySnapshot(snapshot: CustomerDisplaySnapshot) {
-  lastSnapshot = snapshot;
+function changeStore(storeId: string | null) {
+  if (currentStoreId === storeId) return;
+  currentStoreId = storeId;
+  lastSnapshot = null;
+  disabled = false;
+  linksLoaded = false;
+  linkRetries = 0;
+  if (retryTimer !== null) window.clearTimeout(retryTimer);
+  retryTimer = null;
+  sender?.reset();
+  void refreshLinks();
+}
+
+/** ออกจากหน้าขายของสาขานี้ — หยุดส่งซ้ำบิลเดิม (จอกลับไปหน้าว่างเองใน ~75 วิ) */
+export function leaveNetworkDisplay(storeId: string) {
+  if (currentStoreId === storeId) changeStore(null);
+}
+
+/** เรียกจาก publishCustomerDisplaySnapshot ทุกครั้งที่บิลเปลี่ยน · storeId = สาขาที่หน้าขายกำลังแสดง */
+export function pushNetworkDisplaySnapshot(snapshot: CustomerDisplaySnapshot, storeId: string) {
+  if (!storeId) return;
   start();
+  changeStore(storeId);
+  lastSnapshot = snapshot;
   sender?.push(snapshot);
   // จอที่เป็นแอป POS วาด QR จาก payload เองไม่ได้ (อ่านแค่รูป imageUri) → แนบรูป QR ที่สร้างจาก payload ตามไปอีกรอบ
   const payload = snapshot.payment?.promptPayPayload?.trim();

@@ -4,6 +4,7 @@ import { PrintQueueAlert } from "@/modules/printing/PrintQueueAlert";
 import { posPaymentLabel } from "@/modules/pos/payment-label";
 import { memo, useCallback, useEffect, useEffectEvent, useMemo, type KeyboardEvent, type ReactNode, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
+import { DisplayPairingPanel } from "./DisplayPairingPanel";
 import { ConnectionBadge } from "@/shared/components/ConnectionBadge";
 import { POS_TOPBAR_ACTIONS_ID } from "@/modules/pos/topbar-slot";
 import { onPosCommand } from "@/modules/pos/section-bus";
@@ -115,6 +116,7 @@ import {
   type CustomerDisplayCustomer,
   type CustomerDisplayPayment,
 } from "@/modules/grocery-pos/customer-display";
+import { leaveNetworkDisplay } from "@/modules/grocery-pos/network-display";
 
 // ─── Types ────────────────────────────────────────────────────────
 
@@ -1111,7 +1113,7 @@ function CartPanel({
                 ? [selectedCustomerName, appliedCoupon ? `คูปอง ${appliedCoupon.code}` : null]
                     .filter(Boolean)
                     .join(" · ")
-                : "แตะเพื่อใช้คูปอง / โค้ดแลกรางวัล หรือเปิดจอลูกค้า"}
+                : "แตะเพื่อใช้คูปอง / โค้ดแลกรางวัล หรือเปิด/จับคู่จอลูกค้า"}
             </span>
           </span>
           <span aria-hidden="true" className="shrink-0 text-xs text-slate-400">
@@ -2096,6 +2098,8 @@ function CustomerCouponPanel({
           {message}
         </p>
       )}
+
+      {customerDisplayEnabled ? <DisplayPairingPanel /> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
         {customerDisplayEnabled ? (
@@ -4442,6 +4446,9 @@ export function PosTerminal({
     // Load once per store/terminal mount; manual refresh handles later updates.
   }, [refreshBillHistory, storeId, storeTimezone]);
 
+  // สลับสาขา/ออกจากหน้าขาย: จอของสาขานี้ต้องไม่ได้รับบิลต่อ
+  useEffect(() => () => leaveNetworkDisplay(storeId), [storeId]);
+
   useEffect(() => {
     if (!customerDisplayEnabled) return;
     const status = phase === "receipt" ? "paid" : phase === "payment" ? "checkout" : displayCart.items.length > 0 ? "scanning" : "idle";
@@ -4450,6 +4457,7 @@ export function PosTerminal({
       paidCart: paidDisplayCartRef.current,
       status,
     }), {
+      storeId,
       status,
       customerName: status === "paid" ? paidCustomerNameRef.current : selectedCustomer?.name,
       customer: status === "paid" ? paidCustomerRef.current : selectedCustomer
@@ -4459,11 +4467,12 @@ export function PosTerminal({
           }
         : null,
     });
-  }, [customerDisplayEnabled, displayCart, phase, selectedCustomer]);
+  }, [customerDisplayEnabled, displayCart, phase, selectedCustomer, storeId]);
 
   function handleShowPromptPayOnCustomerDisplay(payment: CustomerDisplayPayment, cart: Cart = displayCart) {
     if (!customerDisplayEnabled) return;
     publishCustomerDisplaySnapshot(cart, {
+      storeId,
       status: "checkout",
       customerName: selectedCustomer?.name,
       customer: selectedCustomer
@@ -5517,6 +5526,7 @@ export function PosTerminal({
         : null;
       if (customerDisplayEnabled) {
         publishCustomerDisplaySnapshot(displayCart, {
+          storeId,
           status: "paid",
           customerName: selectedCustomer?.name,
           customer: paidCustomerRef.current,

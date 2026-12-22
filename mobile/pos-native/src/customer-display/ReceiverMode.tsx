@@ -6,7 +6,7 @@ import { theme } from '../theme';
 import { CustomerDisplayScreen } from './CustomerDisplayScreen';
 import { publishDisplay, readDisplay, type DisplayAds } from './store';
 import { RealtimeDisplayReceiver, type SocketLike } from './shared/realtime-receiver';
-import { validateCustomerDisplayMessage } from './shared/validate';
+import { isOutdatedSnapshot, validateCustomerDisplayMessage } from './shared/validate';
 import { keepPendingDisplayPayment } from '../domain/customer-display';
 import type { CustomerDisplaySnapshot } from '../../../../src/shared/customer-display/snapshot';
 
@@ -130,6 +130,7 @@ export function ReceiverMode({ base, onExit }: { base: string; onExit: () => voi
     const current = linkRef.current;
     if (!topic || !current) return;
     let snapshot: CustomerDisplaySnapshot = idle();
+    let lastPayload: CustomerDisplaySnapshot | null = null;
     let receivedAt = Date.now();
     const render = () => { const l = linkRef.current ?? current; publishDisplay({ snapshot, storeName: l.storeName, demo: false, ads: l.ads }); };
     render();
@@ -137,7 +138,7 @@ export function ReceiverMode({ base, onExit }: { base: string; onExit: () => voi
       supabaseUrl: current.supabaseUrl,
       publishableKey: current.publishableKey,
       topic,
-      onSnapshot: (payload) => { if (!validateCustomerDisplayMessage(payload)) return; snapshot = keepPendingDisplayPayment(snapshot, payload); receivedAt = Date.now(); render(); },
+      onSnapshot: (payload) => { if (!validateCustomerDisplayMessage(payload) || isOutdatedSnapshot(lastPayload, payload)) return; lastPayload = payload; snapshot = keepPendingDisplayPayment(snapshot, payload); receivedAt = Date.now(); render(); },
       onStatus: (status) => setConnected(status === 'connected'),
     }, {
       createSocket: (url) => new WebSocket(url) as unknown as SocketLike,
@@ -186,8 +187,8 @@ export function ReceiverMode({ base, onExit }: { base: string; onExit: () => voi
       {phase.kind === 'pairing' && <>
         <Text style={s.label}>รหัสจับคู่</Text>
         {phase.code ? <Text accessibilityLabel={`รหัส ${phase.code.split('').join(' ')}`} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.4} style={s.code}>{phase.code}</Text> : <ActivityIndicator color={theme.primary} size="large" />}
-        <Text style={s.help}>ในแอป StoreOS POS เครื่องที่ใช้ขาย: เพิ่มเติม → ตั้งค่า → จอลูกค้าผ่านเครือข่าย แล้วพิมพ์รหัสนี้</Text>
-        <Text style={s.hint}>หรือในหน้าหลังร้าน: ตั้งค่า → จอลูกค้า (สำหรับเว็บ POS) · รหัสเปลี่ยนเองทุก 10 นาที</Text>
+        <Text style={s.help}>ในแอป StoreOS POS เครื่องที่ใช้ขาย: เพิ่มเติม → จับคู่จอลูกค้า แล้วพิมพ์รหัสนี้</Text>
+        <Text style={s.hint}>หรือหน้าขายบนเว็บ: ปุ่ม “ลูกค้า / คูปอง / จอลูกค้า” · รหัสเปลี่ยนเองทุก 10 นาที</Text>
         <Text style={s.hint}>ย้ายจอไปร้าน/สาขาอื่น: ให้ร้านเดิมกด “ยกเลิก” จอนี้ จอจะกลับมาขึ้นรหัสใหม่ แล้วให้ร้านใหม่พิมพ์รหัสนั้น</Text>
         {phase.error && <Text accessibilityRole="alert" style={s.error}>{phase.error}</Text>}
       </>}
