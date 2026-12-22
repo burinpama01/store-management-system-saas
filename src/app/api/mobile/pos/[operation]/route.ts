@@ -24,7 +24,7 @@ import { findNativeOrderId, nativeOperationKey, cancelNativeOperation } from '@/
 import { getOrder } from '@/modules/pos/order-repository';
 import { nativeWorkflow, workflowOperations } from '@/modules/native-pos/workflow';
 import {nativeLoyalty,loyaltyOperations} from '@/modules/native-pos/loyalty';
-import { applyPassLines, nativeParity, parityOperations, storePromptPayId } from '@/modules/native-pos/parity';
+import { applyPassLines, nativeParity, parityBodyLimit, parityOperations, storePromptPayId } from '@/modules/native-pos/parity';
 
 export const runtime = 'nodejs';
 const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -93,9 +93,10 @@ async function handle(request: Request, context: { params: Promise<{ operation: 
         if (ctx.storeId !== storeId) return json({ error: 'บริบทร้านไม่ตรงกับร้านที่เลือก' }, 403);
         let parityBody: unknown;
         if (request.method === 'POST') {
-          if (Number(request.headers.get('content-length') ?? 0) > 64000) return json({ error: 'ข้อมูลใหญ่เกินขอบเขต' }, 413);
+          const limit = parityBodyLimit(operation);
+          if (Number(request.headers.get('content-length') ?? 0) > limit) return json({ error: 'ข้อมูลใหญ่เกินขอบเขต' }, 413);
           const raw = await request.text();
-          if (raw.length > 64000) return json({ error: 'ข้อมูลใหญ่เกินขอบเขต' }, 413);
+          if (raw.length > limit) return json({ error: 'ข้อมูลใหญ่เกินขอบเขต' }, 413);
           try { parityBody = JSON.parse(raw); } catch { return json({ error: 'ข้อมูลไม่ถูกต้อง' }, 400); }
         }
         const result = await nativeParity(operation, request.method, new URL(request.url), parityBody, { storeId, organizationId: ctx.organizationId, userId: data.user.id, role: ctx.role, can: permission => resolved.can(permission as Parameters<typeof resolved.can>[0]) });

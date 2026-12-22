@@ -6,6 +6,8 @@ import { usePathname } from "next/navigation";
 interface NavItem {
   href: string;
   label: string;
+  /** จำนวนที่รอดำเนินการ — แสดงจุดแดงพร้อมตัวเลข (0/ไม่มี = ไม่แสดง) */
+  badge?: number;
 }
 
 interface Props {
@@ -60,13 +62,20 @@ export function SideNav({ items, orientation = "vertical" }: Props) {
           >
             <span
               aria-hidden="true"
-              className={`grid h-7 w-7 shrink-0 place-items-center rounded-[9px] text-xs transition-colors ${
+              className={`relative grid h-7 w-7 shrink-0 place-items-center rounded-[9px] text-xs transition-colors ${
                 isActive ? "bg-white/70 text-[var(--tenant-primary)]" : "bg-[var(--canvas-2)] text-[var(--quiet)] group-hover:text-[var(--ink-2)]"
               }`}
             >
               {iconMap[item.label] ?? item.label.slice(0, 1)}
+              {/* จุดอยู่บนไอคอน — แถบแท็บเล็ตซ่อนข้อความเมนู แต่ยังต้องเห็นว่ามีคำขอรอ */}
+              {!!item.badge && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-red-600 ring-2 ring-[var(--surface)]" />}
             </span>
             <span className="storeos-sidebar-label">{item.label}</span>
+            {!!item.badge && (
+              <span className="storeos-sidebar-label ml-auto rounded-full bg-red-600 px-1.5 text-xs font-bold leading-5 text-white" aria-label={`${item.badge} รายการรอดำเนินการ`}>
+                {item.badge > 99 ? "99+" : item.badge}
+              </span>
+            )}
           </Link>
         );
       })}

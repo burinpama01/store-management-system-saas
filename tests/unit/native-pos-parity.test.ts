@@ -10,7 +10,13 @@ const m = vi.hoisted(() => ({
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
   clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(), salesTarget: vi.fn(), logError: vi.fn(), qrPending: vi.fn(),
   displayApprove: vi.fn(), displayList: vi.fn(), displayRevoke: vi.fn(),
+  decide: vi.fn(), cap: vi.fn(), leaveImage: vi.fn(), requestLeave: vi.fn(), cancelLeave: vi.fn(), cancelAdvance: vi.fn(), loadApprovals: vi.fn(), loadMine: vi.fn(), countApprovals: vi.fn(), payroll: vi.fn(),
 }));
+vi.mock('@/app/(dashboard)/approvals/actions', () => ({ decideApprovalAction: m.decide, getAdvanceCapAction: m.cap, getLeaveImageAction: m.leaveImage }));
+vi.mock('@/app/(dashboard)/my-leave/actions', () => ({ requestLeaveAction: m.requestLeave, cancelLeaveAction: m.cancelLeave }));
+vi.mock('@/app/(dashboard)/my-advance/actions', () => ({ cancelSalaryAdvanceAction: m.cancelAdvance }));
+vi.mock('@/modules/approvals/load', () => ({ loadApprovals: m.loadApprovals, loadMyRequests: m.loadMine, countPendingApprovals: m.countApprovals }));
+vi.mock('@/modules/hr/advanced/store-payroll', () => ({ getAdvancedPayrollAccess: m.payroll }));
 vi.mock('@/modules/customer-display-link/service', () => ({ approveDisplayPairing: m.displayApprove, listSenderDisplayLinks: m.displayList, revokeDisplayLink: m.displayRevoke }));
 vi.mock('@/app/pos/actions', () => ({ listTablesForOpenAction: m.listTables, openTableAction: m.openTable, closeTableAction: m.closeTable, addItemsToTableAction: m.addItems, listTableBillsAction: m.listBills, settleWholeTableAction: m.settle, voidTableQrItemAction: m.voidItem, verifyPosMemberCodeAction: m.verify, listPosMemberPassesAction: m.passes }));
 vi.mock('@/app/(dashboard)/qr-orders/actions', () => ({ updatePrepStatusAction: m.prep, rejectQrOrderAction: m.reject }));
@@ -40,7 +46,7 @@ vi.mock('@/modules/catalog/repository', () => ({ listProducts: m.products }));
 vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log, logActionError: m.logError }));
 vi.mock('@/modules/hr/advanced/sales-target', () => ({ loadSalesTarget: m.salesTarget }));
 
-import { applyPassLines, nativeParity, receiptHeader } from '@/modules/native-pos/parity';
+import { applyPassLines, nativeParity, parityBodyLimit, receiptHeader } from '@/modules/native-pos/parity';
 
 const storeId = '10000000-0000-4000-8000-000000000001';
 const tableId = '20000000-0000-4000-8000-000000000002';
@@ -408,6 +414,77 @@ describe('attendance (ลงเวลาในแอป)', () => {
     m.decideBackdate.mockResolvedValue({ error: null });
     expect((await call('attendance-backdate-cancel', 'POST', { id: recordId }, '', clockOnly))?.status).toBe(200);
     expect(m.decideBackdate).toHaveBeenCalledWith(recordId, 'cancel');
+  });
+});
+
+describe('รออนุมัติ + ขอลา (ในแอป)', () => {
+  const requestId = '90000000-0000-4000-8000-000000000009';
+  const clockOnly = { ...scope, can: (p: string) => p === 'attendance.clock' };
+  const manager = { ...scope, can: (p: string) => p === 'attendance.manage' };
+  const item = { kind: 'advance', id: requestId, userId: 'secret-user', employeeName: 'น้องเอ', state: 'pending', title: 'เบิกเงิน', highlight: '฿500', subtitle: 'เงินสด', fields: [], decisionNote: null, createdAt: 'x', decidedAt: null, isOwn: false, amount: 500, payMethod: 'cash' };
+  beforeEach(() => {
+    m.getStore.mockResolvedValue({ data: { timezone: 'Asia/Bangkok' }, error: null });
+    m.payroll.mockResolvedValue({ entitled: true, settings: { switches: { salaryAdvance: true } } });
+  });
+
+  it('เฉพาะ attendance.manage เห็นและอนุมัติได้ — พนักงาน/แคชเชียร์ได้ 403 ทุกคำสั่ง', async () => {
+    for (const s of [clockOnly, scope]) {
+      expect((await call('approvals', 'GET', undefined, '', s))?.status).toBe(403);
+      expect((await call('approvals-count', 'GET', undefined, '', s))?.status).toBe(403);
+      expect((await call('approval-decide', 'POST', { kind: 'leave', id: requestId, decision: 'approve' }, '', s))?.status).toBe(403);
+      expect((await call('approval-advance-cap', 'POST', { id: requestId }, '', s))?.status).toBe(403);
+      expect((await call('approval-leave-image', 'POST', { id: requestId }, '', s))?.status).toBe(403);
+    }
+    expect(m.decide).not.toHaveBeenCalled();
+    expect(m.leaveImage).not.toHaveBeenCalled();
+    expect(m.countApprovals).not.toHaveBeenCalled();
+  });
+
+  it('รายการของสาขานี้ในมุมของผู้ใช้คนนี้ แปลงเงินเป็นสตางค์ ไม่ส่งรหัสผู้ใช้ออกไป', async () => {
+    m.loadApprovals.mockResolvedValue({ pending: [item], done: [], errors: [] });
+    const res = await call('approvals', 'GET', undefined, '', manager);
+    expect(m.loadApprovals).toHaveBeenCalledWith({ organizationId: 'org', storeId, timezone: 'Asia/Bangkok', viewerUserId: 'user', advancesEnabled: true });
+    expect(res?.body).toMatchObject({ kinds: ['backdate', 'advance', 'leave'], pending: [{ amountSatang: 50000, payMethod: 'cash' }] });
+    expect(JSON.stringify(res?.body)).not.toContain('secret-user');
+    m.countApprovals.mockResolvedValue(3);
+    expect((await call('approvals-count', 'GET', undefined, '', manager))?.body).toEqual({ pending: 3 });
+  });
+
+  it('อนุมัติผ่าน action เดิมของเว็บ และส่งข้อความปฏิเสธกลับ (เช่น อนุมัติของตัวเอง)', async () => {
+    m.decide.mockResolvedValueOnce({ error: null }).mockResolvedValueOnce({ error: 'อนุมัติคำขอเบิกเงินของตัวเองไม่ได้' });
+    expect((await call('approval-decide', 'POST', { kind: 'leave', id: requestId, decision: 'reject', note: ' คนไม่พอ ' }, '', manager))?.status).toBe(200);
+    expect(m.decide).toHaveBeenCalledWith('leave', requestId, 'reject', 'คนไม่พอ');
+    expect(await call('approval-decide', 'POST', { kind: 'advance', id: requestId, decision: 'approve' }, '', manager)).toMatchObject({ status: 409, body: { error: 'อนุมัติคำขอเบิกเงินของตัวเองไม่ได้' } });
+    expect((await call('approval-decide', 'POST', { kind: 'leave', id: requestId, decision: 'cancel' }, '', manager))?.status).toBe(400);
+  });
+
+  it('ขอลา: ส่งฟอร์มเดียวกับเว็บ รูปเป็น base64 → ไฟล์', async () => {
+    m.requestLeave.mockResolvedValue({ error: null });
+    const input = { leaveType: 'sick', dateFrom: '2026-12-30', dateTo: '2027-01-02', reason: ' เป็นไข้ ', imageBase64: null as string | null };
+    expect((await call('leave-request', 'POST', input, '', clockOnly))?.status).toBe(200);
+    expect(Object.fromEntries((m.requestLeave.mock.calls[0][0] as FormData).entries())).toEqual({ leaveType: 'sick', dateFrom: '2026-12-30', dateTo: '2027-01-02', reason: 'เป็นไข้' });
+    expect((await call('leave-request', 'POST', { ...input, imageBase64: Buffer.from('jpeg-bytes').toString('base64') }, '', clockOnly))?.status).toBe(200);
+    const file = (m.requestLeave.mock.calls[1][0] as FormData).get('image') as File;
+    expect(await file.text()).toBe('jpeg-bytes');
+    expect((await call('leave-request', 'POST', { ...input, imageBase64: 'not base64!' }, '', clockOnly))?.status).toBe(400);
+    expect((await call('leave-request', 'POST', input, '', manager))?.status).toBe(403);
+    expect(m.requestLeave).toHaveBeenCalledTimes(2);
+  });
+
+  it('ขยายขนาดข้อมูลเฉพาะคำสั่งขอลา', () => {
+    expect(parityBodyLimit('leave-request')).toBeGreaterThan(4_000_000);
+    expect(parityBodyLimit('leave-request')).toBeLessThan(4_500_000);
+    expect(parityBodyLimit('approval-decide')).toBe(64_000);
+  });
+
+  it('คำขอของฉัน + ยกเลิกไปที่ตัวยกเลิกของแต่ละเรื่อง', async () => {
+    m.loadMine.mockResolvedValue([item]);
+    expect((await call('my-requests', 'GET', undefined, '', clockOnly))?.body).toMatchObject({ today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), requests: [{ id: requestId }] });
+    for (const fn of [m.cancelLeave, m.cancelAdvance, m.decideBackdate]) fn.mockResolvedValue({ error: null });
+    for (const kind of ['leave', 'advance', 'backdate']) expect((await call('my-request-cancel', 'POST', { kind, id: requestId }, '', clockOnly))?.status).toBe(200);
+    expect(m.cancelLeave).toHaveBeenCalledWith(requestId);
+    expect(m.cancelAdvance).toHaveBeenCalledWith(requestId);
+    expect(m.decideBackdate).toHaveBeenCalledWith(requestId, 'cancel');
   });
 });
 

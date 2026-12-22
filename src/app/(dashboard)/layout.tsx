@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense, type CSSProperties, type ReactNode } from "react";
 import { canUseMemberPrivileges } from "@/modules/members/access";
 import { isOpsManagerRole } from "@/modules/operations/access";
@@ -92,12 +93,12 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         : null;
   // สลิปของฉัน (R17, R32, R33): แสดงเมนูเฉพาะร้านที่มีแพ็ก "เงินเดือนขั้นสูง" และเปิดสวิตช์
   const payrollSwitches =
-    can("attendance.clock") && !!assistantBilling && getPlanFeatures(assistantBilling).advancedPayroll
+    (can("attendance.clock") || can("attendance.manage")) && !!assistantBilling && getPlanFeatures(assistantBilling).advancedPayroll
       ? (await getAdvancedPayrollSettings(storeContext.storeId)).switches
       : null;
-  const myPayslipVisible = !!payrollSwitches?.myPayslip;
+  const myPayslipVisible = can("attendance.clock") && !!payrollSwitches?.myPayslip;
   // เบิกเงิน (B2): แพ็กเงินเดือนขั้นสูง + เปิดสวิตช์
-  const myAdvanceVisible = !!payrollSwitches?.salaryAdvance;
+  const myAdvanceVisible = can("attendance.clock") && !!payrollSwitches?.salaryAdvance;
   // ค่าเริ่มต้นเสียงพูดของร้าน — แต่ละเครื่องปรับทับได้เองที่หน้าตั้งค่าแจ้งเตือน
   const notificationVoiceEnabled = Boolean(currentStoreRow?.notification_voice_enabled);
   // F1: profile-driven nav hiding — legacy stores (no profile) keep the legacy nav;
@@ -160,7 +161,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     ...(myAdvanceVisible ? [{ href: "/my-advance", label: "เบิกเงิน" }] : []),
     ...(can("attendance.clock") ? [{ href: "/my-profile", label: "ข้อมูลของฉัน" }] : []),
     ...(can("attendance.manage")
-      ? [{ href: "/approvals", label: pendingApprovals > 0 ? `รออนุมัติ (${pendingApprovals})` : "รออนุมัติ" }]
+      ? [{ href: "/approvals", label: "รออนุมัติ", badge: pendingApprovals }]
       : []),
     ...(can("attendance.manage") ? [{ href: "/staff", label: "พนักงาน" }] : []),
     ...(
@@ -248,6 +249,13 @@ export default async function DashboardLayout({ children }: { children: ReactNod
             </span>
           )}
           <ConnectionBadge className="hidden sm:inline-flex" />
+          {/* มือถือ: เมนูล่างยาวต้องเลื่อนหา — มีคำขอค้างจึงบอกไว้บนหัว */}
+          {pendingApprovals > 0 && (
+            <Link href="/approvals" className="flex min-h-11 items-center gap-1.5 whitespace-nowrap text-xs font-bold text-[var(--ink)] md:hidden">
+              รออนุมัติ
+              <span className="rounded-full bg-red-600 px-1.5 leading-5 text-white">{pendingApprovals > 99 ? "99+" : pendingApprovals}</span>
+            </Link>
+          )}
           {/* บนมือถือแถบข้างถูกซ่อน (hidden md:flex) ปุ่มออกจากระบบที่อยู่ในนั้นจึง
               เข้าไม่ถึงเลย — แถบล่างมีแต่รายการเมนู จึงต้องมีทางออกตรงนี้ */}
           <form action={signOut} className="md:hidden">
