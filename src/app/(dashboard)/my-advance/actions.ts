@@ -75,7 +75,7 @@ export async function requestSalaryAdvanceAction(formData: FormData): Promise<{ 
       context: { advanceId: created.data.id, amount, payMethod, available: av.cap.available, remaining, cashMax: av.cashMax, earned: av.earned, cycleStart: av.cycle.start },
     });
     const title = `${av.employeeName} ขอเบิกเงิน ${formatBaht(amount)} (${ADVANCE_PAY_METHOD_LABEL[payMethod]})`;
-    const message = `ค่าแรงจากวันที่มาแล้ว ${formatBaht(av.earned)} · เบิกได้อีก ${remainingText} (หลังคำขอนี้) · อนุมัติได้ที่หน้าพนักงาน แท็บเงินเดือน${reason ? ` · เหตุผล: ${reason}` : ""}`;
+    const message = `ค่าแรงจากวันที่มาแล้ว ${formatBaht(av.earned)} · เบิกได้อีก ${remainingText} (หลังคำขอนี้) · อนุมัติได้ที่เมนูรออนุมัติ${reason ? ` · เหตุผล: ${reason}` : ""}`;
     const billing = (await getOrganizationBillingState(ctx.organizationId)) ?? DEFAULT_BILLING_STATE;
     if (!getPlanFeatures(billing).lineNotify) {
       // แพ็กที่ไม่มีระบบแจ้งเตือน (เช่น business เลือกเงินเดือนขั้นสูงแต่ไม่เลือกแจ้งเตือน) — push ตรงถึงผู้จัดการแบบเดิม ไม่ให้คำขอเงียบ

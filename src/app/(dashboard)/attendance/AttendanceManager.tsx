@@ -421,6 +421,9 @@ export function AttendanceManager({
           >
             ขอลงเวลาย้อนหลัง (เหลือ {Math.max(0, backdatedRights - backdatedUsed)}/{backdatedRights} ครั้งเดือนนี้)
           </button>
+          <a href="/my-leave" className="btn-secondary mt-2 flex w-full items-center justify-center text-sm">
+            ขอลา
+          </a>
           {myOpenRecords.length > 0 && (
             <p className="mt-2 text-xs text-red-600">มี {myOpenRecords.length} วันที่ลืมกดออกงาน (นับขาด) — กดขอลงเวลาออกย้อนหลังเพื่อให้ผู้จัดการอนุมัติ</p>
           )}
