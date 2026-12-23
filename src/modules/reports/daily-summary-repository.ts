@@ -8,7 +8,7 @@
  * ทุก query จึงล็อกด้วย organization_id + store_id เสมอ ห้ามรับ storeId ลอย ๆ
  */
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
-import { storeDateTimeToUtc } from "@/shared/utils/datetime";
+import { addCalendarDays, formatDayStartHour, storeDateTimeToUtc } from "@/shared/utils/datetime";
 import { loadAllRows } from "./pagination";
 import type {
   DailySummaryPaymentMethod,
@@ -29,13 +29,12 @@ function toNumber(value: number | string | null | undefined): number {
   return Number(value ?? 0);
 }
 
-/** ช่วงเวลา UTC ที่ตรงกับ "หนึ่งวันตามนาฬิกาของร้าน" — 23:30 ของร้านต้องอยู่ในวันนั้น ไม่ใช่วันถัดไป */
-export function storeDayWindowUtc(date: string, timezone: string): { startUtc: string; endUtc: string } | null {
-  const startUtc = storeDateTimeToUtc(`${date}T00:00`, timezone);
+/** ช่วงเวลา UTC ที่ตรงกับ "หนึ่งวันของร้าน" (เริ่มตามเวลาที่ร้านเลือก) — 23:30 ของร้านต้องอยู่ในวันนั้น ไม่ใช่วันถัดไป */
+export function storeDayWindowUtc(date: string, timezone: string, dayStartHour = 0): { startUtc: string; endUtc: string } | null {
+  const dayStart = formatDayStartHour(dayStartHour);
+  const startUtc = storeDateTimeToUtc(`${date}T${dayStart}`, timezone);
   if (!startUtc) return null;
-  const nextDay = new Date(`${date}T00:00:00.000Z`);
-  nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-  const endUtc = storeDateTimeToUtc(`${nextDay.toISOString().slice(0, 10)}T00:00`, timezone);
+  const endUtc = storeDateTimeToUtc(`${addCalendarDays(date, 1)}T${dayStart}`, timezone);
   if (!endUtc) return null;
   return { startUtc, endUtc };
 }
@@ -86,6 +85,8 @@ export interface LoadStoreDailySummaryInput {
   /** YYYY-MM-DD ตามเวลาของร้าน */
   readonly date: string;
   readonly timezone: string;
+  /** ชั่วโมงเริ่มวันใหม่ของรายงาน — ต้องส่งเสมอ ยอดจะได้ตรงกับหน้ารายงาน */
+  readonly dayStartHour: number;
 }
 
 export function requireExactCount(result: { count: number | null; error: unknown }): number {
@@ -100,7 +101,7 @@ export function requireExactCount(result: { count: number | null; error: unknown
 export async function loadStoreDailySummary(
   input: LoadStoreDailySummaryInput,
 ): Promise<StoreDailySummary | null> {
-  const window = storeDayWindowUtc(input.date, input.timezone);
+  const window = storeDayWindowUtc(input.date, input.timezone, input.dayStartHour);
   if (!window) return null;
 
   const supabase = await createSupabaseServiceClient();

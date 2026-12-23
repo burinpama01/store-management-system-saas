@@ -40,20 +40,75 @@ export function toStoreDateTimeLocal(iso: string, timeZone: string): string {
   }
 }
 
-/** ช่วงเวลา UTC ของ "วันนี้" ตามเวลาร้าน: เที่ยงคืนวันนี้ (รวม) ถึงเที่ยงคืนพรุ่งนี้ (ไม่รวม) */
-export function storeDayRange(timeZone: string, now: Date): { date: string; from: string; toExclusive: string } {
-  let zone = safeZone(timeZone);
+/** ชั่วโมงเริ่มวันใหม่ของรายงานที่ร้านเลือกได้ (0 = เที่ยงคืน) — ไม่เกิน 9 เพราะอีเมลสรุปยอดเมื่อวานส่ง 09:00 น. */
+export const MAX_REPORT_DAY_START_HOUR = 9;
+
+export function normalizeDayStartHour(value: unknown): number {
+  const hour = typeof value === "number" ? value : Number.NaN;
+  return Number.isInteger(hour) && hour >= 0 && hour <= MAX_REPORT_DAY_START_HOUR ? hour : 0;
+}
+
+export function formatDayStartHour(hour: number): string {
+  return `${String(normalizeDayStartHour(hour)).padStart(2, "0")}:00`;
+}
+
+/** บวก/ลบวันในปฏิทิน ("YYYY-MM-DD") — ไม่เกี่ยวกับเขตเวลา */
+export function addCalendarDays(date: string, days: number): string {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function usableZone(timeZone: string | undefined): string {
+  const zone = safeZone(timeZone);
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
   } catch {
-    zone = DEFAULT_TIME_ZONE;
+    return DEFAULT_TIME_ZONE;
   }
-  const date = toStoreDateTimeLocal(now.toISOString(), zone).slice(0, 10);
-  // ใช้หาแค่ "วันที่ถัดไปในปฏิทิน" — เที่ยงคืนตามเวลาร้านคำนวณใน midnight()
-  const next = new Date(`${date}T00:00:00Z`);
-  next.setUTCDate(next.getUTCDate() + 1);
-  const midnight = (day: string) => storeDateTimeToUtc(`${day}T00:00`, zone) as string;
-  return { date, from: midnight(date), toExclusive: midnight(next.toISOString().slice(0, 10)) };
+}
+
+/** เวลา UTC ที่ "วันของร้าน" เริ่ม เช่น วันที่ 23 เริ่ม 05:00 น. */
+export function storeDayStartUtc(date: string, timeZone: string, dayStartHour = 0): string {
+  const utc = storeDateTimeToUtc(`${date}T${formatDayStartHour(dayStartHour)}`, usableZone(timeZone));
+  if (!utc) throw new RangeError(`Invalid store date: ${date}`);
+  return utc;
+}
+
+/** วันที่ของร้าน ณ เวลานั้น — ก่อนถึงเวลาเริ่มวันใหม่ยังนับเป็นเมื่อวาน (บิล 02:00 ของร้านที่เริ่มวัน 05:00) */
+export function storeBusinessDate(timeZone: string, now: Date, dayStartHour = 0): string {
+  const wall = toStoreDateTimeLocal(now.toISOString(), usableZone(timeZone));
+  const date = wall.slice(0, 10);
+  return Number(wall.slice(11, 13)) < normalizeDayStartHour(dayStartHour) ? addCalendarDays(date, -1) : date;
+}
+
+/**
+ * วันที่ของสรุปยอดตอนพนักงานออกงาน: ปกติคือวันของกะ
+ * แต่กะที่เริ่มหลังเที่ยงคืนและจบก่อนเริ่มวันใหม่ ขายอยู่ในยอดของเมื่อวาน
+ */
+export function clockOutSummaryDate(
+  shiftDate: string,
+  clockOutAt: string,
+  timeZone: string,
+  dayStartHour: number,
+): string {
+  const businessDate = storeBusinessDate(timeZone, new Date(clockOutAt), dayStartHour);
+  return businessDate < shiftDate ? businessDate : shiftDate;
+}
+
+/** ช่วงเวลา UTC ของ "วันนี้" ของร้าน: เริ่มวัน (รวม) ถึงเริ่มวันถัดไป (ไม่รวม) */
+export function storeDayRange(
+  timeZone: string,
+  now: Date,
+  dayStartHour = 0,
+): { date: string; from: string; toExclusive: string } {
+  const date = storeBusinessDate(timeZone, now, dayStartHour);
+  return {
+    date,
+    from: storeDayStartUtc(date, timeZone, dayStartHour),
+    toExclusive: storeDayStartUtc(addCalendarDays(date, 1), timeZone, dayStartHour),
+  };
 }
 
 /** Milliseconds the timezone is ahead of UTC at the given instant. */

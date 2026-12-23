@@ -1,5 +1,6 @@
 // ส่งสรุปยอดของสาขาที่เลยเวลาปิดร้าน 1 ชม. แล้วยังไม่มีสรุป — เรียกจาก pg_cron ผ่าน API
 // service client เท่านั้น ผู้เรียกต้องตรวจกุญแจมาก่อนแล้ว
+import { normalizeDayStartHour } from "@/shared/utils/datetime";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { notifyOwnerNow } from "@/modules/notifications/dispatcher";
 import { completeDailySummaryNotification } from "@/modules/attendance/shift-status-repository";
@@ -17,6 +18,7 @@ type DueStore = {
   summary_date: string;
   timezone: string;
   closing_time: string;
+  report_day_start_hour?: number | null;
 };
 
 export interface ClosingSummaryResult {
@@ -110,6 +112,7 @@ async function sendOne(
   store: DueStore,
   now: Date,
 ): Promise<"sent" | "failed" | "skippedNoOrders" | "alreadyClaimed" | "waitingOt"> {
+  const dayStartHour = normalizeDayStartHour(store.report_day_start_hour);
   const { data: openRows, error: openError } = await db
     .from("attendance_records")
     .select("employee_name, user_id")
@@ -126,7 +129,7 @@ async function sendOne(
     const wait = shouldWaitForOtStaff({
       otDay,
       openUserIds: open.map((r) => r.user_id).filter((id): id is string => Boolean(id)),
-      dueAtMs: closingSummaryDueAtMs(store.summary_date, store.closing_time, store.timezone),
+      dueAtMs: closingSummaryDueAtMs(store.summary_date, store.closing_time, store.timezone, dayStartHour),
       nowMs: now.getTime(),
     });
     if (wait) {
@@ -149,6 +152,7 @@ async function sendOne(
     storeName: store.store_name ?? "",
     date: store.summary_date,
     timezone: store.timezone,
+    dayStartHour,
   });
 
   // จองก่อนส่งเสมอ — แถวนี้คือสิ่งที่ทำให้ pg_cron หยุดเรียกซ้ำ และกันชนกับการกดออกงานพร้อมกัน

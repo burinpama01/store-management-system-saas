@@ -11,6 +11,7 @@
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { isEmailConfigured, sendTransactionalEmail } from "@/modules/notifications/email";
 import { logActionError, logSystemEvent } from "@/modules/system/event-log";
+import { normalizeDayStartHour } from "@/shared/utils/datetime";
 import { loadStoreDailySummary } from "./daily-summary-repository";
 import { loadAllRows } from "./pagination";
 import {
@@ -37,6 +38,7 @@ interface StoreRow {
   organization_id: string;
   name: string;
   timezone: string | null;
+  report_day_start_hour?: number | null;
   daily_summary_email_enabled?: boolean | null;
 }
 
@@ -145,7 +147,7 @@ export async function runDailySummaryEmails(now: Date = new Date()): Promise<Dai
       loadAllRows<StoreRow>((from, to) =>
         supabase
           .from("stores")
-          .select("id, organization_id, name, timezone, daily_summary_email_enabled")
+          .select("id, organization_id, name, timezone, report_day_start_hour, daily_summary_email_enabled")
           .eq("is_active", true)
           .order("id", { ascending: true })
           .range(from, to),
@@ -204,6 +206,7 @@ export async function runDailySummaryEmails(now: Date = new Date()): Promise<Dai
           storeName: store.name,
           date: storeDay,
           timezone,
+          dayStartHour: normalizeDayStartHour(store.report_day_start_hour),
         });
         if (summary) {
           summaries.push(summary);

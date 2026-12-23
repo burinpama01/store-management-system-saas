@@ -38,7 +38,7 @@ describe("enterprise branch reports", () => {
     expect(repository).toContain('.eq("organization_id", organizationId)');
     expect(repository).toContain('.eq("is_active", true)');
     expect(repository).toContain('.from("orders")');
-    expect(repository).toContain('.select("store_id, total, qr_order_source, order_number")');
+    expect(repository).toContain('.select("store_id, paid_at, total, qr_order_source, order_number")');
     expect(repository).toContain('.eq("organization_id", organizationId)');
     expect(repository).toContain('.in("store_id", batchStoreIds)');
     expect(repository).toContain("fetchBranchStoresInPages");

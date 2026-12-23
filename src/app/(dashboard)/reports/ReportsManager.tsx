@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayStartHour } from "@/shared/utils/datetime";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -32,6 +33,8 @@ interface Props {
   branchReportingUnavailableMessage: string | null;
   advancedReportsEnabled: boolean;
   advancedReportsUnavailableMessage: string | null;
+  dayStartHour: number;
+  canEditDayStart: boolean;
   dateFrom: string;
   dateTo: string;
 }
@@ -43,6 +46,8 @@ export function ReportsManager({
   branchReportingUnavailableMessage,
   advancedReportsEnabled,
   advancedReportsUnavailableMessage,
+  dayStartHour,
+  canEditDayStart,
   dateFrom,
   dateTo,
 }: Props) {
@@ -86,6 +91,17 @@ export function ReportsManager({
         <div>
           <h1 className="page-title">รายงาน</h1>
           <p className="page-kicker">เปรียบเทียบยอดขาย ช่องทางชำระเงิน และสินค้าหลักตามช่วงเวลา</p>
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            นับวันใหม่ตั้งแต่ {formatDayStartHour(dayStartHour)} น.
+            {canEditDayStart ? (
+              <>
+                {" · "}
+                <Link href="/settings/store" className="font-bold underline">
+                  เปลี่ยนเวลา
+                </Link>
+              </>
+            ) : null}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/reports/prepaid-passes" className="btn-secondary">

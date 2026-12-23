@@ -73,6 +73,7 @@ function store(id: string, organizationId = ORG): StoreRow {
     notification_voice_enabled: false,
     daily_summary_email_enabled: true,
     closing_time: null,
+    report_day_start_hour: 0,
     dine_in_duration_minutes: 120,
     theme_preset_id: "caramel-cafe",
     theme_primary_color: "#c2603a",

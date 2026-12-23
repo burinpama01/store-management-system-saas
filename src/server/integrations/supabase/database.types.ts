@@ -1443,6 +1443,7 @@ export interface Database {
           notification_voice_enabled: boolean;
           daily_summary_email_enabled: boolean;
           closing_time: string | null;
+          report_day_start_hour: number;
           dine_in_duration_minutes: number;
           theme_preset_id: string;
           theme_primary_color: string;
@@ -1487,6 +1488,7 @@ export interface Database {
           notification_voice_enabled?: boolean;
           daily_summary_email_enabled?: boolean;
           closing_time?: string | null;
+          report_day_start_hour?: number;
           dine_in_duration_minutes?: number;
           theme_preset_id?: string;
           theme_primary_color?: string;
@@ -1531,6 +1533,7 @@ export interface Database {
           notification_voice_enabled?: boolean;
           daily_summary_email_enabled?: boolean;
           closing_time?: string | null;
+          report_day_start_hour?: number;
           dine_in_duration_minutes?: number;
           theme_preset_id?: string;
           theme_primary_color?: string;

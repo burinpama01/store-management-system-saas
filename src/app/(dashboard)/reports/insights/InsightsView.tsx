@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayStartHour } from "@/shared/utils/datetime";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition, type ReactNode } from "react";
@@ -34,12 +35,13 @@ interface Props {
   from: string;
   to: string;
   today: string;
+  dayStartHour: number;
   data: InsightsRaw | null;
   error: string | null;
   breakEven?: BreakEvenBasis | null;
 }
 
-export function InsightsView({ preset, from, to, today, data, error, breakEven = null }: Props) {
+export function InsightsView({ preset, from, to, today, dayStartHour, data, error, breakEven = null }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [customFrom, setCustomFrom] = useState(from);
@@ -53,7 +55,7 @@ export function InsightsView({ preset, from, to, today, data, error, breakEven =
       <div className="page-header">
         <div>
           <h1 className="page-title">รายงานเชิงลึก</h1>
-          <p className="page-kicker">ยอดขายตามหมวด เมนูขายดี ยอดรายเมนู และคำแนะนำจากระบบ · นับวันตามเวลาไทย</p>
+          <p className="page-kicker">ยอดขายตามหมวด เมนูขายดี ยอดรายเมนู และคำแนะนำจากระบบ · นับวันใหม่ตั้งแต่ {formatDayStartHour(dayStartHour)} น. ตามเวลาร้าน</p>
         </div>
         <Link href="/reports" className="text-sm font-bold text-[var(--color-brand)]">
           รายงานแบบย่อ →
@@ -165,7 +167,7 @@ function InsightsBody({ data, pending, breakEven }: { data: InsightsRaw; pending
           </div>
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-            <Section title="ช่วงเวลาขายดี" subtitle="ยอดขายตามวันและชั่วโมง (เวลาไทย)">
+            <Section title="ช่วงเวลาขายดี" subtitle="ยอดขายตามวันและชั่วโมงบนนาฬิกาจริง (เวลาร้าน)">
               <div className="p-4">
                 <HourHeatmap cells={data.hourly} dowLabels={DOW_LABEL} />
               </div>
