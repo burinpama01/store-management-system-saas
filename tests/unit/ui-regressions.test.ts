@@ -807,18 +807,18 @@ describe("UX/UI regression guards", () => {
     expect(layout).toContain("shouldStartAtAttendance");
     // redirect ใน layout เฉพาะตอนเปิดหน้าเต็ม (router.refresh ทำให้วนไม่จบ) — ที่เหลือเป็นหน้าที่ ClockInGate
     expect(layout).toContain('mustClockIn && isDocumentRequest(requestHeaders.get("accept"))');
-    expect(layout).toContain("<ClockInGate required={mustClockIn} />");
+    expect(layout).toContain("<ClockInGate required={clockInRequired} />");
     expect(dashboard.indexOf("shouldStartAtAttendance")).toBeGreaterThanOrEqual(0);
     expect(dashboard.indexOf("redirect(ATTENDANCE_REQUIRED_HREF)")).toBeGreaterThanOrEqual(0);
     expect(dashboard.indexOf("redirect(ATTENDANCE_REQUIRED_HREF)")).toBeLessThan(
-      dashboard.indexOf("getDashboardData(ctx.storeId)"),
+      dashboard.indexOf("getDashboardData(ctx.storeId, ctx.storeTimezone)"),
     );
   });
 
   it("dashboard KPI queries require dashboard.view before loading sensitive metrics", () => {
     const source = read("src/app/(dashboard)/dashboard/page.tsx");
     const guardIndex = source.indexOf("dashboard.view");
-    const dashboardQueryIndex = source.indexOf("getDashboardData(ctx.storeId)");
+    const dashboardQueryIndex = source.indexOf("getDashboardData(ctx.storeId, ctx.storeTimezone)");
     const cashQueryIndex = source.indexOf("getCurrentCashDrawer(ctx.storeId)");
 
     expect(source).toContain("getResolvedCurrentPermissions");

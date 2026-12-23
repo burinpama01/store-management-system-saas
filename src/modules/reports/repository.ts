@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
+import { storeDayRange } from "@/shared/utils/datetime";
 import type {
   SalesSummary,
   PaymentMethodSummary,
@@ -143,7 +144,7 @@ function mapDailySales(rows: DailySalesAggregateRow[] | null | undefined): Daily
   }));
 }
 
-function mapDashboardSalesFallback(
+function mapDashboardSales(
   rows: DashboardOrderRow[],
   dateFrom: string,
   dateTo: string,
@@ -181,7 +182,7 @@ function mapReportSalesFallback(
   dateFrom: string,
   dateTo: string,
 ): SalesSummary {
-  return mapDashboardSalesFallback(rows, dateFrom, dateTo);
+  return mapDashboardSales(rows, dateFrom, dateTo);
 }
 
 function mapDailySalesFallback(rows: ReportOrderRow[]): DailySales[] {
@@ -471,27 +472,23 @@ export async function getBranchReportData(
     .sort((a, b) => b.revenue - a.revenue || a.storeName.localeCompare(b.storeName, "th"));
 }
 
-export async function getDashboardData(storeId: string): Promise<DashboardData> {
-  // today uses UTC date — orders near midnight Bangkok (UTC+7) may appear on the adjacent day.
-  // See ISSUE-059 for planned timezone-aware fix.
-  const today = new Date().toISOString().split("T")[0];
+/**
+ * ภาพรวม "วันนี้" ตามเวลาร้าน (เที่ยงคืนถึงเที่ยงคืน) — ทุกตัวเลขมาจากบิลชุดเดียวกันจึงตรงกับกราฟรายชั่วโมงเสมอ
+ * ไม่ใช้ RPC get_report_sales_summary เพราะตัดวันตาม UTC: บิล 00:00–06:59 เวลาไทยจะไปตกอยู่เมื่อวาน
+ */
+export async function getDashboardData(storeId: string, timeZone: string, now = new Date()): Promise<DashboardData> {
+  const { date: today, from: dayStart, toExclusive: dayEnd } = storeDayRange(timeZone, now);
   const supabase = await createSupabaseServerClient();
-  const tomorrowExclusive = addUtcDays(today, 1);
 
-  const [summaryResult, orderIdsResult, countResult] = await Promise.all([
-    supabase.rpc("get_report_sales_summary", {
-      p_store_id: storeId,
-      p_date_from: today,
-      p_date_to: today,
-    }),
+  const [orderIdsResult, countResult] = await Promise.all([
     fetchAllPages((from, to) =>
       supabase
         .from("orders")
         .select("id, total, qr_order_source, order_number, table_bill_key, paid_at")
         .eq("store_id", storeId)
         .eq("status", "paid")
-        .gte("paid_at", today)
-        .lt("paid_at", tomorrowExclusive)
+        .gte("paid_at", dayStart)
+        .lt("paid_at", dayEnd)
         .order("id")
         .range(from, to),
     ),
@@ -510,12 +507,7 @@ export async function getDashboardData(storeId: string): Promise<DashboardData> 
   if (countResult.error) {
     throw new Error("Unable to load dashboard pending orders");
   }
-  const todaySales = withTableBills(
-    summaryResult.error
-      ? mapDashboardSalesFallback(dashboardOrders, today, today)
-      : mapSalesSummary(summaryResult.data?.[0] as SalesAggregateRow | undefined, today, today),
-    dashboardOrders,
-  );
+  const todaySales = withTableBills(mapDashboardSales(dashboardOrders, today, today), dashboardOrders);
 
   const pendingOrderCount = countResult.count ?? 0;
 

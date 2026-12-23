@@ -61,8 +61,10 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     installedAppVersion && isOutdated(installedAppVersion, ANDROID_VERSION_NAME)
       ? installedAppVersion
       : null;
-  const mustClockIn =
-    !isOpenBeforeClockIn(path) && (await shouldStartAtAttendance({ user, ctx: storeContext, resolved }));
+  // ค่าที่ส่งให้ ClockInGate ต้องไม่ขึ้นกับหน้าที่เปิดอยู่: layout ไม่ render ใหม่ตอนเปลี่ยนหน้า
+  // ถ้าคำนวณจาก path เปิด /attendance ก่อนแล้วกดไปหน้าอื่นจะหลุดการตรวจ
+  const clockInRequired = await shouldStartAtAttendance({ user, ctx: storeContext, resolved });
+  const mustClockIn = clockInRequired && !isOpenBeforeClockIn(path);
   // redirect() ใน layout ได้เฉพาะตอนเปิดหน้าเต็ม: ระหว่าง server action หรือ router.refresh() (กดรับออเดอร์ /
   // บอร์ดรีเฟรชเอง) เบราว์เซอร์จะวน redirect ไม่จบ จอว่าง — เข้าแบบไม่โหลดหน้าเต็มให้ ClockInGate พาไปแทน
   if (mustClockIn && isDocumentRequest(requestHeaders.get("accept"))) redirect(ATTENDANCE_REQUIRED_HREF);
@@ -197,7 +199,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
   return (
     <div className="storeos-app" style={themeStyle}>
-      <ClockInGate required={mustClockIn} />
+      <ClockInGate required={clockInRequired} />
       <aside className="storeos-sidebar hidden md:flex">
         <div className="brand">
           <div className="brand-mark brand-mark--logo" aria-hidden="true" />
