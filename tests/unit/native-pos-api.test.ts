@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const beamMocks=vi.hoisted(()=>({prepare:vi.fn(),check:vi.fn(),feature:vi.fn(),ready:vi.fn()}));
+vi.mock('server-only', () => ({}));
 vi.mock('@/modules/native-pos/beam',()=>({prepareNativeBeam:beamMocks.prepare,checkNativeBeam:beamMocks.check}));
 vi.mock('@/modules/payments/beam-service',()=>({isBeamReadyForStore:beamMocks.ready}));
 const mocks = vi.hoisted(() => ({ getUser: vi.fn(), stores: vi.fn(), permissions: vi.fn(), billing: vi.fn(), checkout: vi.fn(), find: vi.fn(), cancel: vi.fn(), getOrder: vi.fn(), products: vi.fn(), connectOrder: vi.fn(), link: vi.fn(), apply: vi.fn(), customers:vi.fn(), coupon:vi.fn(), customer:vi.fn() }));
@@ -186,6 +187,12 @@ describe('native API authorization and checkout', () => {
     const response = await request('checkout', body);
     expect(await response.json()).toMatchObject({ error: null, outcome: 'closed', closedStatus: status, orderId: 'previous' });
     expect(mocks.checkout).not.toHaveBeenCalled();
+  });
+  it('รับข้อมูลใหญ่เฉพาะคำขอลา คำสั่งอื่นยังจำกัด 64KB', async () => {
+    const big = { imageBase64: 'A'.repeat(70_000) };
+    expect((await request('approval-decide', big)).status).toBe(413);
+    expect((await request('leave-request', big)).status).toBe(400);
+    expect((await request('leave-request', { imageBase64: 'A'.repeat(4_010_000) })).status).toBe(413);
   });
   it('releases an unknown operation only after a successful durable cancellation result', async () => {
     mocks.cancel.mockResolvedValueOnce({ outcome: 'not_created' });

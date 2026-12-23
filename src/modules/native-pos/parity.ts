@@ -54,6 +54,13 @@ import {
 } from '@/app/rider/actions';
 import { beamQrImage } from './beam';
 import { clockInAction, clockOutAction, decideBackdateRequestAction, selfBackdatedClockAction } from '@/app/(dashboard)/attendance/actions';
+import { decideApprovalAction, getAdvanceCapAction, getLeaveImageAction } from '@/app/(dashboard)/approvals/actions';
+import { cancelLeaveAction, requestLeaveAction } from '@/app/(dashboard)/my-leave/actions';
+import { cancelSalaryAdvanceAction } from '@/app/(dashboard)/my-advance/actions';
+import { countPendingApprovals, loadApprovals, loadMyRequests } from '@/modules/approvals/load';
+import type { ApprovalItem } from '@/modules/approvals/items';
+import { getAdvancedPayrollAccess } from '@/modules/hr/advanced/store-payroll';
+import { getStoreLocalDate } from '@/modules/attendance/date';
 import { loadMyAttendanceView } from '@/modules/attendance/my-view';
 import { getStore } from '@/modules/stores/repository';
 import { registerPushTokenAction } from '@/app/(dashboard)/push-actions';
@@ -76,6 +83,11 @@ import type { Cart } from '@/modules/pos/types';
 import type { QrOrderView } from '@/modules/qr-ordering/types';
 import { satang } from './catalog';
 import type {
+  NativeAdvanceCap,
+  NativeApprovalItem,
+  NativeApprovals,
+  NativeApprovalsCount,
+  NativeMyRequests,
   NativeAttendanceView,
   NativeCodHeld,
   NativeKitchenOrder,
@@ -163,6 +175,14 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'attendance-clock': 'POST',
   'attendance-backdate': 'POST',
   'attendance-backdate-cancel': 'POST',
+  approvals: 'GET',
+  'approvals-count': 'GET',
+  'approval-decide': 'POST',
+  'approval-advance-cap': 'POST',
+  'approval-leave-image': 'POST',
+  'my-requests': 'GET',
+  'my-request-cancel': 'POST',
+  'leave-request': 'POST',
   'sales-target': 'GET',
   'customer-display': 'GET',
   'customer-display-event': 'POST',
@@ -171,6 +191,10 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'display-unlink': 'POST',
 };
 export const parityOperations = new Set(Object.keys(ROUTES));
+
+/** รูปแนบคำขอลาส่งมาเป็น base64 ใน JSON (ใต้เพดาน 4.5MB ของ Vercel) — คำสั่งอื่นยังจำกัด 64KB เท่าเดิม */
+const MAX_LEAVE_IMAGE_BASE64 = 4_000_000;
+export const parityBodyLimit = (operation: string): number => (operation === 'leave-request' ? MAX_LEAVE_IMAGE_BASE64 + 4_000 : 64_000);
 
 async function qrImage(payload: string): Promise<string> {
   if (payload.length > 2000) throw new Error('ข้อมูล QR ใหญ่เกินขอบเขต');
@@ -220,6 +244,8 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     attendance: scope.can('attendance.clock'),
     // พนักงานหน้างาน: เปิดแอปแล้วไปหน้าลงเวลาก่อน (กติกาเดียวกับหน้าแรกของเว็บ)
     attendanceHome: startsAtAttendance(scope.role, scope.can('attendance.clock')),
+    leave: scope.can('attendance.clock'),
+    approvals: scope.can('attendance.manage'),
     billingNotice: nativeBillingNotice(billing),
     canManageBilling: scope.can('billing.manage'),
     appUpdate: nativeAppUpdate(),
@@ -472,7 +498,48 @@ async function log(scope: ParityScope, action: string, message: string, context:
 const pushToken = z.object({ token: z.string().regex(/^[A-Za-z0-9_:\-]{20,512}$/), platform: z.enum(['ios', 'android']) }).strict();
 
 // ลงเวลาเข้า-ออกงาน: ใช้สิทธิ์ attendance.clock แทน pos.use (พนักงานครัว/คนส่งลงเวลาได้) — กติกาทั้งหมดอยู่ใน action ของ /attendance
-const ATTENDANCE_OPERATIONS = new Set(['attendance', 'attendance-clock', 'attendance-backdate', 'attendance-backdate-cancel']);
+const ATTENDANCE_OPERATIONS = new Set(['attendance', 'attendance-clock', 'attendance-backdate', 'attendance-backdate-cancel', 'my-requests', 'my-request-cancel', 'leave-request']);
+// รออนุมัติ: เจ้าของ/ผู้จัดการ (attendance.manage) เหมือน /approvals — action ตรวจสิทธิ์ สาขา และห้ามอนุมัติของตัวเองซ้ำอีกชั้น
+const APPROVAL_OPERATIONS = new Set(['approvals', 'approvals-count', 'approval-decide', 'approval-advance-cap', 'approval-leave-image']);
+const approvalKind = z.enum(['backdate', 'advance', 'leave']);
+const approvalDecide = z.object({ kind: approvalKind, id, decision: z.enum(['approve', 'reject']), note: reason }).strict();
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const leaveRequest = z.object({
+  leaveType: z.enum(['sick', 'personal', 'vacation']),
+  dateFrom: ymd,
+  dateTo: ymd,
+  reason: z.string().trim().max(200),
+  imageBase64: z.string().min(1).max(MAX_LEAVE_IMAGE_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable(),
+}).strict();
+
+function approvalDto(item: ApprovalItem): NativeApprovalItem {
+  return {
+    kind: item.kind,
+    id: item.id,
+    employeeName: item.employeeName,
+    state: item.state,
+    title: item.title,
+    highlight: item.highlight,
+    subtitle: item.subtitle,
+    fields: item.fields,
+    decisionNote: item.decisionNote,
+    isOwn: item.isOwn,
+    ...(item.amount === undefined ? {} : { amountSatang: satang(item.amount), payMethod: item.payMethod }),
+    ...(item.hasImage ? { hasImage: true } : {}),
+    ...(item.overlap ? { overlap: item.overlap } : {}),
+  };
+}
+
+async function advancesEnabled(scope: ParityScope): Promise<boolean> {
+  const access = await getAdvancedPayrollAccess(scope.organizationId, scope.storeId);
+  return access.entitled && access.settings.switches.salaryAdvance;
+}
+
+async function approvalScope(scope: ParityScope) {
+  const [store, advances] = await Promise.all([getStore(scope.storeId), advancesEnabled(scope)]);
+  if (store.error || !store.data?.timezone) return null;
+  return { organizationId: scope.organizationId, storeId: scope.storeId, timezone: store.data.timezone, viewerUserId: scope.userId, advancesEnabled: advances };
+}
 const localDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
 const attendanceClock = z.object({
   action: z.enum(['in', 'out']),
@@ -499,6 +566,8 @@ export async function nativeParity(operation: string, method: string, url: URL, 
   if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
   if (ATTENDANCE_OPERATIONS.has(operation)) {
     if (!scope.can('attendance.clock')) return fail('ไม่มีสิทธิ์ลงเวลา', 403);
+  } else if (APPROVAL_OPERATIONS.has(operation)) {
+    if (!scope.can('attendance.manage')) return fail('ไม่มีสิทธิ์อนุมัติคำขอ', 403);
   } else if (!scope.can('pos.use') && !['kitchen-orders', 'kitchen-status', 'kitchen-reject', 'qr-pending', 'push-register', 'push-unregister'].includes(operation)) return fail('ไม่มีสิทธิ์ใช้งาน POS', 403);
   // ออเดอร์ออนไลน์/เงินปลายทาง: ตรวจสิทธิ์เดียวกับหน้าเว็บ (queueGuard) ก่อนถึง action อีกชั้น
   if (ONLINE_OPERATIONS.has(operation) && !scope.can('orders.manage_qr')) return fail('ไม่มีสิทธิ์จัดการออเดอร์ออนไลน์', 403);
@@ -955,6 +1024,68 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       const result = await decideBackdateRequestAction(parsed.data.id, 'cancel');
       if (result.error) return fail(result.error, 409);
       return ok({ cancelled: true });
+    }
+
+    case 'approvals': {
+      const target = await approvalScope(scope);
+      if (!target) return fail('โหลดข้อมูลร้านไม่สำเร็จ', 502);
+      const { pending, done, errors } = await loadApprovals(target);
+      return ok({
+        pending: pending.map(approvalDto),
+        done: done.map(approvalDto),
+        errors,
+        kinds: target.advancesEnabled ? ['backdate', 'advance', 'leave'] : ['backdate', 'leave'],
+      } satisfies NativeApprovals);
+    }
+    case 'approvals-count':
+      return ok({ pending: await countPendingApprovals(scope.storeId, await advancesEnabled(scope)) } satisfies NativeApprovalsCount);
+    case 'approval-decide': {
+      const parsed = approvalDecide.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลคำขอไม่ถูกต้อง');
+      const { kind, id: requestId, decision, note } = parsed.data;
+      const result = await decideApprovalAction(kind, requestId, decision, note);
+      if (result.error) return fail(result.error, 409);
+      await log(scope, 'approvalDecide', decision === 'approve' ? 'อนุมัติคำขอจากแอป' : 'ปฏิเสธคำขอจากแอป', { kind, requestId, decision });
+      return ok({ done: true });
+    }
+    case 'approval-advance-cap': {
+      const parsed = z.object({ id }).strict().safeParse(body);
+      if (!parsed.success) return fail('คำขอไม่ถูกต้อง');
+      const result = await getAdvanceCapAction(parsed.data.id);
+      if (result.error) return fail(result.error, 409);
+      return ok({ availableSatang: result.available === null ? null : satang(result.available), cashShort: result.cashShort } satisfies NativeAdvanceCap);
+    }
+    case 'approval-leave-image': {
+      const parsed = z.object({ id }).strict().safeParse(body);
+      if (!parsed.success) return fail('คำขอไม่ถูกต้อง');
+      const result = await getLeaveImageAction(parsed.data.id);
+      if (!result.url) return fail(result.error ?? 'เปิดรูปไม่ได้', 409);
+      return ok({ url: result.url });
+    }
+    case 'my-requests': {
+      const target = await approvalScope(scope);
+      if (!target) return fail('โหลดข้อมูลร้านไม่สำเร็จ', 502);
+      const requests = await loadMyRequests(target);
+      return ok({ today: getStoreLocalDate(target.timezone), requests: requests.map(approvalDto) } satisfies NativeMyRequests);
+    }
+    case 'my-request-cancel': {
+      const parsed = z.object({ kind: approvalKind, id }).strict().safeParse(body);
+      if (!parsed.success) return fail('คำขอไม่ถูกต้อง');
+      const { kind, id: requestId } = parsed.data;
+      const result = kind === 'leave' ? await cancelLeaveAction(requestId) : kind === 'backdate' ? await decideBackdateRequestAction(requestId, 'cancel') : await cancelSalaryAdvanceAction(requestId);
+      if (result.error) return fail(result.error, 409);
+      return ok({ cancelled: true });
+    }
+    case 'leave-request': {
+      const parsed = leaveRequest.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลคำขอลาไม่ถูกต้อง');
+      const { imageBase64, ...fields } = parsed.data;
+      const fd = new FormData();
+      for (const [key, value] of Object.entries(fields)) fd.append(key, value);
+      if (imageBase64) fd.append('image', new File([Buffer.from(imageBase64, 'base64')], 'leave.jpg', { type: 'image/jpeg' }));
+      const result = await requestLeaveAction(fd);
+      if (result.error) return fail(result.error, 409);
+      return ok({ requested: true });
     }
 
     // N5 — รหัสสมาชิก (ระดับ + คูปองตามระดับ) และแพ็กซื้อล่วงหน้า
