@@ -18,6 +18,10 @@ export interface NativeParityConfig {
   attendance?: boolean;
   /** พนักงานหน้างาน (ต่ำกว่า admin) + attendance.clock: หน้าแรกของแอป = ลงเวลา; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   attendanceHome?: boolean;
+  /** ขอลา + คำขอของฉัน: ผู้ใช้มีสิทธิ์ attendance.clock; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  leave?: boolean;
+  /** หน้ารออนุมัติ + จุดแดง: ผู้ใช้มีสิทธิ์ attendance.manage (เจ้าของ/ผู้จัดการ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  approvals?: boolean;
   /** คำเตือนแพ็กเกจ (ใกล้หมด/ค้างชำระ) null = ไม่ต้องเตือน; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   billingNotice?: NativeBillingNotice | null;
   /** ผู้ใช้จัดการแพ็กเกจได้ (billing.manage) — ใช้เลือกข้อความ เจ้าของ vs พนักงาน */
@@ -49,6 +53,29 @@ export interface NativeReceiptHeader {
   lines: string[];
   footerText: string | null;
 }
+
+/** คำขอ 1 รายการ — ข้อความจัดรูปแบบจากเซิร์ฟเวอร์แล้ว (ตัวเดียวกับหน้า /approvals และ /my-leave ของเว็บ) */
+export interface NativeApprovalItem {
+  kind: 'backdate' | 'advance' | 'leave';
+  id: string;
+  employeeName: string;
+  state: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  title: string;
+  highlight: string;
+  subtitle: string;
+  fields: Array<{ label: string; value: string }>;
+  decisionNote: string | null;
+  /** คำขอของผู้ใช้เอง — อนุมัติเองไม่ได้ */
+  isOwn: boolean;
+  amountSatang?: number;
+  payMethod?: 'cash' | 'transfer';
+  hasImage?: boolean;
+  overlap?: string | null;
+}
+export interface NativeApprovals { pending: NativeApprovalItem[]; done: NativeApprovalItem[]; errors: string[]; kinds: Array<NativeApprovalItem['kind']> }
+export interface NativeApprovalsCount { pending: number }
+export interface NativeAdvanceCap { availableSatang: number | null; cashShort: boolean }
+export interface NativeMyRequests { today: string; requests: NativeApprovalItem[] }
 
 export interface NativePromptPayQr { imageUri: string; totalSatang: number }
 

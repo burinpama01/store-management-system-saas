@@ -88,6 +88,14 @@
           "motionUsagePermission": "StoreOS ไม่อ่านข้อมูลการเคลื่อนไหวหรือการออกกำลังกายของคุณ ระบบตำแหน่งที่ใช้ยืนยันการลงเวลาและนำทางส่งออเดอร์รองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้",
           "isIosBackgroundLocationEnabled": false
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "StoreOS ใช้เฉพาะรูปที่คุณเลือกเพื่อแนบคำขอลา เช่น ใบรับรองแพทย์",
+          "cameraPermission": "StoreOS ไม่เปิดกล้องของคุณ ระบบเลือกรูปแนบคำขอลารองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้",
+          "microphonePermission": "StoreOS ไม่บันทึกเสียงของคุณ ระบบเลือกรูปแนบคำขอลารองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้"
+        }
       ]
     ],
     "web": {
@@ -106,6 +114,7 @@
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
+        "android.permission.CAMERA",
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",

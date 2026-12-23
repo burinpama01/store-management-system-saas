@@ -1,10 +1,11 @@
 import { theme } from './theme';
 import React from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PressScale, ScreenTransition } from './Motion';
+import { LogoMark } from './LogoMark';
 export function Brand({ large = false }: { large?: boolean }) {
-  return <View style={[e.brand, large && { flexDirection: 'column' }]}><View style={{ width: large ? 115 : 70, height: large ? 130 : 77, overflow: 'hidden', backgroundColor: '#fff' }}><Image accessibilityLabel="โลโก้ StoreOS" source={require('../assets/storeos-logo.png')} style={{ position: 'absolute', width: large ? 263 : 158, height: large ? 263 : 158, left: large ? -74 : -44, top: large ? -57 : -35 }} resizeMode="contain" /></View><View><Text style={e.brandName}>StoreOS</Text><Text style={e.muted}>ระบบจัดการร้านในมือคุณ</Text></View></View>;
+  return <View style={[e.brand, large && { flexDirection: 'column' }]}><LogoMark height={large ? 130 : 77} /><View style={large ? undefined : { flex: 1 }}><Text style={e.brandName}>StoreOS</Text><Text style={e.muted}>ระบบจัดการร้านในมือคุณ</Text></View></View>;
 }
 export function EntryLayout({ children, motionKey = 'entry' }: React.PropsWithChildren<{ motionKey?: string }>) {
   return <SafeAreaView style={e.safe}><KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={e.scroll}><ScreenTransition motionKey={motionKey} style={e.content}>{children}</ScreenTransition></ScrollView></KeyboardAvoidingView></SafeAreaView>;
