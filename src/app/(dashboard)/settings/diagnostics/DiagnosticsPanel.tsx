@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import type { Role } from "@/modules/tenants/types";
+import { ROLE_LABELS } from "@/shared/labels/roles";
 import { runNotificationDiagnosticAction } from "./actions";
 import { Button } from "@/shared/components/ui";
 
@@ -44,15 +45,6 @@ const TESTS: Array<{
     success: "พร้อมต่อ printer adapter",
   },
 ];
-
-const ROLE_LABELS: Record<Role, string> = {
-  super_admin: "Super Admin",
-  owner: "Owner",
-  admin: "Admin",
-  manager: "Manager",
-  cashier: "Cashier",
-  staff: "Staff",
-};
 
 export function DiagnosticsPanel({
   storeName,
@@ -102,10 +94,10 @@ export function DiagnosticsPanel({
   return (
     <div className="space-y-5">
       <div className="rounded-lg border border-slate-200 bg-white p-4">
-        <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Diagnostics Center</p>
+        <p className="text-xs font-bold uppercase tracking-wide text-teal-700">ตรวจระบบ</p>
         <h1 className="mt-1 text-xl font-bold text-slate-950">ทดสอบระบบร้าน</h1>
         <p className="mt-1 text-sm text-slate-500">
-          {storeName} · Role: {ROLE_LABELS[role]}
+          {storeName} · บทบาท: {ROLE_LABELS[role]}
         </p>
         {!canRunDiagnostics && (
           <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">

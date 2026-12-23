@@ -1223,15 +1223,6 @@ a:focus-visible {
     border-radius: var(--radius-lg);
   }
 
-  .nav-group-label {
-    padding: 0.875rem 0.625rem 0.375rem;
-    color: var(--quiet);
-    font-size: 0.6875rem;
-    font-weight: 800;
-    letter-spacing: 0;
-    text-transform: uppercase;
-  }
-
   .storeos-app .bg-slate-50,
   .storeos-app .bg-gray-50,
   .storeos-pos .bg-slate-50,
@@ -3656,10 +3647,6 @@ a:focus-visible {
    Unlayered on purpose (เหตุผลเดียวกับบล็อก .btn-* ด้านบน): ต้องชนะ cascade
    เหนือกฎ .storeos-app ที่อยู่ใน @layer utilities และ Tailwind px-3
    ============================================================ */
-.storeos-sidebar .storeos-sidebar-signout-icon {
-  display: none;
-}
-
 @media (min-width: 768px) and (max-width: 1279px) {
   .storeos-app {
     grid-template-columns: 64px minmax(0, 1fr);
@@ -3667,14 +3654,12 @@ a:focus-visible {
 
   .storeos-sidebar {
     width: 64px;
-    padding-inline: 8px;
+    padding-inline: 4px;
   }
 
   /* ซ่อนเฉพาะทางภาพ (sr-only pattern) — ข้อความยังอยู่ใน DOM เพื่อ accessible name */
-  .storeos-sidebar .storeos-sidebar-label,
   .storeos-sidebar .brand-name,
   .storeos-sidebar .brand-sub,
-  .storeos-sidebar .nav-group-label,
   .storeos-sidebar .store-meta {
     position: absolute;
     width: 1px;
@@ -3708,24 +3693,6 @@ a:focus-visible {
     width: 100%;
   }
 
-  .storeos-sidebar nav {
-    padding-inline: 0;
-  }
-
-  .storeos-sidebar nav a {
-    justify-content: center;
-    gap: 0;
-    padding-inline: 0;
-    min-height: 2.75rem;
-  }
-
-  .storeos-sidebar .border-t {
-    padding-inline: 0.25rem;
-  }
-
-  .storeos-sidebar .storeos-sidebar-signout-icon {
-    display: inline-grid;
-  }
 }
 
 @media (min-width: 1280px) {

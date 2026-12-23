@@ -8,6 +8,9 @@ import { addCashNote, CASH_NOTES, cashShortfall } from "@/modules/pos/cash-recei
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, type KeyboardEvent, type ReactNode, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { DisplayPairingPanel } from "./DisplayPairingPanel";
+import { getFrequentProductIdsAction } from "./frequent-actions";
+import { FREQUENT_LIMIT, matchesProductName } from "@/modules/pos/frequent-products";
+import { NavIcon } from "@/shared/navigation/nav-icons";
 import { ConnectionBadge } from "@/shared/components/ConnectionBadge";
 import { POS_TOPBAR_ACTIONS_ID } from "@/modules/pos/topbar-slot";
 import { onPosCommand } from "@/modules/pos/section-bus";
@@ -862,18 +865,25 @@ function ProductPickerModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40">
-      <div className="bg-white rounded-t-2xl sm:rounded-xl w-full max-w-md max-h-[80vh] flex flex-col shadow-xl">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100">
-          <div>
-            <h3 className="text-sm font-semibold text-gray-900">{picker.pass ? `🎟️ ${product.name}` : product.name}</h3>
-            <p className="text-xs text-gray-400">
-              {picker.pass ? `ใช้${picker.pass.planName} · จ่ายเพิ่ม ${priceStr(unitPrice)}` : priceStr(unitPrice)}
-            </p>
-          </div>
-          <button onClick={onClose} className="min-w-11 min-h-11 text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
-        </div>
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+    <ModalDialog
+      open
+      size="sm"
+      placement="sheet"
+      dismissOnBackdrop={false}
+      title={picker.pass ? `🎟️ ${product.name}` : product.name}
+      description={picker.pass ? `ใช้${picker.pass.planName} · จ่ายเพิ่ม ${priceStr(unitPrice)}` : priceStr(unitPrice)}
+      onClose={onClose}
+      footer={
+        <button
+          type="button"
+          disabled={!canAdd}
+          onClick={handleAdd}
+          className="btn-primary w-full disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {picker.pass ? `ใช้แพ็ก — จ่ายเพิ่ม ${priceStr(unitPrice)}` : `เพิ่มในออร์เดอร์ — ${priceStr(unitPrice)}`}
+        </button>
+      }
+    >
           {product.variants.length > 0 && (
             <div className="space-y-1.5">
               <p className="text-xs font-semibold text-gray-600">
@@ -925,19 +935,7 @@ function ProductPickerModal({
               className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-[var(--tenant-primary)] focus:outline-none"
             />
           </label>
-        </div>
-        <div className="p-4 border-t border-gray-100">
-          <button
-            type="button"
-            disabled={!canAdd}
-            onClick={handleAdd}
-            className="btn-primary w-full disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {picker.pass ? `ใช้แพ็ก — จ่ายเพิ่ม ${priceStr(unitPrice)}` : `เพิ่มในออร์เดอร์ — ${priceStr(unitPrice)}`}
-          </button>
-        </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 
@@ -4345,13 +4343,36 @@ export function PosTerminal({
     cartRef.current = cart;
   }, [cart]);
 
+  /** null = ปิดช่องค้นหา (แสดงแถบหมวด) */
+  const [productQuery, setProductQuery] = useState<string | null>(null);
+  const [frequentIds, setFrequentIds] = useState<string[]>([]);
+  useEffect(() => {
+    let active = true;
+    getFrequentProductIdsAction()
+      .then((ids) => {
+        if (active) setFrequentIds(ids);
+      })
+      .catch(() => undefined); // แถวขายบ่อยเป็นตัวช่วย — โหลดไม่ได้ก็ขายต่อได้ตามปกติ
+    return () => {
+      active = false;
+    };
+  }, []);
+  // โหมดเพิ่มรายการเข้าโต๊ะ (ส่งครัว) ใช้ไปป์ไลน์ QR → แสดงเฉพาะเมนูที่ขายผ่าน QR ได้
+  const sellableProducts = useMemo(
+    () => products.filter((p) => p.isActive && (dineInTable ? p.availableForQr : p.availableForPos)),
+    [products, dineInTable],
+  );
+  const searchText = productQuery?.trim() ?? "";
   const filteredProducts = useMemo(() => {
-    // โหมดเพิ่มรายการเข้าโต๊ะ (ส่งครัว) ใช้ไปป์ไลน์ QR → แสดงเฉพาะเมนูที่ขายผ่าน QR ได้
-    const base = dineInTable
-      ? products.filter((p) => p.isActive && p.availableForQr)
-      : products.filter((p) => p.isActive && p.availableForPos);
-    return selectedCategoryId ? base.filter((p) => p.categoryId === selectedCategoryId) : base;
-  }, [products, selectedCategoryId, dineInTable]);
+    // ค้นหา = ทุกหมวด ไม่ขึ้นกับหมวดที่เลือกค้างไว้
+    if (searchText) return sellableProducts.filter((p) => matchesProductName(p.name, searchText));
+    return selectedCategoryId ? sellableProducts.filter((p) => p.categoryId === selectedCategoryId) : sellableProducts;
+  }, [sellableProducts, selectedCategoryId, searchText]);
+  const frequentProducts = useMemo(() => {
+    if (sellableProducts.length <= FREQUENT_LIMIT) return [];
+    const byId = new Map(sellableProducts.map((p) => [p.id, p]));
+    return frequentIds.flatMap((id) => byId.get(id) ?? []);
+  }, [sellableProducts, frequentIds]);
   const cartLocked = phase !== "ordering" || pendingOrder !== null;
   const tileSize = useSyncExternalStore(subscribeTileSize, getTileSnapshot, serverTileSize);
   const cartQtyByProduct = useMemo(() => {
@@ -6272,6 +6293,7 @@ export function PosTerminal({
         <button
           type="button"
           onClick={() => setTableMenuOpen((open) => !open)}
+          aria-label="โต๊ะ"
           aria-haspopup="dialog"
           aria-expanded={tableMenuOpen}
           className="btn-secondary min-h-11 shrink-0 px-3 text-xs"
@@ -6358,6 +6380,39 @@ export function PosTerminal({
 
         {/* Category tabs + ปุ่มขนาดการ์ด (อยู่นอกส่วนเลื่อน เห็นเสมอ) */}
         <div className="shrink-0 flex items-center border-b border-[var(--border)] bg-[var(--surface)]">
+          {productQuery !== null ? (
+            <div className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2">
+              <input
+                type="search"
+                autoFocus
+                value={productQuery}
+                onChange={(event) => setProductQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setProductQuery(null);
+                }}
+                aria-label="ค้นหาชื่อสินค้าทุกหมวด"
+                placeholder="พิมพ์ชื่อสินค้า (ทุกหมวด)"
+                className="min-h-11 min-w-0 flex-1 rounded-full border border-[var(--border-strong)] bg-white px-4 text-base"
+              />
+              <button
+                type="button"
+                onClick={() => setProductQuery(null)}
+                className="min-h-11 shrink-0 rounded-full px-3 text-sm font-bold text-[var(--ink-2)] hover:bg-[var(--surface-muted)]"
+              >
+                ปิดค้นหา
+              </button>
+            </div>
+          ) : (
+          <>
+          <button
+            type="button"
+            onClick={() => setProductQuery("")}
+            aria-label="ค้นหาสินค้า"
+            className="ml-3 flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-strong)] px-3 text-xs font-bold text-[var(--ink)] hover:bg-[var(--surface-muted)]"
+          >
+            <NavIcon name="search" className="h-4 w-4" />
+            ค้นหา
+          </button>
           <div className="min-w-0 flex-1 flex gap-2 overflow-x-auto px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button
               type="button"
@@ -6385,6 +6440,8 @@ export function PosTerminal({
               </button>
             ))}
           </div>
+          </>
+          )}
           <button
             type="button"
             onClick={() => writeTileSize(nextTileSize(tileSize))}
@@ -6399,9 +6456,29 @@ export function PosTerminal({
 
         {/* Product grid */}
         <div className="flex-1 overflow-y-auto p-3 pb-24 lg:pb-3">
+          {!searchText && frequentProducts.length > 0 && (
+            <section aria-label="ขายบ่อย" className="mb-3">
+              <h2 className="mb-1.5 text-xs font-bold text-[var(--ink-2)]">ขายบ่อย</h2>
+              <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {frequentProducts.map((product) => (
+                  <button
+                    key={product.id}
+                    type="button"
+                    disabled={cartLocked}
+                    onClick={() => handleProductClick(product)}
+                    className="min-h-11 shrink-0 whitespace-nowrap rounded-lg border border-[var(--border-strong)] bg-white px-3 text-sm font-semibold text-[var(--ink)] hover:bg-[var(--surface-muted)] disabled:opacity-50"
+                  >
+                    {product.name} <span className="font-normal text-[var(--ink-2)]">{priceStr(product.basePrice)}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           {filteredProducts.length === 0 ? (
-            <div className="flex items-center justify-center h-32 text-sm text-gray-400">
-              ไม่มีสินค้าในหมวดนี้
+            <div role="status" className="flex items-center justify-center h-32 text-sm text-gray-600">
+              {searchText
+                ? `ไม่พบสินค้าชื่อ “${searchText}”${dineInTable ? " (เพิ่มเข้าโต๊ะได้เฉพาะสินค้าที่เปิดขายผ่าน QR)" : ""}`
+                : "ไม่มีสินค้าในหมวดนี้"}
             </div>
           ) : (
             <div className={POS_TILE_GRID_CLASS[tileSize]}>
@@ -6428,7 +6505,7 @@ export function PosTerminal({
         }`}
       >
         <span>เปิดออร์เดอร์</span>
-        <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs">
+        <span className="rounded-full bg-black/20 px-2 py-0.5 text-xs">
           {cart.items.length} · {priceStr(displayCart.total)}
         </span>
       </button>

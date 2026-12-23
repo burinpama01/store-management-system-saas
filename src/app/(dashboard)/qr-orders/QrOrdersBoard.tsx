@@ -118,7 +118,7 @@ export function QrOrdersBoard({
     for (const order of [...initialActiveOrders, ...initialHistory]) {
       for (const item of order.items) {
         if (item.kitchenStationId) {
-          options.set(item.kitchenStationId, item.kitchenStationName ?? "Kitchen station");
+          options.set(item.kitchenStationId, item.kitchenStationName ?? "สถานีครัว");
         } else {
           options.set(UNASSIGNED_STATION, "Unassigned");
         }
@@ -356,7 +356,7 @@ export function QrOrdersBoard({
               </Button>
             ) : flow && canSeeAllKitchenStations ? (
               <span className="max-w-44 text-right text-xs text-gray-500">
-                เลือก All stations เพื่อเปลี่ยนสถานะทั้งออร์เดอร์
+                เลือก “ทุกสถานี” เพื่อเปลี่ยนสถานะทั้งออร์เดอร์
               </span>
             ) : null}
             <Link
@@ -375,7 +375,7 @@ export function QrOrdersBoard({
     <div className="page-shell">
       <div className="page-header">
         <div>
-          <h1 className="text-xl font-bold text-[var(--ink)]">QR Order</h1>
+          <h1 className="text-xl font-bold text-[var(--ink)]">ออเดอร์ QR</h1>
           <p className="text-sm text-[var(--muted)]">จัดการออร์เดอร์จากลูกค้าและคำขอบริการแบบเรียลไทม์</p>
         </div>
         <span
@@ -393,7 +393,7 @@ export function QrOrdersBoard({
       <div className="flex flex-wrap items-end gap-3 rounded-lg border border-gray-200 bg-white p-3">
         <label className="min-w-64 space-y-1">
           <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            Kitchen station
+            สถานีครัว
           </span>
           <select
             className="form-input"
@@ -401,7 +401,7 @@ export function QrOrdersBoard({
             onChange={(event) => setSelectedStation(event.target.value)}
           >
             <option value="all">
-              {canSeeAllKitchenStations ? "All stations" : "ครัวที่ผูกกับฉัน"}
+              {canSeeAllKitchenStations ? "ทุกสถานี" : "ครัวที่ผูกกับฉัน"}
             </option>
             {stationOptions.map((station) => (
               <option key={station.id} value={station.id}>

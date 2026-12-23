@@ -37,10 +37,10 @@ const CUSTOM_THEME_FIELDS: Array<{
   key: keyof Omit<ThemeTokens, "presetId">;
   label: string;
 }> = [
-  { key: "primaryColor", label: "Primary" },
-  { key: "primaryStrongColor", label: "Primary strong" },
-  { key: "primarySoftColor", label: "Primary soft" },
-  { key: "accentColor", label: "Accent" },
+  { key: "primaryColor", label: "สีหลัก" },
+  { key: "primaryStrongColor", label: "สีหลักเข้ม" },
+  { key: "primarySoftColor", label: "สีหลักอ่อน" },
+  { key: "accentColor", label: "สีเน้น" },
 ];
 
 interface Props {
@@ -73,9 +73,8 @@ export function StoreSettingsForm({
       <div className="page-header">
         <div>
           <h1 className="page-title">ตั้งค่าร้าน & ธีม</h1>
-          <p className="page-kicker">โปรไฟล์ร้าน สิทธิ์ฟีเจอร์ตามแพ็กเกจ และ tenant-ready storefront settings</p>
+          <p className="page-kicker">ข้อมูลร้าน ฟีเจอร์ตามแพ็กเกจ และสีของร้าน</p>
         </div>
-        <span className="badge badge-brand">Settings</span>
       </div>
 
       <section className="panel max-w-3xl p-5">
@@ -98,7 +97,7 @@ export function StoreSettingsForm({
         <div className="grid gap-3 sm:grid-cols-2">
           <InfoItem label="ชื่อร้านค้า" value={store.name} />
           <InfoItem label="เบอร์โทรศัพท์" value={store.phone ?? "ยังไม่ได้ตั้งค่า"} />
-          <InfoItem label="Timezone" value={store.timezone} />
+          <InfoItem label="เขตเวลา" value={store.timezone} />
           <InfoItem label="เวลาปิดร้าน" value={store.closingTime ? `${store.closingTime} น.` : "ไม่ได้ตั้ง"} />
           <InfoItem label="สกุลเงิน" value={store.currencyCode} />
           <InfoItem label="ที่อยู่" value={store.address ?? "ยังไม่ได้ตั้งค่า"} wide />
@@ -106,7 +105,7 @@ export function StoreSettingsForm({
             label="ฟีเจอร์"
             value={[
               store.buffetEnabled && canUseBuffet ? "บุฟเฟต์" : null,
-              store.qrOrderingEnabled && canUseQrOrdering ? "QR Ordering" : null,
+              store.qrOrderingEnabled && canUseQrOrdering ? "สั่งผ่าน QR" : null,
             ].filter(Boolean).join(", ") || "ยังไม่เปิดฟีเจอร์เสริม"}
             wide
           />
@@ -131,8 +130,8 @@ export function StoreSettingsForm({
       <section className="panel max-w-3xl p-5">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div>
-            <h2 className="panel-title">Theme presets</h2>
-            <p className="label-muted">ธีมของร้านนี้จะถูกใช้เฉพาะ tenant/store ปัจจุบัน</p>
+            <h2 className="panel-title">ชุดสีของร้าน</h2>
+            <p className="label-muted">ธีมของร้านนี้จะถูกใช้เฉพาะร้านนี้</p>
           </div>
           <span className="badge badge-brand">{currentThemeName}</span>
         </div>
@@ -207,7 +206,7 @@ function StoreSettingsDialog({
       <form action={formAction} className="space-y-4">
         <input type="hidden" name="logoUrl" value={logoUrl} />
         <div>
-          <label className="field-label">โลโก้ร้าน (Avatar)</label>
+          <label className="field-label">โลโก้ร้าน</label>
           <div className="flex items-center gap-3">
             {logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -291,7 +290,7 @@ function StoreSettingsDialog({
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="field-label">Timezone</label>
+            <label className="field-label">เขตเวลา</label>
             <select name="timezone" defaultValue={store.timezone} disabled={!canEdit} className={field}>
               {TIMEZONES.map((tz) => (
                 <option key={tz.value} value={tz.value}>{tz.label}</option>
@@ -333,7 +332,7 @@ function StoreSettingsDialog({
 
         <div className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-3">
           <div>
-            <label className="field-label">Theme presets</label>
+            <label className="field-label">ชุดสีของร้าน</label>
             <div className="grid gap-2 sm:grid-cols-2">
               {THEME_PRESETS.map((preset) => {
                 const active = themePresetId === preset.id;
@@ -435,10 +434,10 @@ function StoreSettingsDialog({
               disabled={!canEdit || !canUseQrOrdering}
               className="rounded border-gray-300"
             />
-            <span className="text-sm font-bold text-[var(--ink-2)]">เปิดใช้งาน QR Ordering</span>
+            <span className="text-sm font-bold text-[var(--ink-2)]">เปิดให้สั่งผ่าน QR</span>
             {!canUseQrOrdering && (
               <span className="badge badge-warning">
-                QR Ordering ถูกจำกัดตามแพ็กเกจ
+                การสั่งผ่าน QR ถูกจำกัดตามแพ็กเกจ
               </span>
             )}
           </label>
@@ -459,7 +458,7 @@ function StoreSettingsDialog({
             className="w-full rounded-[var(--radius-md)] border border-[var(--border)] px-3 py-2 text-sm"
           />
           <p className="mt-1 text-xs text-[var(--muted)]">
-            ลูกค้าสแกน QR ในใบเปิดโต๊ะ à la carte แล้วสั่งอาหารได้ภายในเวลานี้ (บุฟเฟต์ใช้เวลาจากแพ็กเกจ)
+            ลูกค้าสแกน QR ในใบเปิดโต๊ะ แล้วสั่งอาหารได้ภายในเวลานี้ (บุฟเฟต์ใช้เวลาจากแพ็กเกจ)
           </p>
         </div>
 
@@ -538,7 +537,7 @@ function StoreSettingsDialog({
 
         <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-sm font-bold text-[var(--ink-2)]">ขอเพลง (Music Request)</span>
+            <span className="text-sm font-bold text-[var(--ink-2)]">ขอเพลง</span>
             <span className="badge badge-warning">
               ใบอนุญาต:{" "}
               {store.musicLicenseStatus === "approved"

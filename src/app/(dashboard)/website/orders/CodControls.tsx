@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CodCollectMethod } from "@/modules/online-orders/core";
 import type { BeamQrForPos } from "@/modules/payments/types";
 import { QrCode } from "@/shared/components/ui/QrCode";
+import { useDialogLayer } from "@/shared/components/ui/useDialogLayer";
 
 const baht = (n: number) => `฿${n.toLocaleString("th-TH", { maximumFractionDigits: 2 })}`;
 
@@ -24,9 +25,13 @@ export function CodCollectPicker({
   onPick: (method: CodCollectMethod) => void;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogLayer(true, dialogRef, () => {
+    if (!busy) onClose();
+  });
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`รับเงินปลายทาง ${orderCode}`}>
-      <div className="w-full max-w-sm rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl">
+      <div ref={dialogRef} tabIndex={-1} className="w-full max-w-sm rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-base font-bold text-gray-900">รับเงินปลายทาง {baht(total)}</p>
@@ -103,6 +108,8 @@ export function CodBeamQrPanel({
   onDone: () => void;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogLayer(true, dialogRef, onClose);
   const [qr, setQr] = useState<BeamQrForPos | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("กำลังสร้าง QR…");
@@ -166,7 +173,7 @@ export function CodBeamQrPanel({
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`QR Beam ${orderCode}`}>
-      <div className="w-full max-w-sm rounded-t-2xl bg-white p-4 text-center shadow-xl sm:rounded-2xl">
+      <div ref={dialogRef} tabIndex={-1} className="w-full max-w-sm rounded-t-2xl bg-white p-4 text-center shadow-xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3 text-left">
           <div>
             <p className="text-base font-bold text-gray-900">สแกนจ่าย ฿{total.toLocaleString("th-TH", { maximumFractionDigits: 2 })}</p>

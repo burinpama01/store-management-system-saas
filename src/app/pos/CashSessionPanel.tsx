@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import type { CashSession } from "@/modules/cashflow/types";
 import { CASH_VARIANCE_NOTE_THRESHOLD, checkCashClose } from "@/modules/pos/cash-close";
 import { openCashSessionAction, closeCashSessionAction } from "./cash-actions";
-import { Button } from "@/shared/components/ui";
+import { Button, ModalDialog } from "@/shared/components/ui";
 import { signOut } from "../(dashboard)/actions";
 import { ConsignmentCloseStep } from "./ConsignmentCloseStep";
 import { CodCashCloseStep } from "./CodCashCloseStep";
@@ -54,6 +54,15 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
   const variancePreview = closeCheck ? closeCheck.variance : null;
   const noteMissing = Boolean(closeCheck?.needsNote) && note.trim() === "";
   const forcedOpen = forceOpenPrompt && !session;
+
+  // หัวข้อเปลี่ยนตามขั้น (ใช้เป็น key ด้วย — ขั้นใหม่ = โฟกัสและอ่านหัวข้อใหม่)
+  const dialogTitle = result
+    ? "ปิดรอบเงินสดแล้ว"
+    : modal === "open"
+      ? "เปิดรอบเงินสด"
+      : confirmingClose && closeCheck
+        ? "ยอดเงินไม่ตรง ยืนยันปิดรอบ?"
+        : "ปิดรอบเงินสด";
 
   function close(force = false) {
     if (!force && forcedOpen && modal === "open") return;
@@ -147,14 +156,21 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
       )}
 
       {modal && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40" onClick={isPending || forcedOpen ? undefined : () => close()} />
-          <div className="relative w-full max-w-sm rounded-2xl bg-white p-5 shadow-xl">
+        <ModalDialog
+          key={dialogTitle}
+          open
+          size="sm"
+          title={dialogTitle}
+          dismissible={!forcedOpen}
+          onClose={() => {
+            if (!isPending) close();
+          }}
+        >
+          <div>
             {/* Close result screen */}
             {result ? (
               <div className="text-center">
-                <h2 className="text-lg font-bold text-gray-900">ปิดรอบเงินสดแล้ว</h2>
-                <dl className="mt-4 space-y-2 text-left text-sm">
+                <dl className="space-y-2 text-left text-sm">
                   <Row label="เงินเปิดร้าน" value={formatMoney(result.openingFloat, currency)} />
                   <Row label="ยอดขายเงินสด (POS)" value={formatMoney(result.cashSales ?? 0, currency)} />
                   {(() => {
@@ -186,11 +202,10 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
               </div>
             ) : modal === "open" ? (
               <>
-                <h2 className="text-lg font-bold text-gray-900">เปิดรอบเงินสด</h2>
-                <p className="mt-1 text-xs text-gray-500">
+                <p className="text-sm text-gray-600">
                   {forcedOpen
                     ? "ต้องเปิดรอบเงินสดก่อนเริ่มรับเงินสดใน POS วันนี้"
-                    : "บันทึกเงินสดตั้งต้นในลิ้นชัก (opening float)"}
+                    : "บันทึกเงินสดตั้งต้นในลิ้นชัก"}
                 </p>
                 <label className="mt-4 block text-sm font-medium text-gray-700">
                   เงินเปิดร้าน
@@ -199,7 +214,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
                     inputMode="decimal"
                     min={0}
                     step="0.01"
-                    autoFocus
+                    data-autofocus
                     value={floatInput}
                     onChange={(e) => setFloatInput(e.target.value)}
                     placeholder="0.00"
@@ -234,8 +249,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
               </>
             ) : confirmingClose && closeCheck ? (
               <>
-                <h2 className="text-lg font-bold text-gray-900">ยอดเงินไม่ตรง ยืนยันปิดรอบ?</h2>
-                <p className="mt-1 text-sm text-gray-600">
+                <p className="text-sm text-gray-600">
                   ปิดรอบแล้วแก้ยอดที่นับไม่ได้ ตรวจตัวเลขอีกครั้งก่อนยืนยัน
                 </p>
                 <div className={`mt-4 rounded-xl px-4 py-3 text-center ${closeCheck.variance > 0 ? "bg-blue-50 text-blue-700" : "bg-red-50 text-red-700"}`}>
@@ -287,8 +301,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
               </>
             ) : (
               <>
-                <h2 className="text-lg font-bold text-gray-900">ปิดรอบเงินสด</h2>
-                <p className="mt-1 text-xs text-gray-500">นับเงินสดในลิ้นชักแล้วกระทบยอดกับ POS</p>
+                <p className="text-sm text-gray-600">นับเงินสดในลิ้นชักแล้วกระทบยอดกับ POS</p>
                 <dl className="mt-4 space-y-2 text-sm">
                   <Row label="เงินเปิดร้าน" value={formatMoney(session?.openingFloat ?? 0, currency)} />
                   <Row label="ยอดขายเงินสด (POS)" value={formatMoney(cashSalesPreview, currency)} />
@@ -306,7 +319,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
                     inputMode="decimal"
                     min={0}
                     step="0.01"
-                    autoFocus
+                    data-autofocus
                     value={countInput}
                     onChange={(e) => setCountInput(e.target.value)}
                     placeholder="0.00"
@@ -357,7 +370,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
               </>
             )}
           </div>
-        </div>,
+        </ModalDialog>,
         document.body,
       )}
     </>

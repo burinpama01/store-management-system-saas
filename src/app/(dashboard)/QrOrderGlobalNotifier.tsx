@@ -499,7 +499,7 @@ export function QrOrderGlobalNotifier({
                         {item.quantity}× {item.productName}
                       </span>
                       <span className="text-xs text-sky-700">
-                        {item.kitchenStationName ?? "Kitchen"}
+                        {item.kitchenStationName ?? "ครัว"}
                       </span>
                     </div>
                     {item.note && <p className="mt-1 text-xs italic text-gray-500">{item.note}</p>}

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Suspense, type CSSProperties, type ReactNode } from "react";
 import { canUseMemberPrivileges } from "@/modules/members/access";
 import { isOpsManagerRole } from "@/modules/operations/access";
@@ -13,7 +12,10 @@ import { getUserStores } from "@/modules/auth/session";
 import { buildThemeStyle } from "@/modules/theme/presets";
 import { parseSetupProfileOrNull } from "@/modules/onboarding/setup-profile";
 import { StoreSwitcher } from "@/shared/components/store-switcher";
+import { AccountMenu } from "@/shared/components/AccountMenu";
+import { MobileNav } from "@/shared/components/MobileNav";
 import { SideNav } from "@/shared/components/SideNav";
+import { roleLabel } from "@/shared/labels/roles";
 import { StoreAlertNotifiers } from "@/shared/notifications/StoreAlertNotifiers";
 import { AppUpdateNotice } from "./AppUpdateNotice";
 import { BackOfficeAssistant } from "./BackOfficeAssistant";
@@ -32,8 +34,6 @@ import {
   parseAppVersionName,
 } from "@/modules/mobile/android-version";
 import { PushTokenRegistrar } from "./PushTokenRegistrar";
-import { signOut } from "./actions";
-import { SubmitButton } from "@/shared/components/ui";
 import { CommandPalette } from "@/shared/components/CommandPalette";
 import type { CommandItem } from "@/modules/assistant/command-index";
 import { decideCostingAccess } from "@/modules/costing/access-policy";
@@ -151,7 +151,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     ...(can("catalog.manage") ? [{ href: "/customers", label: "ลูกค้า" }] : []),
     // เว็บไซต์ร้าน — owner/admin ของร้าน Enterprise
     ...(websiteVisible ? [{ href: "/website", label: "เว็บไซต์ร้าน" }] : []),
-    ...(qrOrdersVisible ? [{ href: "/qr-orders", label: "QR Order" }] : []),
+    ...(qrOrdersVisible ? [{ href: "/qr-orders", label: "ออเดอร์ QR" }] : []),
     ...(canManageQr ? [{ href: "/delivery", label: "เดลิเวอรี" }] : []),
     ...(onlineOrdersVisible ? [{ href: "/website/orders", label: "สั่งออนไลน์" }] : []),
     ...(musicRequestsVisible ? [{ href: "/music-requests", label: "ขอเพลง" }] : []),
@@ -179,7 +179,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         : []
     ),
     ...(can("settings.view") ? [{ href: "/settings", label: "ตั้งค่า" }] : []),
-    ...(can("system.manage") ? [{ href: "/system", label: "ระบบ (Platform)" }] : []),
+    ...(can("system.manage") ? [{ href: "/system", label: "ระบบ" }] : []),
   ];
   // Task 12/E: Ctrl+K palette — ชั้น 1 deterministic fuzzy search (no AI).
   const commandItems: CommandItem[] = [
@@ -214,32 +214,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
           )}
         </div>
         <SideNav items={navItems} />
-        <div className="border-t border-[var(--border)] p-3">
-          <div className="mb-3 flex min-w-0 items-center gap-2 rounded-[var(--radius-md)] p-2 hover:bg-[var(--surface-muted)]">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--tenant-primary-soft)] text-sm font-extrabold text-[var(--tenant-primary-strong)]">
-              {user.email?.slice(0, 1).toUpperCase() ?? "U"}
-            </span>
-            {/* tablet rail ซ่อนข้อความนี้ด้วย CSS (sr-only) — อีเมล/role ยังอ่านได้โดย screen reader */}
-            <div className="storeos-sidebar-label min-w-0">
-              <p className="truncate text-sm font-bold text-[var(--ink)]">{user.email}</p>
-              <p className="text-xs capitalize text-[var(--muted)]">{storeContext?.role ?? "user"}</p>
-            </div>
-          </div>
-          <form action={signOut}>
-            {/* tablet rail: ปุ่ม icon-only ต้องมี aria-label + tooltip (Design System v1 §5) */}
-            <SubmitButton
-              variant="secondary"
-              className="w-full text-xs"
-              aria-label="ออกจากระบบ"
-              title="ออกจากระบบ"
-            >
-              <span aria-hidden="true" className="storeos-sidebar-signout-icon">
-                ⏻
-              </span>
-              <span className="storeos-sidebar-label">ออกจากระบบ</span>
-            </SubmitButton>
-          </form>
-        </div>
+        <AccountMenu email={user.email ?? "ผู้ใช้"} role={storeContext.role} />
       </aside>
 
       <div className="storeos-main">
@@ -248,7 +223,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
             <TopbarTitle />
             <div className="page-kicker truncate">
               {storeContext
-                ? `${storeContext.storeName} · ${storeContext.role}`
+                ? `${storeContext.storeName} · ${roleLabel(storeContext.role)}`
                 : "ไม่มีร้านค้า — โปรดติดต่อผู้ดูแลระบบ"}
             </div>
           </div>
@@ -258,20 +233,6 @@ export default async function DashboardLayout({ children }: { children: ReactNod
             </span>
           )}
           <ConnectionBadge className="hidden sm:inline-flex" />
-          {/* มือถือ: เมนูล่างยาวต้องเลื่อนหา — มีคำขอค้างจึงบอกไว้บนหัว */}
-          {pendingApprovals > 0 && (
-            <Link href="/approvals" className="flex min-h-11 items-center gap-1.5 whitespace-nowrap text-xs font-bold text-[var(--ink)] md:hidden">
-              รออนุมัติ
-              <span className="rounded-full bg-red-600 px-1.5 leading-5 text-white">{pendingApprovals > 99 ? "99+" : pendingApprovals}</span>
-            </Link>
-          )}
-          {/* บนมือถือแถบข้างถูกซ่อน (hidden md:flex) ปุ่มออกจากระบบที่อยู่ในนั้นจึง
-              เข้าไม่ถึงเลย — แถบล่างมีแต่รายการเมนู จึงต้องมีทางออกตรงนี้ */}
-          <form action={signOut} className="md:hidden">
-            <SubmitButton variant="secondary" className="whitespace-nowrap text-xs">
-              ออกจากระบบ
-            </SubmitButton>
-          </form>
         </header>
         {stores.length > 1 && (
           <div className="shrink-0 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2 md:hidden">
@@ -281,9 +242,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         {setupNextStep && <SetupNextStepBar step={setupNextStep} />}
         {/* หน้าที่ไม่มีปุ่มข้างใน (เช่น ภาพรวม) ต้องเลื่อนด้วยคีย์บอร์ดได้ */}
         <main className="scroll-area" tabIndex={0}>{children}</main>
-        <nav className="shrink-0 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] md:hidden">
-          <SideNav items={navItems} orientation="horizontal" />
-        </nav>
+        <MobileNav items={navItems} role={storeContext.role} email={user.email ?? "ผู้ใช้"} />
       </div>
       <CommandPalette commands={commandItems} />
       <PushTokenRegistrar />

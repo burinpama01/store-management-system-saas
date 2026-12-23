@@ -46,7 +46,7 @@ describe("ไดอาล็อกต่ออายุเปิดเองเ�
   });
   it("ปิดไดอาล็อกแล้วมีปุ่มต่ออายุพร้อมราคาให้เปิดกลับ และไม่โชว์การ์ดขอใช้งาน Enterprise", () => {
     render(<BillingManager {...base} beamOrder={null} />);
-    fireEvent.click(screen.getByRole("button", { name: "ปิด dialog" }));
+    fireEvent.click(screen.getByRole("button", { name: "ปิดหน้าต่าง" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("คำขอใช้งาน Enterprise")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "ต่ออายุ Enterprise 199 บาท" }));

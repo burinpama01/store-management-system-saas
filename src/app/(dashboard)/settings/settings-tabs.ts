@@ -19,13 +19,13 @@ export function buildSettingsTabs(
   if (resolved.can("settings.manage_store")) {
     tabs.push(
       { href: "/settings/tables", label: "โต๊ะ & QR" },
-      { href: "/settings/kitchen", label: "Kitchen" },
+      { href: "/settings/kitchen", label: "ครัวและบาร์" },
       { href: "/settings/voice", label: "สั่งงานด้วยเสียง" },
       { href: "/settings/buffet", label: "บุฟเฟต์" },
       { href: "/settings/customer-display", label: "จอลูกค้า", featureKey: "customerDisplay" },
       { href: "/settings/ad-self-serve", label: "รับลงโฆษณา", featureKey: "adSelfServe" },
       { href: "/settings/payments", label: "ชำระเงินลูกค้า", featureKey: "byoPaymentGateway" },
-      { href: "/settings/integrations", label: "API", featureKey: "apiIntegration" },
+      { href: "/settings/integrations", label: "เชื่อมต่อ API", featureKey: "apiIntegration" },
       { href: "/settings/connect", label: "เดลิเวอรี (JDC)", featureKey: "apiIntegration" },
     );
   }
@@ -47,14 +47,14 @@ export function buildSettingsTabs(
   }
   if (resolved.can("settings.manage_store") || resolved.can("settings.manage_printer")) {
     tabs.push({ href: "/settings/receipt", label: "เครื่องพิมพ์" });
-    tabs.push({ href: "/settings/print-hub", label: "Print Hub" });
+    tabs.push({ href: "/settings/print-hub", label: "ตัวกลางพิมพ์ (Print Hub)" });
     tabs.push({ href: "/settings/devices", label: "อุปกรณ์นี้" });
   }
   if (resolved.can("billing.manage")) {
     tabs.push({ href: "/settings/billing", label: "แพ็กเกจ" });
   }
   if (resolved.can("notifications.manage")) {
-    tabs.push({ href: "/settings/notifications", label: "Notifications" });
+    tabs.push({ href: "/settings/notifications", label: "แจ้งเตือน" });
   }
 
   return tabs.filter((tab) => !tab.featureKey || canUseFeature(billingState, tab.featureKey));

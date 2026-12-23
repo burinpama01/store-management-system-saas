@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { QrCode } from "@/shared/components/ui/QrCode";
-import { Button } from "@/shared/components/ui";
+import { Button, ModalDialog } from "@/shared/components/ui";
 import { buildPromptPayPayload } from "@/modules/printing/promptpay-qr";
 import { printReceiptWithFallback } from "@/modules/printing/receipt-printer";
 import { DIRECT_PRINT_SEE_ALERT_MESSAGE, isDirectPrintFailedError } from "@/modules/printing/launcher-direct-print";
@@ -269,18 +269,19 @@ export function TableBillModal({
     });
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40" onClick={isPending ? undefined : onClose} />
-      <div className="relative flex max-h-[90vh] w-full max-w-md flex-col rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
-          <h2 className="text-base font-bold text-gray-900">
-            {selected ? `เช็คบิลรวมโต๊ะ ${selected.tableNumber}` : "เช็คบิลโต๊ะ (รวมทั้งโต๊ะ)"}
-          </h2>
-          <button onClick={onClose} className="min-h-9 min-w-9 text-gray-400">✕</button>
-        </div>
+  /** ระหว่างตัดชำระ ห้ามปิดหน้าต่าง (ผลการชำระต้องเห็นบนจอ) — ตอนโหลดรายการปิดได้ */
+  function closeIfIdle() {
+    if (!isPending || loading) onClose();
+  }
 
-        <div className="flex-1 overflow-y-auto p-4">
+  return createPortal(
+    <ModalDialog
+      open
+      size="sm"
+      title={selected ? `เช็คบิลรวมโต๊ะ ${selected.tableNumber}` : "เช็คบิลโต๊ะ (รวมทั้งโต๊ะ)"}
+      onClose={closeIfIdle}
+    >
+        <div>
           {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
           {notice && !selected && (
             <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>
@@ -517,8 +518,7 @@ export function TableBillModal({
             </ul>
           )}
         </div>
-      </div>
-    </div>,
+    </ModalDialog>,
     document.body,
   );
 }

@@ -60,7 +60,7 @@ describe("QR kitchen staff routing and notifications", () => {
     expect(board).toContain("ordersByTable");
     expect(board).toContain("itemsByStation");
     expect(board).toContain("ครัวนี้ยังไม่มีงาน");
-    expect(board).toContain("เลือก All stations เพื่อเปลี่ยนสถานะทั้งออร์เดอร์");
+    expect(board).toContain("เลือก “ทุกสถานี” เพื่อเปลี่ยนสถานะทั้งออร์เดอร์");
 
     const actions = read("src/app/(dashboard)/qr-orders/actions.ts");
     expect(actions).toContain("resolveKitchenStationScope(ctx.storeId, user.id, ctx.role)).canSeeAll");

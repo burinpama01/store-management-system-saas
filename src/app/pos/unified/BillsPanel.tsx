@@ -29,7 +29,7 @@ type SettleMethod = "cash" | "qr_promptpay" | "other";
 
 const METHOD_LABEL: Record<SettleMethod, string> = {
   cash: "เงินสด",
-  qr_promptpay: "QR PromptPay",
+  qr_promptpay: "QR พร้อมเพย์",
   other: "อื่น ๆ",
 };
 
@@ -337,7 +337,7 @@ export function BillsPanel({ selectedTable }: BillsPanelProps) {
                     }}
                     className="mt-1 min-h-11 rounded-md border border-gray-300 px-2 py-2 text-sm"
                   >
-                    <option value="qr_promptpay">QR PromptPay</option>
+                    <option value="qr_promptpay">QR พร้อมเพย์</option>
                     <option value="cash">เงินสด</option>
                     <option value="other">อื่น ๆ</option>
                   </select>

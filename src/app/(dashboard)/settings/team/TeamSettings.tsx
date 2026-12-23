@@ -5,6 +5,7 @@ import { useState } from "react";
 import { isRoleLockedPermission } from "@/modules/auth/permission-resolver";
 import type { MemberWithEmail } from "@/modules/settings/repository";
 import type { PermissionKey, Role } from "@/modules/tenants/types";
+import { ROLE_LABELS } from "@/shared/labels/roles";
 import { ROLE_DEFAULT_PERMISSIONS } from "@/modules/tenants/types";
 import { ConfirmDialog } from "@/shared/components/ui/ConfirmDialog";
 import {
@@ -43,15 +44,6 @@ const ALL_PERMISSIONS: Array<{ key: PermissionKey; label: string }> = [
 const ROLES: Role[] = ["super_admin", "owner", "admin", "manager", "cashier", "staff"];
 const PLATFORM_ROLES: Role[] = ["super_admin"];
 const PLATFORM_PERMISSIONS: PermissionKey[] = ["organizations.manage", "system.manage"];
-
-const ROLE_LABELS: Record<Role, string> = {
-  super_admin: "Super Admin",
-  owner: "Owner",
-  admin: "Admin",
-  manager: "Manager",
-  cashier: "Cashier",
-  staff: "Staff",
-};
 
 function getEffectivePermissions(member: MemberWithEmail): Set<PermissionKey> {
   const effective = new Set<PermissionKey>(ROLE_DEFAULT_PERMISSIONS[member.role]);

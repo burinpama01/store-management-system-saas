@@ -7,6 +7,7 @@ import {
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getStore } from "@/modules/stores/repository";
 import { StoreSettingsForm } from "./StoreSettingsForm";
+import { AccountDeletionPanel } from "./AccountDeletionPanel";
 import { ServiceButtonsEditor } from "./ServiceButtonsEditor";
 import { pageMetadata } from "@/shared/navigation/page-titles";
 
@@ -46,6 +47,7 @@ export default async function StoreSettingsPage() {
           canEdit={canEdit}
         />
       )}
+      <AccountDeletionPanel />
     </div>
   );
 }

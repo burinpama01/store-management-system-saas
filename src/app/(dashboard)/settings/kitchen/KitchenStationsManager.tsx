@@ -127,9 +127,9 @@ export function KitchenStationsManager({
       <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-gray-950">Kitchen stations</h2>
+            <h2 className="text-lg font-semibold text-gray-950">สถานีครัวและบาร์</h2>
             <p className="mt-1 text-sm text-gray-500">
-              Route QR order items to preparation areas for this store.
+              แบ่งรายการอาหารไปยังจุดที่ทำ เช่น ครัวร้อน บาร์น้ำ
             </p>
           </div>
           <button
@@ -140,7 +140,7 @@ export function KitchenStationsManager({
               setShowForm((value) => !value);
             }}
           >
-            {showForm ? "Close" : "Add station"}
+            {showForm ? "ปิด" : "เพิ่มสถานี"}
           </button>
         </div>
 
@@ -150,18 +150,18 @@ export function KitchenStationsManager({
           <form action={handleStationSubmit} className="mt-4 grid gap-3 rounded-lg border border-gray-200 p-4 md:grid-cols-3">
             <input type="hidden" name="id" value={formStation?.id ?? ""} />
             <label className="space-y-1 md:col-span-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Name</span>
+              <span className="text-xs font-semibold text-gray-500">ชื่อสถานี</span>
               <input
                 className="form-input"
                 name="name"
                 defaultValue={formStation?.name ?? ""}
                 maxLength={80}
                 required
-                placeholder="Hot kitchen"
+                placeholder="เช่น ครัวร้อน"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Sort</span>
+              <span className="text-xs font-semibold text-gray-500">ลำดับ</span>
               <input
                 className="form-input"
                 name="sortOrder"
@@ -172,16 +172,16 @@ export function KitchenStationsManager({
               />
             </label>
             <label className="space-y-1 md:col-span-2">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Description</span>
+              <span className="text-xs font-semibold text-gray-500">รายละเอียด</span>
               <input
                 className="form-input"
                 name="description"
                 defaultValue={formStation?.description ?? ""}
-                placeholder="Optional notes for staff"
+                placeholder="ข้อความถึงพนักงาน (ไม่บังคับ)"
               />
             </label>
             <label className="space-y-1">
-              <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">เครื่องพิมพ์ตั๋ว</span>
+              <span className="text-xs font-semibold text-gray-500">เครื่องพิมพ์ตั๋ว</span>
               <select className="form-input" name="printerId" defaultValue={formStation?.printerId ?? ""}>
                 <option value="">— ไม่พิมพ์อัตโนมัติ —</option>
                 {printers.map((printer) => (
@@ -193,7 +193,7 @@ export function KitchenStationsManager({
             </label>
             <div className="flex gap-2 md:col-span-3">
               <Button variant="primary" type="submit" loading={isPending}>
-                Save station
+                บันทึกสถานี
               </Button>
               {formStation && (
                 <button
@@ -204,7 +204,7 @@ export function KitchenStationsManager({
                     setShowForm(false);
                   }}
                 >
-                  Cancel
+                  ยกเลิก
                 </button>
               )}
             </div>
@@ -213,7 +213,7 @@ export function KitchenStationsManager({
 
         <div className="mt-4 overflow-hidden rounded-lg border border-gray-200">
           {stations.length === 0 ? (
-            <div className="p-4 text-sm text-gray-500">No kitchen station yet.</div>
+            <div className="p-4 text-sm text-gray-500">ยังไม่มีสถานีครัว</div>
           ) : (
             <div className="divide-y divide-gray-100">
               {stations.map((station) => {
@@ -224,11 +224,11 @@ export function KitchenStationsManager({
                     <div className="flex items-center gap-2">
                       <p className="font-semibold text-gray-900">{station.name}</p>
                       <span className={station.isActive ? "badge badge-success" : "badge"}>
-                        {station.isActive ? "Active" : "Inactive"}
+                        {station.isActive ? "ใช้งาน" : "ปิดใช้งาน"}
                       </span>
                     </div>
                     <p className="text-sm text-gray-500">
-                      {station.description || "No description"} · sort {station.sortOrder}
+                      {station.description || "ไม่มีรายละเอียด"} · ลำดับ {station.sortOrder}
                     </p>
                     <p className="text-xs text-gray-500">
                       เครื่องพิมพ์:{" "}
@@ -247,7 +247,7 @@ export function KitchenStationsManager({
                           setShowForm(true);
                         }}
                       >
-                        Edit
+                        แก้ไข
                       </button>
                     )}
                     {station.isActive && (
@@ -256,7 +256,7 @@ export function KitchenStationsManager({
                         onClick={() => handleDelete(station.id)}
                         loading={isPending}
                       >
-                        Disable
+                        ปิดใช้งาน
                       </Button>
                     )}
                   </div>
@@ -266,15 +266,15 @@ export function KitchenStationsManager({
                       className="space-y-3 rounded-lg border border-gray-100 bg-gray-50 p-3 lg:col-span-2"
                     >
                       <div>
-                        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+                        <p className="text-xs font-semibold text-gray-500">
                           ผู้รับผิดชอบครัวนี้
                         </p>
                         <p className="mt-1 text-xs text-gray-500">
-                          เลือก Staff, Cashier หรือ Manager ได้หลายคนต่อครัว โดย Staff จะเห็นเฉพาะครัวที่ได้รับมอบหมาย
+                          เลือกพนักงาน แคชเชียร์ หรือผู้จัดการได้หลายคนต่อสถานี พนักงานจะเห็นเฉพาะครัวที่ได้รับมอบหมาย
                         </p>
                       </div>
                       {staffMembers.length === 0 ? (
-                        <p className="text-sm text-gray-500">ไม่พบสมาชิก Staff, Cashier หรือ Manager ที่เข้าร่วมร้านแล้ว</p>
+                        <p className="text-sm text-gray-500">ยังไม่มีพนักงาน แคชเชียร์ หรือผู้จัดการที่เข้าร่วมร้าน</p>
                       ) : (
                         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                           {staffMembers.map((member) => (
@@ -310,16 +310,16 @@ export function KitchenStationsManager({
       <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-gray-950">Product routing</h2>
+            <h2 className="text-lg font-semibold text-gray-950">สินค้าทำที่สถานีไหน</h2>
             <p className="mt-1 text-sm text-gray-500">
-              Assign QR menu items to the station that should prepare them.
+              เลือกสถานีที่ทำแต่ละเมนู ตั๋วครัวจะไปออกที่สถานีนั้น
             </p>
           </div>
         </div>
 
         <div className="mt-4 overflow-hidden rounded-lg border border-gray-200">
           {products.length === 0 ? (
-            <div className="p-4 text-sm text-gray-500">No products found.</div>
+            <div className="p-4 text-sm text-gray-500">ยังไม่มีสินค้า</div>
           ) : (
             <div className="divide-y divide-gray-100">
               {products.map((product) => {
@@ -331,8 +331,8 @@ export function KitchenStationsManager({
                     <div>
                       <p className="font-medium text-gray-900">{product.name}</p>
                       <p className="text-sm text-gray-500">
-                        {product.availableForQr ? "QR enabled" : "QR disabled"} ·{" "}
-                        {assigned?.name ?? "Unassigned"}
+                        {product.availableForQr ? "ขายผ่าน QR" : "ไม่ขายผ่าน QR"} ·{" "}
+                        {assigned?.name ?? "ยังไม่เลือกสถานี"}
                       </p>
                     </div>
                     <select
@@ -342,7 +342,7 @@ export function KitchenStationsManager({
                       onChange={(event) => handleAssign(product.id, event.target.value)}
                       disabled={isPending}
                     >
-                      <option value="">Unassigned</option>
+                      <option value="">ยังไม่เลือกสถานี</option>
                       {activeStations.map((station) => (
                         <option key={station.id} value={station.id}>
                           {station.name}

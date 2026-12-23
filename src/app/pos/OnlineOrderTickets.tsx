@@ -22,6 +22,7 @@ import {
   type OnlineOrderVM,
 } from "../(dashboard)/website/orders/actions";
 
+import { useDialogLayer } from "@/shared/components/ui/useDialogLayer";
 import { ONLINE_ORDER_REFRESH_EVENT } from "./online-order-events";
 
 /** สถานะที่ยังต้องอยู่ในแถบตั๋ว (รอรับ → ก่อนสำเร็จ) */
@@ -204,6 +205,11 @@ export function OnlineOrderTicketDialog({
   const [pickingCod, setPickingCod] = useState(false);
   const [beamOpen, setBeamOpen] = useState(false);
   const isCod = order.paymentMethod === "cod";
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // แผงเลือกคนส่ง/วิธีรับเงิน/QR เป็นชั้นของตัวเอง — Esc ปิดชั้นนั้นก่อนแล้วค่อยถึงตั๋ว
+  useDialogLayer(true, dialogRef, () => {
+    if (!busy) onClose();
+  });
 
   const printKitchen = async (orderId: string, billNumber: string) =>
     printKitchenForOrder(orderId, { ...print, billNumber, fulfillment: order.fulfillment }).catch(() => "พิมพ์ตั๋วครัวไม่สำเร็จ");
@@ -291,7 +297,7 @@ export function OnlineOrderTicketDialog({
   const undoTo = billPending ? null : undoStatus(order.status, order.fulfillment);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`ออเดอร์ออนไลน์ ${order.orderCode}`}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`ออเดอร์ออนไลน์ ${order.orderCode}`}>
       <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>

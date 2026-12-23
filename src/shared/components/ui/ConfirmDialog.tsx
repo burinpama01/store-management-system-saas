@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useId, useRef } from "react";
 import { Button } from "./Button";
+import { useDialogLayer } from "./useDialogLayer";
 
 interface Props {
   open: boolean;
@@ -28,21 +29,9 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }: Props) {
-  const cancelRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (open) cancelRef.current?.focus();
-  }, [open]);
-
-  // Trap Escape key
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [open, onCancel]);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogLayer(open, dialogRef, onCancel);
 
   if (!open) return null;
 
@@ -51,7 +40,7 @@ export function ConfirmDialog({
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="confirm-title"
+      aria-labelledby={titleId}
     >
       {/* Backdrop */}
       <div
@@ -61,15 +50,16 @@ export function ConfirmDialog({
       />
 
       {/* Panel */}
-      <div className="relative bg-white rounded-lg shadow-lg w-full max-w-sm p-5">
-        <h2 id="confirm-title" className="text-sm font-semibold text-gray-900 mb-1">
+      <div ref={dialogRef} tabIndex={-1} className="relative bg-white rounded-lg shadow-lg w-full max-w-sm p-5">
+        <h2 id={titleId} className="text-sm font-semibold text-gray-900 mb-1">
           {title}
         </h2>
         <p className="mb-5 max-h-[50vh] overflow-y-auto whitespace-pre-line text-sm text-gray-600">{message}</p>
 
         <div className="flex justify-end gap-2">
           <button
-            ref={cancelRef}
+            type="button"
+            data-autofocus
             onClick={onCancel}
             className="btn-secondary"
           >

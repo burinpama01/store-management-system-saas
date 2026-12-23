@@ -18,7 +18,7 @@ import type { SelfInfoRequestView } from "@/modules/hr/self-info-repository";
 import { SelfInfoSummary } from "./SelfInfoSummary";
 import { SelfInfoRequests } from "./SelfInfoRequests";
 import type { PayrollLine } from "@/modules/hr/payroll";
-import type { Role } from "@/modules/tenants/types";
+import { ROLE_LABELS } from "@/shared/labels/roles";
 import {
   saveEmployeeProfileAction,
   addStaffMemberAction,
@@ -89,15 +89,6 @@ interface Props {
   canAddStaff: boolean;
   advanced: StaffAdvancedProps;
 }
-
-const ROLE_LABELS: Record<Role, string> = {
-  super_admin: "Super Admin",
-  owner: "Owner",
-  admin: "Admin",
-  manager: "Manager",
-  cashier: "Cashier",
-  staff: "Staff",
-};
 
 function fmt(amount: number, currency: string): string {
   return new Intl.NumberFormat("th-TH", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount);
@@ -231,10 +222,9 @@ export function StaffManager({
                   <label className="text-xs font-medium text-gray-600">
                     บทบาท
                     <select name="role" defaultValue="staff" className="mt-1 w-full min-h-11 rounded-lg border border-gray-300 px-3 text-sm">
-                      <option value="staff">Staff</option>
-                      <option value="cashier">Cashier</option>
-                      <option value="manager">Manager</option>
-                      <option value="admin">Admin</option>
+                      {(["staff", "cashier", "manager", "admin"] as const).map((role) => (
+                        <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+                      ))}
                     </select>
                   </label>
                   <div className="flex items-end">

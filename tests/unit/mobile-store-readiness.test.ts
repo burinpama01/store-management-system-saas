@@ -59,13 +59,18 @@ describe("mobile store submission readiness", () => {
 
   it("discloses mobile data use and exposes deletion guidance inside settings", () => {
     const privacy = source("src/app/(legal)/privacy-policy/page.tsx");
-    const settingsNav = source("src/app/(dashboard)/settings/SettingsNav.tsx");
+    const storePage = source("src/app/(dashboard)/settings/store/page.tsx");
+    const deletionPanel = source("src/app/(dashboard)/settings/store/AccountDeletionPanel.tsx");
+    const accountMenu = source("src/shared/components/AccountMenu.tsx");
 
     expect(privacy).toContain("Firebase");
     expect(privacy).toContain("ตำแหน่ง");
     expect(privacy).toContain("Bluetooth");
     expect(privacy).toContain("รูปเมนู");
     expect(privacy).toContain("โทเคนอุปกรณ์");
-    expect(settingsNav).toContain('href="/account-deletion"');
+    expect(storePage).toContain("<AccountDeletionPanel />");
+    expect(deletionPanel).toContain('href="/account-deletion"');
+    // บทบาทที่ไม่มีสิทธิ์หน้าร้านค้าเข้าถึงจากเมนูบัญชี
+    expect(accountMenu).toContain('href="/account-deletion"');
   });
 });

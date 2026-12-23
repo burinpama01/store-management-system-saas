@@ -12,7 +12,7 @@ import {
   requestMemberOtpAction,
   verifyMemberOtpAction,
 } from "./actions";
-import { Button } from "@/shared/components/ui";
+import { Button, ModalDialog } from "@/shared/components/ui";
 import { MemberRedeemCodeCard } from "./MemberRedeemCodeCard";
 import { MemberPassesCard } from "./MemberPassesCard";
 import type { MemberPassesView } from "@/modules/prepaid-passes/member-portal";
@@ -787,13 +787,9 @@ export function MemberPortal({
       )}
 
       {voucher && (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
-          onClick={closeVoucher}
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-xl" onClick={(event) => event.stopPropagation()}>
-            <p className="text-3xl">🎉</p>
-            <h3 className="mt-2 text-lg font-bold text-[var(--foreground)]">แลกสำเร็จ!</h3>
+        <ModalDialog open size="sm" title="แลกสำเร็จ!" onClose={closeVoucher}>
+          <div className="text-center">
+            <p aria-hidden="true" className="text-3xl">🎉</p>
             <p className="mt-1 text-sm text-[var(--muted)]">{voucher.rewardName}</p>
             <p className="mt-4 text-xs font-semibold uppercase text-[var(--muted)]">โค้ดแลกรับ</p>
             <p className="mt-1 select-all rounded-lg border-2 border-dashed border-[var(--border)] bg-[var(--surface-muted)] py-3 text-2xl font-black tracking-widest text-[var(--foreground)]">
@@ -809,18 +805,14 @@ export function MemberPortal({
               เสร็จสิ้น
             </Button>
           </div>
-        </div>
+        </ModalDialog>
       )}
 
       {detail && (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
-          onClick={() => setDetail(null)}
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl" onClick={(event) => event.stopPropagation()}>
-            <div className="flex items-start justify-between gap-3">
-              <h3 className="text-lg font-bold text-[var(--foreground)]">{detail.rewardName}</h3>
-              <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${redemptionStatusBadge(detail).className}`}>
+        <ModalDialog open size="sm" title={detail.rewardName} onClose={() => setDetail(null)}>
+          <div>
+            <div className="flex">
+              <span className={` rounded-full border px-2 py-0.5 text-[11px] font-semibold ${redemptionStatusBadge(detail).className}`}>
                 {redemptionStatusBadge(detail).label}
               </span>
             </div>
@@ -862,7 +854,7 @@ export function MemberPortal({
               ปิด
             </Button>
           </div>
-        </div>
+        </ModalDialog>
       )}
     </main>
   );

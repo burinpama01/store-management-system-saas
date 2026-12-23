@@ -6,7 +6,7 @@ import { getTableQrSlipAction, listTablesForOpenAction, openTableAction, closeTa
 import { selectHubReceiptPrinter } from "@/modules/printing/receipt-printer";
 import { enqueueReceiptPrintJob } from "@/modules/printing/network-print-client";
 import { buildTableQrReceiptData } from "@/modules/printing/table-qr-slip";
-import { Button, useConfirm } from "@/shared/components/ui";
+import { Button, ModalDialog, useConfirm } from "@/shared/components/ui";
 import type { SavedOrderTicket } from "@/modules/pos/types";
 import { tableDisplayName } from "@/shared/utils/table-name";
 
@@ -122,16 +122,16 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
     });
   }
 
+  /** ระหว่างเปิด/ปิดโต๊ะ ห้ามปิดหน้าต่าง — ตอนโหลดรายการปิดได้ */
+  function closeIfIdle() {
+    if (!isPending || loading) onClose();
+  }
+
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40" onClick={isPending ? undefined : onClose} />
-      <div className="relative flex max-h-[90vh] w-full max-w-md flex-col rounded-2xl bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
-          <h2 className="text-base font-bold text-gray-900">เปิดโต๊ะ (à la carte)</h2>
-          <button onClick={onClose} className="min-h-9 min-w-9 text-gray-400">✕</button>
-        </div>
-        <div className="border-b border-gray-100 px-4 py-2">
-          <label className="flex items-center gap-2 text-sm text-gray-700">
+    <>
+      <ModalDialog open size="sm" title="เปิดโต๊ะ" onClose={closeIfIdle}>
+        <div className="border-b border-gray-100 pb-2">
+          <label className="flex min-h-11 items-center gap-2 text-sm text-gray-700">
             <input
               type="checkbox"
               checked={noExpiry}
@@ -141,7 +141,7 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
             เปิดโต๊ะแบบไม่จับเวลา (ไม่ตั้งเวลาหมดอายุ)
           </label>
         </div>
-        <div className="flex-1 overflow-y-auto p-4">
+        <div>
           {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
           {notice && <p className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
           {loading ? (
@@ -167,7 +167,7 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
                             <button
                               onClick={() => onOpenBill(t.id, tableDisplayName(t))}
                               disabled={isPending}
-                              className="min-h-9 flex-1 rounded-md border border-teal-300 bg-teal-50 px-2 text-xs font-semibold text-teal-700 hover:bg-teal-100 disabled:opacity-50"
+                              className="min-h-11 flex-1 rounded-md border border-teal-300 bg-teal-50 px-2 text-xs font-semibold text-teal-700 hover:bg-teal-100 disabled:opacity-50"
                             >
                               เปิดบิล
                             </button>
@@ -176,9 +176,9 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
                             <button
                               onClick={() => onAddItems(t.id, tableDisplayName(t))}
                               disabled={isPending}
-                              className="min-h-9 flex-1 rounded-md border border-orange-300 bg-orange-50 px-2 text-xs font-semibold text-orange-700 hover:bg-orange-100 disabled:opacity-50"
+                              className="min-h-11 flex-1 rounded-md border border-orange-300 bg-orange-50 px-2 text-xs font-semibold text-orange-700 hover:bg-orange-100 disabled:opacity-50"
                             >
-                              ➕ เพิ่มรายการ
+                              เพิ่มรายการ
                             </button>
                           )}
                         </div>
@@ -188,7 +188,7 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
                           href={`/table-receipt?tableId=${t.id}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="btn-secondary min-h-9 flex-1 text-center text-xs"
+                          className="btn-secondary min-h-11 flex-1 text-center text-xs"
                         >
                           ใบ/QR
                         </a>
@@ -199,16 +199,16 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
                               onClose();
                             }}
                             disabled={isPending}
-                            className="min-h-9 px-2 text-xs text-teal-600"
+                            className="min-h-11 px-2 text-xs text-teal-600"
                           >
                             ใช้กับตั๋ว
                           </button>
                         )}
-                        <Button onClick={() => close(t)} loading={isPending} className="min-h-9 px-2 text-xs text-red-600">ปิด</Button>
+                        <Button onClick={() => close(t)} loading={isPending} className="min-h-11 px-2 text-xs text-red-600">ปิด</Button>
                       </div>
                     </>
                   ) : (
-                    <Button variant="primary" onClick={() => open(t)} loading={isPending} className="mt-2 min-h-9 w-full text-xs">
+                    <Button variant="primary" onClick={() => open(t)} loading={isPending} className="mt-2 min-h-11 w-full text-xs">
                       เปิดโต๊ะ + พิมพ์ QR
                     </Button>
                   )}
@@ -217,10 +217,9 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
             </ul>
           )}
         </div>
-      </div>
-
+      </ModalDialog>
       {confirmDialog}
-    </div>,
+    </>,
     document.body,
   );
 }

@@ -70,7 +70,7 @@ export default async function DashboardPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">ภาพรวมวันนี้</h1>
-          <p className="page-kicker">ยอดขาย เงินสด และสถานะหน้าร้านแบบ real-time สำหรับทีมปฏิบัติการ</p>
+          <p className="page-kicker">ยอดขาย เงินสด และสถานะหน้าร้านตอนนี้</p>
         </div>
         {cashSession.error ? null : cashSession.data ? (
           <span className="badge badge-success shrink-0">
@@ -115,7 +115,7 @@ export default async function DashboardPage() {
         <KpiCard
           label="ยอดขายเงินโอน"
           value={`฿${fmt(transferSalesToday)}`}
-          sub="QR PromptPay / โอนเงิน"
+          sub="QR พร้อมเพย์ / โอนเงิน"
           accent="var(--cat-cold)"
         />
         <KpiCard
@@ -144,7 +144,6 @@ export default async function DashboardPage() {
           <div className="panel-header">
             <div>
               <h2 className="panel-title">สินค้าขายดีวันนี้</h2>
-              <p className="label-muted">Top products</p>
             </div>
             <span className="badge badge-brand">วันนี้</span>
           </div>
@@ -182,12 +181,11 @@ export default async function DashboardPage() {
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
               <h2 className="panel-title">สถานะหน้าร้าน</h2>
-              <p className="label-muted">Operational pulse</p>
             </div>
           </div>
           <div className="space-y-3">
             <StatusRow
-              label="QR Order"
+              label="ออเดอร์ QR"
               value={`${todaySales.qrOrderCount} รายการ${todaySales.tableBillCount > 0 ? ` (บิลรวมโต๊ะ ${todaySales.tableBillCount})` : ""}`}
               color="var(--cat-cold)"
             />

@@ -15,7 +15,7 @@ import { Button } from "@/shared/components/ui";
 
 const METHOD_LABEL: Record<string, string> = {
   cash: "เงินสด",
-  qr_promptpay: "QR PromptPay",
+  qr_promptpay: "QR พร้อมเพย์",
   credit_card: "บัตรเครดิต",
   bank_transfer: "โอนเงิน",
   other: "อื่นๆ",
@@ -141,7 +141,7 @@ export function ReportsManager({
             <SummaryCard label="ค่าเฉลี่ย/ออร์เดอร์" value={`฿${fmt(salesSummary.avgOrderValue)}`} color="text-gray-700" />
             <SummaryCard label="POS" value={String(salesSummary.posOrderCount)} sub={`฿${fmt(salesSummary.posRevenue)}`} color="text-blue-600" />
             <SummaryCard
-              label="QR Orders"
+              label="ออเดอร์ QR"
               value={String(salesSummary.qrOrderCount)}
               sub={
                 salesSummary.tableBillCount > 0

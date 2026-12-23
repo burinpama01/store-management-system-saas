@@ -82,14 +82,10 @@ describe("UX/UI regression guards", () => {
     expect(css).toContain("@media (min-width: 1280px)");
     expect(css).toContain("grid-template-columns: 256px minmax(0, 1fr)");
 
-    // ป้ายชื่อถูกซ่อนด้วย CSS บน tablet แต่ข้อความยังอยู่ใน DOM เพื่อ accessible name
-    expect(shell).toContain("storeos-sidebar-label");
-    expect(sidenav).toContain("storeos-sidebar-label");
-
-    // icon-only บน tablet ต้องมี tooltip + aria-label (Design System v1 §5)
-    expect(shell).toContain('aria-label="ออกจากระบบ"');
-    expect(shell).toContain('title="ออกจากระบบ"');
-    expect(sidenav).toContain("title={item.label}");
+    // แถบแท็บเล็ต = ไอคอนพร้อมชื่อกลุ่ม (โครงเมนูแบบ A) — พฤติกรรมทดสอบใน ux-round7-navigation
+    expect(shell).toContain("<SideNav items={navItems}");
+    expect(sidenav).toContain("function TabletRail");
+    expect(sidenav).toContain("function DesktopNav");
   });
 
   it("POS shell stacks cart and catalog on narrow screens", () => {
@@ -398,13 +394,13 @@ describe("UX/UI regression guards", () => {
 
     expect(page).toContain("getPlanFeatures");
     expect(page).toContain("canManageCatalog");
-    expect(source).toContain("Catalog Workbench");
+    expect(source).toContain("<RoleCapabilityBar");
     expect(source).toContain("RoleCapabilityBar");
     expect(source).toContain("ImageUpload");
     expect(source).toContain('name="imageUrl"');
     expect(source).toContain("ProductImage");
-    expect(source).toContain("QR Ordering ถูกล็อกตามแพ็กเกจ");
-    expect(source).toContain("โหมดอ่านอย่างเดียวสำหรับ role นี้");
+    expect(source).toContain("การสั่งผ่าน QR ถูกล็อกตามแพ็กเกจ");
+    expect(source).toContain("บทบาทนี้ดูได้อย่างเดียว");
   });
 
   it("catalog product grid fills by card width (2 cols on phones) like POS", () => {
@@ -429,12 +425,8 @@ describe("UX/UI regression guards", () => {
     expect(dialog).toContain("role=\"dialog\"");
     expect(dialog).toContain("aria-modal=\"true\"");
     expect(dialog).toContain("fixed inset-0 z-50");
-    expect(dialog).toContain("onClick={onClose}");
     expect(dialog).toContain("dialogRef");
-    expect(dialog).toContain("lastFocusedElementRef");
-    expect(dialog).toContain("focusableSelectors");
-    expect(dialog).toContain("event.key !== \"Tab\"");
-    expect(dialog).toContain("lastFocusedElementRef.current?.focus()");
+    expect(dialog).toContain("useDialogLayer(open, dialogRef");
     expect(dialog).toContain("tabIndex={-1}");
     expect(source).not.toContain("w-80 shrink-0 border-l border-gray-200");
     expect(source).toContain("<ModalDialog");
@@ -637,7 +629,7 @@ describe("UX/UI regression guards", () => {
     const source = read("src/app/pos/PosTerminal.tsx");
 
     expect(source).toContain("const filteredProducts = useMemo(");
-    expect(source).toContain("[products, selectedCategoryId, dineInTable]");
+    expect(source).toContain("[sellableProducts, selectedCategoryId, searchText]");
     expect(source).toContain("const PosProductTile = memo(");
   });
 
@@ -864,7 +856,7 @@ describe("UX/UI regression guards", () => {
     expect(page).toContain("canUseQrOrdering");
     expect(page).toContain("canUseBuffet");
     expect(form).toContain("canUseQrOrdering");
-    expect(form).toContain("QR Ordering ถูกจำกัดตามแพ็กเกจ");
+    expect(form).toContain("การสั่งผ่าน QR ถูกจำกัดตามแพ็กเกจ");
     expect(actions).toContain("getPlanFeatures");
     expect(actions).toContain("features.qrOrdering");
     expect(actions).toContain("features.buffetManagement");
@@ -1038,11 +1030,11 @@ describe("UX/UI regression guards", () => {
 
     // แถบข้าง (ที่มีปุ่มออกจากระบบเดิม) ถูกซ่อนบนมือถือ
     expect(layout).toContain('className="storeos-sidebar hidden md:flex"');
-    // แถบล่างบนมือถือมีแต่รายการเมนู ไม่มีทางออกจากระบบ
-    expect(layout).toContain('<SideNav items={navItems} orientation="horizontal" />');
-    // จึงต้องมีปุ่มออกจากระบบเฉพาะมือถือบนแถบบน
-    expect(layout).toContain('<form action={signOut} className="md:hidden">');
-    expect(layout.match(/ออกจากระบบ/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+    // ออกจากระบบบนมือถืออยู่ในแผ่น "เพิ่มเติม" ไม่ใช่บนแถบบนที่แตะพลาดง่าย (UX-18)
+    expect(layout).toContain("<MobileNav items={navItems}");
+    expect(layout).not.toContain("signOut");
+    expect(read("src/shared/components/MobileNav.tsx")).toContain("<AccountLinks");
+    expect(read("src/shared/components/AccountMenu.tsx")).toContain("action={signOut}");
   });
 
   it("staff HR policy save gives visible feedback and explains monthly absent penalty", () => {

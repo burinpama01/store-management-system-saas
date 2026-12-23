@@ -1,5 +1,6 @@
 "use client";
 
+import { roleLabel } from "@/shared/labels/roles";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { validateTemplateInput } from "@/modules/operations/rules";
@@ -142,7 +143,7 @@ export function TemplateEditor({
                       : form.assigneeUserIds.filter((id) => id !== member.userId),
                   })} />
                 <span className="min-w-0 truncate">{member.label}</span>
-                <span className="ml-auto text-[11px] text-gray-500">{member.role}</span>
+                <span className="ml-auto text-[11px] text-gray-500">{roleLabel(member.role)}</span>
               </label>
             ))}
           </div>

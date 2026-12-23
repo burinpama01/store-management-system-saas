@@ -2,8 +2,9 @@
 
 // R2: เลือกคนส่งตอนกด "ออกไปส่ง" (ออเดอร์ออนไลน์ส่งถึงบ้าน) — ใช้ทั้งตั๋วใน POS และหน้า สั่งออนไลน์
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { computeRiderPay } from "@/modules/online-orders/core";
+import { useDialogLayer } from "@/shared/components/ui/useDialogLayer";
 import { listRiderCandidatesAction } from "./actions";
 
 const baht = (n: number) => `฿${n.toLocaleString("th-TH", { maximumFractionDigits: 2 })}`;
@@ -23,6 +24,10 @@ export function RiderPicker({
   onPick: (riderUserId: string) => void;
   onClose: () => void;
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useDialogLayer(true, dialogRef, () => {
+    if (!busy) onClose();
+  });
   const [state, setState] = useState<Awaited<ReturnType<typeof listRiderCandidatesAction>> | null>(null);
 
   useEffect(() => {
@@ -43,7 +48,7 @@ export function RiderPicker({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`เลือกคนส่ง ${orderCode}`}>
-      <div className="max-h-[85dvh] w-full max-w-sm overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl">
+      <div ref={dialogRef} tabIndex={-1} className="max-h-[85dvh] w-full max-w-sm overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-base font-bold text-gray-900">ใครไปส่ง {orderCode}?</p>

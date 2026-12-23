@@ -52,7 +52,7 @@ describe("ไดอาล็อกต่ออายุ Enterprise", () => {
 
   it("ปุ่มปิดเป็นการปิดเฉย ๆ ไม่พาไปเปลี่ยนแพ็กเกจ", () => {
     render(<EnterpriseRenewalDialog {...props} initialOrder={null} />);
-    fireEvent.click(screen.getByRole("button", { name: "ปิด dialog" }));
+    fireEvent.click(screen.getByRole("button", { name: "ปิดหน้าต่าง" }));
     expect(props.onClose).toHaveBeenCalled();
     expect(props.onChangePackage).not.toHaveBeenCalled();
   });

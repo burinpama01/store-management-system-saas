@@ -297,7 +297,7 @@ describe("stock pool inline workflow", () => {
     const repository = readFileSync(join(root, "src/modules/stock/pool-repository.ts"), "utf8");
     const page = readFileSync(join(root, "src/app/(dashboard)/stock/page.tsx"), "utf8");
     const dialog = readFileSync(join(root, "src/app/(dashboard)/stock/AddStockDialog.tsx"), "utf8");
-    const modal = readFileSync(join(root, "src/shared/components/ui/ModalDialog.tsx"), "utf8");
+    const modal = readFileSync(join(root, "src/shared/components/ui/useDialogLayer.ts"), "utf8");
     const linkFunction = repository.slice(repository.indexOf("export async function listStockPoolLinks"), repository.indexOf("export async function createStockPoolAndLinkVariant"));
 
     expect(linkFunction).toContain("variantIds");
@@ -308,6 +308,6 @@ describe("stock pool inline workflow", () => {
     expect(page).not.toContain("listStockPoolLinks(ctx.storeId, poolIds)");
     expect(dialog).toContain("stepFocusRef");
     expect(dialog).toContain("tabIndex={-1}");
-    expect(modal).toContain("!dialogRef.current?.contains(document.activeElement)");
+    expect(modal).toContain("!dialog?.contains(document.activeElement)");
   });
 });

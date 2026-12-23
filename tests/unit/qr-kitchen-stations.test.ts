@@ -59,7 +59,7 @@ describe("QR kitchen stations", () => {
     expect(exists("src/app/(dashboard)/settings/kitchen/KitchenStationsManager.tsx")).toBe(true);
 
     const layout = read("src/app/(dashboard)/settings/settings-tabs.ts");
-    expect(layout).toContain("{ href: \"/settings/kitchen\", label: \"Kitchen\" }");
+    expect(layout).toContain("{ href: \"/settings/kitchen\", label: \"ครัวและบาร์\" }");
 
     const page = read("src/app/(dashboard)/settings/kitchen/page.tsx");
     expect(page).toContain("listKitchenStations(ctx.storeId");
@@ -76,7 +76,7 @@ describe("QR kitchen stations", () => {
     expect(manager).toContain("saveStationAction");
     expect(manager).toContain("deleteStationAction");
     expect(manager).toContain("assignProductStationAction");
-    expect(manager).toContain("Unassigned");
+    expect(manager).toContain("ยังไม่เลือกสถานี");
     expect(manager).not.toContain("name=\"isActive\"");
   });
 
@@ -86,11 +86,11 @@ describe("QR kitchen stations", () => {
     expect(board).toContain("stationOptions");
     expect(board).toContain("filteredActiveOrders");
     expect(board).toContain("visibleItems");
-    expect(board).toContain("Kitchen station");
+    expect(board).toContain("สถานีครัว");
     expect(board).toContain("order.items.some");
     expect(board).toContain("itemMatchesStation(item, selectedStation)");
     expect(board).toContain("const canAdvanceOrder = selectedStation === \"all\"");
-    expect(board).toContain("เลือก All stations เพื่อเปลี่ยนสถานะทั้งออร์เดอร์");
+    expect(board).toContain("เลือก “ทุกสถานี” เพื่อเปลี่ยนสถานะทั้งออร์เดอร์");
     expect(board).toContain("item.kitchenStationId");
   });
 });

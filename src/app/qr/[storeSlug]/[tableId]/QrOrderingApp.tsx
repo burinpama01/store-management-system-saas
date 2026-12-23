@@ -47,7 +47,7 @@ import {
 } from "@/modules/qr-ordering/timeline";
 import type { QrMusicEligibility } from "@/modules/music-requests/gates";
 import { MusicTab } from "./MusicTab";
-import { Button, useConfirm } from "@/shared/components/ui";
+import { Button, ModalDialog, useConfirm } from "@/shared/components/ui";
 import { tableDisplayName } from "@/shared/utils/table-name";
 
 interface Props {
@@ -299,10 +299,40 @@ function ProductModal({
   const missingVariant = product.variants.length > 0 && !modal.selectedVariantId;
   const canAdd = !missingRequired && !missingVariant;
 
+  const footer = (
+    <div>
+      <div className="flex items-center justify-between mb-3">
+        <div className="flex items-center gap-3">
+          <button
+            aria-label="ลดจำนวน"
+            onClick={() => onChange({ quantity: Math.max(1, modal.quantity - 1) })}
+            className="min-w-11 min-h-11 rounded-full bg-gray-100 text-gray-600 font-bold flex items-center justify-center"
+          >
+            −
+          </button>
+          <span className="text-base font-semibold w-6 text-center">{modal.quantity}</span>
+          <button
+            aria-label="เพิ่มจำนวน"
+            onClick={() => onChange({ quantity: Math.min(99, modal.quantity + 1) })}
+            className="min-w-11 min-h-11 rounded-full bg-orange-700 text-white font-bold flex items-center justify-center"
+          >
+            +
+          </button>
+        </div>
+        <span className="text-base font-bold text-gray-900">{formatPrice(price, currency)}</span>
+      </div>
+      <button
+        onClick={onAdd}
+        disabled={!canAdd}
+        className="w-full min-h-11 py-3 rounded-xl text-white font-semibold text-sm disabled:opacity-40 bg-orange-700 active:bg-orange-800 transition-colors"
+      >
+        เพิ่มลงออร์เดอร์
+      </button>
+    </div>
+  );
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-      <div className="relative w-full max-w-sm sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl max-h-[90vh] flex flex-col">
+    <ModalDialog open size="sm" placement="sheet" title={product.name} onClose={onClose} footer={footer}>
         {product.imageUrl && (
           <Image
             src={product.imageUrl}
@@ -311,13 +341,12 @@ function ProductModal({
             height={160}
             unoptimized
             referrerPolicy="no-referrer"
-            className="w-full h-40 object-cover rounded-t-2xl"
+            className="h-40 w-full rounded-lg object-cover"
           />
         )}
-        <div className="p-4 flex-1 overflow-y-auto">
-          <h2 className="text-lg font-bold text-gray-900">{product.name}</h2>
+        <div>
           {product.description && (
-            <p className="text-sm text-gray-500 mt-1">{product.description}</p>
+            <p className="text-sm text-gray-600">{product.description}</p>
           )}
 
           {product.variants.length > 0 && (
@@ -393,38 +422,7 @@ function ProductModal({
             />
           </div>
         </div>
-
-        <div className="p-4 border-t border-gray-100">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-3">
-              <button
-                aria-label="ลดจำนวน"
-                onClick={() => onChange({ quantity: Math.max(1, modal.quantity - 1) })}
-                className="min-w-11 min-h-11 rounded-full bg-gray-100 text-gray-600 font-bold flex items-center justify-center"
-              >
-                −
-              </button>
-              <span className="text-base font-semibold w-6 text-center">{modal.quantity}</span>
-              <button
-                aria-label="เพิ่มจำนวน"
-                onClick={() => onChange({ quantity: Math.min(99, modal.quantity + 1) })}
-                className="min-w-11 min-h-11 rounded-full bg-orange-700 text-white font-bold flex items-center justify-center"
-              >
-                +
-              </button>
-            </div>
-            <span className="text-base font-bold text-gray-900">{formatPrice(price, currency)}</span>
-          </div>
-          <button
-            onClick={onAdd}
-            disabled={!canAdd}
-            className="w-full min-h-11 py-3 rounded-xl text-white font-semibold text-sm disabled:opacity-40 bg-orange-700 active:bg-orange-800 transition-colors"
-          >
-            เพิ่มลงออร์เดอร์
-          </button>
-        </div>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
 

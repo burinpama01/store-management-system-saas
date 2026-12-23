@@ -3,8 +3,9 @@
 // U9 — Tables panel ของ unified shell: แสดงบริบทโต๊ะ + เลือกโต๊ะเข้า context กลาง
 // U9 ยังไม่มี action เปิดโต๊ะ/ปิดบิลจากแท็บนี้ (งาน U10/U11) — dialog เดียวคือรายละเอียดโต๊ะ
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { UnifiedTableSummary } from "./types";
+import { ModalDialog } from "@/shared/components/ui";
 import { tableDisplayName } from "@/shared/utils/table-name";
 
 const STATUS_META: Record<
@@ -26,23 +27,6 @@ interface TablesPanelProps {
 export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPanelProps) {
   const [detailTable, setDetailTable] = useState<UnifiedTableSummary | null>(null);
   // state ของ dialog เป็นของแท็บนี้เท่านั้น (isolated per tab) — สลับแท็บแล้วคงสถานะไว้
-  const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
-  const detailCloseRef = useRef<HTMLButtonElement | null>(null);
-
-  const closeDetail = useCallback(() => {
-    setDetailTable(null);
-    detailTriggerRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    if (!detailTable) return;
-    detailCloseRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeDetail();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [detailTable, closeDetail]);
 
   if (tables.length === 0) {
     return (
@@ -92,7 +76,7 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
                   type="button"
                   onClick={() => onSelectTable(table)}
                   aria-pressed={isSelected}
-                  className={`min-h-9 flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold border transition-colors motion-reduce:transition-none ${
+                  className={`min-h-11 flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold border transition-colors motion-reduce:transition-none ${
                     isSelected
                       ? "border-orange-700 bg-orange-700 text-white hover:bg-orange-800"
                       : "border-gray-300 bg-white text-gray-900 hover:bg-gray-50"
@@ -102,9 +86,8 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
                 </button>
                 <button
                   type="button"
-                  ref={table.id === detailTable?.id ? detailTriggerRef : undefined}
                   onClick={() => setDetailTable(table)}
-                  className="min-h-9 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors motion-reduce:transition-none"
+                  className="min-h-11 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 transition-colors motion-reduce:transition-none"
                 >
                   รายละเอียด
                 </button>
@@ -115,21 +98,13 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
       </ul>
 
       {detailTable ? (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center"
-          onClick={closeDetail}
+        <ModalDialog
+          open
+          size="sm"
+          title={`รายละเอียดโต๊ะ ${tableDisplayName(detailTable)}`}
+          onClose={() => setDetailTable(null)}
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="unified-table-detail-title"
-            className="w-full max-w-md rounded-xl border border-gray-200 bg-white p-5 shadow-xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h3 id="unified-table-detail-title" className="text-lg font-semibold text-gray-900">
-              รายละเอียดโต๊ะ {tableDisplayName(detailTable)}
-            </h3>
-            <dl className="mt-3 space-y-2 text-sm text-gray-700">
+            <dl className="space-y-2 text-sm text-gray-700">
               <div className="flex justify-between gap-4">
                 <dt className="text-gray-500">ชื่อ</dt>
                 <dd className="text-right">{detailTable.label ?? "—"}</dd>
@@ -151,21 +126,10 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
                 </dd>
               </div>
             </dl>
-            <p className="mt-3 text-xs text-gray-500">
+            <p className="text-xs text-gray-500">
               เครื่องมือเปิดโต๊ะ/ปิดบิลจากหน้านี้จะเปิดใช้ในรอบถัดไป
             </p>
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                ref={detailCloseRef}
-                onClick={closeDetail}
-                className="min-h-10 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-900 hover:bg-gray-50 transition-colors motion-reduce:transition-none"
-              >
-                ปิด
-              </button>
-            </div>
-          </div>
-        </div>
+        </ModalDialog>
       ) : null}
     </div>
   );

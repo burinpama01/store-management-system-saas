@@ -13,6 +13,7 @@ import type {
 } from "@/modules/catalog/types";
 import type { BillingPlan } from "@/modules/billing/types";
 import type { Role } from "@/modules/tenants/types";
+import { ROLE_LABELS } from "@/shared/labels/roles";
 import { ModalDialog, ImageUpload, LocalizedLoading, Button, useConfirm } from "@/shared/components/ui";
 import {
   createCategoryAction,
@@ -88,15 +89,6 @@ function priceDeltaStr(n: number) {
   return n > 0 ? `+${n}` : `${n}`;
 }
 
-const ROLE_LABELS: Record<Role, string> = {
-  super_admin: "Super Admin",
-  owner: "Owner",
-  admin: "Admin",
-  manager: "Manager",
-  cashier: "Cashier",
-  staff: "Staff",
-};
-
 const PLAN_LABELS: Record<BillingPlan, string> = {
   free: "Free",
   starter: "Starter",
@@ -136,7 +128,7 @@ function RoleCapabilityBar({
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1 font-bold text-teal-800">
-        Role: {ROLE_LABELS[role]}
+        บทบาท: {ROLE_LABELS[role]}
       </span>
       <span className="rounded-md border border-slate-200 bg-white px-2.5 py-1 font-bold text-slate-700">
         Plan: {PLAN_LABELS[planName]}
@@ -2029,7 +2021,7 @@ export function CatalogManager({
       <div className="border-b border-slate-200 bg-white px-4 py-4 sm:px-6">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-teal-700">Catalog Workbench</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-teal-700">จัดการเมนู</p>
             <h1 className="mt-1 text-xl font-bold text-slate-950">เมนูสินค้า</h1>
             <p className="mt-1 text-sm text-slate-500">
               {storeName} · {categories.length} หมวดหมู่ · {products.length} สินค้า
@@ -2199,7 +2191,7 @@ export function CatalogManager({
                         POS {p.availableForPos ? "เปิด" : "ปิด"}
                       </span>
                       <span
-                        title={canUseQrOrdering ? undefined : "QR Ordering ถูกล็อกตามแพ็กเกจ"}
+                        title={canUseQrOrdering ? undefined : "การสั่งผ่าน QR ถูกล็อกตามแพ็กเกจ"}
                         className={`rounded border px-2 py-1 ${
                           p.availableForQr && canUseQrOrdering
                             ? "border-emerald-200 bg-emerald-50 text-emerald-700"
@@ -2261,7 +2253,7 @@ export function CatalogManager({
                       </div>
                     ) : (
                       <p className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-500">
-                        โหมดอ่านอย่างเดียวสำหรับ role นี้
+                        บทบาทนี้ดูได้อย่างเดียว
                       </p>
                     )}
                   </div>
