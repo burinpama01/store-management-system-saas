@@ -17,6 +17,7 @@ import { hasBillingAccess } from "@/modules/billing/pricing";
 import { headers } from "next/headers";
 import { isMissingTable } from "@/modules/hr/working-days-repository";
 import { getStoreLocalDate } from "@/modules/attendance/date";
+import { ATTENDANCE_REQUIRED_HREF, isDocumentRequest, recentShiftSince } from "@/modules/attendance/clock-in-gate";
 import { startsAtAttendance } from "@/modules/auth/attendance-landing";
 
 const ROLE_RANK: Record<Role, number> = {
@@ -204,7 +205,8 @@ export async function shouldStartAtAttendance({
   if (ROLE_RANK[ctx.role] >= ROLE_RANK.admin) return false;
   if (!resolved.can("attendance.clock")) return false;
 
-  const today = getStoreLocalDate(ctx.storeTimezone);
+  const now = new Date();
+  const today = getStoreLocalDate(ctx.storeTimezone, now);
   const supabase = await createSupabaseServerClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ตารางวันทำงานใหม่ยังไม่อยู่ใน database.types
   const untyped = supabase as any;
@@ -218,12 +220,13 @@ export async function shouldStartAtAttendance({
     // Org-wide (no store filter): clocking in at one branch counts everywhere,
     // otherwise a device that resolves a different default store (mobile vs PC)
     // forces a second clock-in. Records themselves stay per store for payroll.
+    // กะดึกที่ยังไม่กดออกงานนับว่าทำงานอยู่ แม้ข้ามเที่ยงคืนไปแล้ว — ไม่งั้นโดนพาไปลงเวลาใหม่กลางกะ
     supabase
       .from("attendance_records")
       .select("id")
       .eq("user_id", user.id)
       .eq("organization_id", ctx.organizationId)
-      .eq("date", today)
+      .or(`date.eq.${today},and(status.eq.active,clock_out_at.is.null,clock_in_at.gte."${recentShiftSince(now)}")`)
       .limit(1),
     supabase
       .from("employee_profiles")
@@ -266,6 +269,19 @@ export async function shouldStartAtAttendance({
   const workingDays = Array.isArray(ownDays) && ownDays.length > 0 ? ownDays : DEFAULT_WORKING_DAYS;
 
   return workingDays.includes(weekdayOfStoreDate(today));
+}
+
+/**
+ * ด่านลงเวลาของหน้าขาย (/pos อยู่นอก layout หลังร้าน): เปิดหน้าเต็มแล้วยังไม่ลงเวลา = พาไปหน้าลงเวลาทันที
+ * เข้าแบบไม่โหลดหน้าเต็ม คืนค่าให้ ClockInGate พาไปตอนเข้ามา · server action ระหว่างขายไม่ตรวจ (ห้ามเด้งกลางบิล)
+ */
+export async function requireClockInForSales(
+  current: Parameters<typeof shouldStartAtAttendance>[0],
+): Promise<boolean> {
+  if (await isServerActionRequest()) return false;
+  const required = await shouldStartAtAttendance(current);
+  if (required && isDocumentRequest((await headers()).get("accept"))) redirect(ATTENDANCE_REQUIRED_HREF);
+  return required;
 }
 
 /**

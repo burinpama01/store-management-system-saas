@@ -40,6 +40,22 @@ export function toStoreDateTimeLocal(iso: string, timeZone: string): string {
   }
 }
 
+/** ช่วงเวลา UTC ของ "วันนี้" ตามเวลาร้าน: เที่ยงคืนวันนี้ (รวม) ถึงเที่ยงคืนพรุ่งนี้ (ไม่รวม) */
+export function storeDayRange(timeZone: string, now: Date): { date: string; from: string; toExclusive: string } {
+  let zone = safeZone(timeZone);
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+  } catch {
+    zone = DEFAULT_TIME_ZONE;
+  }
+  const date = toStoreDateTimeLocal(now.toISOString(), zone).slice(0, 10);
+  // ใช้หาแค่ "วันที่ถัดไปในปฏิทิน" — เที่ยงคืนตามเวลาร้านคำนวณใน midnight()
+  const next = new Date(`${date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  const midnight = (day: string) => storeDateTimeToUtc(`${day}T00:00`, zone) as string;
+  return { date, from: midnight(date), toExclusive: midnight(next.toISOString().slice(0, 10)) };
+}
+
 /** Milliseconds the timezone is ahead of UTC at the given instant. */
 function tzOffsetMs(instant: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat("en-US", {

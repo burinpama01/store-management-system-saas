@@ -64,8 +64,9 @@ describe("attendance UX + RBAC visibility batch", () => {
     expect(block).toContain('if (!othersOnShift) return { error: "กรุณาปิดรอบเงินสดก่อนออกงาน" };');
     expect(block).toContain('action: "clockOutWithOpenCashSession"');
     // กะค้างวันเดียวกันที่ลืมกดออก (เข้างานเกิน 16 ชม.) ไม่นับเป็นคนอยู่ต่อ
-    expect(block).toContain("clockedInSince: recentShiftSince");
-    expect(actions).toContain("const CLOCK_OUT_RECENT_SHIFT_HOURS = 16;");
+    expect(block).toContain("clockedInSince: shiftSince");
+    expect(actions).toContain("const shiftSince = recentShiftSince(now);");
+    expect(read("src/modules/attendance/clock-in-gate.ts")).toContain("RECENT_SHIFT_HOURS = 16;");
     expect(read("src/modules/attendance/shift-status-repository.ts")).toContain('query.gte("clock_in_at", input.clockedInSince)');
     // ตรวจซ้ำหลังออก (กันสองคนกดออกพร้อมกัน) → log เตือน
     expect(actions).toContain('action: "cashSessionLeftOpen"');

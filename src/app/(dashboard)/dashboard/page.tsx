@@ -51,7 +51,7 @@ export default async function DashboardPage() {
   }
 
   const [dashData, cashBalance, cashSession] = await Promise.all([
-    getDashboardData(ctx.storeId),
+    getDashboardData(ctx.storeId, ctx.storeTimezone),
     getCurrentCashDrawer(ctx.storeId),
     getOpenCashSession(ctx.storeId),
   ]);

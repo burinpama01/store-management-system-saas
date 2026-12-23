@@ -4,7 +4,7 @@ import { resolveMemberPassAccess } from "@/modules/prepaid-passes/grace";
 import { isMemberCodeEnabled } from "@/modules/members/repository";
 import { listPassSaleProducts } from "@/modules/prepaid-passes/repository";
 import { redirect } from "next/navigation";
-import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
+import { getResolvedCurrentPermissions, requireClockInForSales } from "@/modules/auth/guards";
 import type { PermissionKey } from "@/modules/tenants/types";
 import { listCategories, listProducts } from "@/modules/catalog/repository";
 import { getReceiptSettings, getStore, listPrinters, listStoreTables } from "@/modules/stores/repository";
@@ -24,6 +24,7 @@ import { listVoiceAliases } from "@/modules/voice-pos/alias-repository";
 import { readAssistantConfig } from "@/modules/ai-assistant/config";
 import { StoreAlertNotifiers } from "@/shared/notifications/StoreAlertNotifiers";
 import { isOnlineOrderingEnabled } from "@/modules/online-orders/repository";
+import { ClockInGate } from "@/app/(dashboard)/ClockInGate";
 import { PushTokenRegistrar } from "@/app/(dashboard)/PushTokenRegistrar";
 import { pageMetadata } from "@/shared/navigation/page-titles";
 
@@ -45,10 +46,11 @@ function firstHomeRoute(can: (p: PermissionKey) => boolean): string | null {
 }
 
 export default async function PosPage() {
-  const { ctx, resolved } = await getResolvedCurrentPermissions();
+  const { user, ctx, resolved } = await getResolvedCurrentPermissions();
   if (!resolved.can("pos.use")) {
     redirect(firstHomeRoute(resolved.can) ?? "/dashboard");
   }
+  const clockInRequired = await requireClockInForSales({ user, ctx, resolved });
 
   const [categoriesResult, productsResult, receiptSettingsResult, storeResult, cashSessionResult, printersResult, billingState, stationsResult] =
     await Promise.all([
@@ -125,20 +127,23 @@ export default async function PosPage() {
   // PushTokenRegistrar: มือถือของผู้จัดการ/เจ้าของเปิดเข้า /pos ตรง ๆ (อยู่นอกแดชบอร์ด)
   // เครื่องพวกนี้เลยไม่เคยลงทะเบียน push — ใส่ไว้ที่นี่ด้วย (บนเว็บปกติไม่ทำอะไร)
   const alertNotifiers = (
-    <Suspense fallback={null}>
-      <PushTokenRegistrar />
-      <StoreAlertNotifiers
-        storeId={ctx.storeId}
-        organizationId={ctx.organizationId}
-        storeName={ctx.storeName}
-        userId={ctx.userId}
-        role={ctx.role}
-        qrOrderingEnabled={Boolean(storeResult.data?.qrOrderingEnabled)}
-        canManageQr={resolved.can("orders.manage_qr")}
-        canViewNotifications={resolved.can("reports.view")}
-        voiceEnabled={Boolean(storeResult.data?.notificationVoiceEnabled)}
-      />
-    </Suspense>
+    <>
+      <ClockInGate required={clockInRequired} />
+      <Suspense fallback={null}>
+        <PushTokenRegistrar />
+        <StoreAlertNotifiers
+          storeId={ctx.storeId}
+          organizationId={ctx.organizationId}
+          storeName={ctx.storeName}
+          userId={ctx.userId}
+          role={ctx.role}
+          qrOrderingEnabled={Boolean(storeResult.data?.qrOrderingEnabled)}
+          canManageQr={resolved.can("orders.manage_qr")}
+          canViewNotifications={resolved.can("reports.view")}
+          voiceEnabled={Boolean(storeResult.data?.notificationVoiceEnabled)}
+        />
+      </Suspense>
+    </>
   );
   const terminal = (
     <PosTerminal
