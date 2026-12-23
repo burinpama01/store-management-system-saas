@@ -3,6 +3,7 @@ import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock } from "@/modules/billing/types";
 import { getBranchReportData, getReportData } from "@/modules/reports/repository";
+import { storeBusinessDate } from "@/shared/utils/datetime";
 import { ReportsManager } from "./ReportsManager";
 import { pageMetadata } from "@/shared/navigation/page-titles";
 
@@ -19,7 +20,7 @@ export default async function ReportsPage({
   if (!resolved.can("reports.view")) redirect("/dashboard");
 
   const params = await searchParams;
-  const today = new Date().toISOString().split("T")[0];
+  const today = storeBusinessDate(ctx.storeTimezone, new Date(), ctx.reportDayStartHour);
   const monthStart = today.slice(0, 7) + "-01";
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const isValidDate = (s: string) => {
@@ -49,7 +50,7 @@ export default async function ReportsPage({
     ? null
     : explainFeatureLock(billingState, "advancedReports") ?? "แพ็กเกจนี้ยังไม่รองรับรายงานขั้นสูง";
   const [reportData, branchSummaries] = await Promise.all([
-    getReportData(ctx.storeId, dateFrom, dateTo),
+    getReportData(ctx.storeId, dateFrom, dateTo, ctx.storeTimezone, ctx.reportDayStartHour),
     branchReportingEnabled
       ? getBranchReportData(ctx.organizationId, dateFrom, dateTo)
       : Promise.resolve([]),
@@ -63,6 +64,8 @@ export default async function ReportsPage({
       branchReportingUnavailableMessage={branchReportingUnavailableMessage}
       advancedReportsEnabled={advancedReportsEnabled}
       advancedReportsUnavailableMessage={advancedReportsUnavailableMessage}
+      dayStartHour={ctx.reportDayStartHour}
+      canEditDayStart={resolved.can("settings.manage_store")}
       dateFrom={dateFrom}
       dateTo={dateTo}
     />

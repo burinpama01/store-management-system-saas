@@ -1,6 +1,8 @@
 "use server";
 
 import { parseClosingTimeInput } from "@/modules/reports/closing-summary";
+import { MAX_REPORT_DAY_START_HOUR } from "@/shared/utils/datetime";
+import { logSystemEvent } from "@/modules/system/event-log";
 import { revalidatePath } from "next/cache";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import {
@@ -47,7 +49,7 @@ export async function updateStoreAction(
 ): Promise<{ error: string | null }> {
   try {
     await requirePermission("settings.manage_store");
-    const { ctx } = await getStoreContext();
+    const { user, ctx } = await getStoreContext();
 
     const name = (formData.get("name") as string | null)?.trim() ?? "";
     const logoUrl = (formData.get("logoUrl") as string | null)?.trim() || null;
@@ -56,6 +58,9 @@ export async function updateStoreAction(
     const timezone = (formData.get("timezone") as string | null)?.trim() ?? "Asia/Bangkok";
     // ฟอร์มที่ไม่มีช่องนี้ต้องไม่ล้างค่าเดิม (undefined = ไม่แตะ)
     const closingTime = formData.has("closingTime") ? parseClosingTimeInput(formData.get("closingTime")) : undefined;
+    const dayStartRaw = formData.get("reportDayStartHour");
+    const reportDayStartHour =
+      dayStartRaw === null ? undefined : /^\d$/.test(String(dayStartRaw)) ? Number(dayStartRaw) : Number.NaN;
     const locale = (formData.get("locale") as string | null)?.trim() ?? "th-TH";
     const currencyCode = (formData.get("currencyCode") as string | null)?.trim() ?? "THB";
     const buffetEnabled = formData.get("buffetEnabled") === "1";
@@ -84,6 +89,9 @@ export async function updateStoreAction(
     if (phone && phone.length > 20) return { error: "เบอร์โทรยาวเกิน 20 ตัวอักษร" };
     if (!ALLOWED_TIMEZONES.has(timezone)) return { error: "Timezone ไม่ถูกต้อง" };
     if (closingTime === "invalid") return { error: "เวลาปิดร้านไม่ถูกต้อง" };
+    if (reportDayStartHour !== undefined && !(reportDayStartHour <= MAX_REPORT_DAY_START_HOUR)) {
+      return { error: "เวลาเริ่มวันใหม่ของรายงานไม่ถูกต้อง" };
+    }
     if (!ALLOWED_CURRENCIES.has(currencyCode)) return { error: "สกุลเงินไม่ถูกต้อง" };
     if (!ALLOWED_LOCALES.has(locale)) return { error: "Locale ไม่ถูกต้อง" };
     if (!theme.ok) return { error: theme.error };
@@ -124,6 +132,7 @@ export async function updateStoreAction(
       phone: phone ?? null,
       timezone,
       closingTime,
+      reportDayStartHour,
       locale,
       currencyCode,
       buffetEnabled,
@@ -142,6 +151,20 @@ export async function updateStoreAction(
     });
 
     if (result.error) return { error: result.error.userMessage };
+
+    if (reportDayStartHour !== undefined && reportDayStartHour !== ctx.reportDayStartHour) {
+      // ยอดย้อนหลังทุกวันจะถูกแบ่งใหม่ตามเวลานี้ — ต้องตามได้ว่าใครเปลี่ยนเมื่อไหร่
+      await logSystemEvent({
+        level: "info",
+        source: "settings.store",
+        action: "updateReportDayStart",
+        message: `เปลี่ยนเวลาเริ่มวันใหม่ของรายงานจาก ${ctx.reportDayStartHour}:00 เป็น ${reportDayStartHour}:00 น.`,
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        actorUserId: user.id,
+        context: { from: ctx.reportDayStartHour, to: reportDayStartHour },
+      }).catch(() => undefined);
+    }
 
     revalidatePath("/settings/store");
     return { error: null };

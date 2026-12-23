@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDayStartHour, MAX_REPORT_DAY_START_HOUR } from "@/shared/utils/datetime";
 import { useActionState, useState } from "react";
 import type { Store } from "@/modules/stores/types";
 import {
@@ -100,6 +101,7 @@ export function StoreSettingsForm({
           <InfoItem label="เบอร์โทรศัพท์" value={store.phone ?? "ยังไม่ได้ตั้งค่า"} />
           <InfoItem label="Timezone" value={store.timezone} />
           <InfoItem label="เวลาปิดร้าน" value={store.closingTime ? `${store.closingTime} น.` : "ไม่ได้ตั้ง"} />
+          <InfoItem label="เริ่มวันใหม่ของรายงาน" value={`${formatDayStartHour(store.reportDayStartHour ?? 0)} น.`} />
           <InfoItem label="สกุลเงิน" value={store.currencyCode} />
           <InfoItem label="ที่อยู่" value={store.address ?? "ยังไม่ได้ตั้งค่า"} wide />
           <InfoItem
@@ -321,6 +323,28 @@ function StoreSettingsDialog({
           <p className="mt-1 text-xs text-[var(--muted)]">
             เลยเวลาปิด 1 ชั่วโมงแล้วยังไม่มีสรุปยอดของวัน (เช่น พนักงานคนสุดท้ายลืมกดออกงาน)
             ระบบจะส่งสรุปยอดเข้า LINE/Telegram ให้ พร้อมบอกว่าใครยังไม่กดออกงาน · เว้นว่าง = ไม่ใช้
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="store-report-day-start" className="field-label">เริ่มวันใหม่ของรายงาน</label>
+          <select
+            id="store-report-day-start"
+            name="reportDayStartHour"
+            defaultValue={String(store.reportDayStartHour ?? 0)}
+            disabled={!canEdit}
+            aria-describedby="store-report-day-start-hint"
+            className={`${field} max-w-60`}
+          >
+            {Array.from({ length: MAX_REPORT_DAY_START_HOUR + 1 }, (_, hour) => (
+              <option key={hour} value={hour}>
+                {formatDayStartHour(hour)} น.{hour === 0 ? " (เที่ยงคืน)" : ""}
+              </option>
+            ))}
+          </select>
+          <p id="store-report-day-start-hint" className="mt-1 text-xs text-[var(--muted)]">
+            ร้านที่ปิดหลังเที่ยงคืนหรือปิดเช้า ให้เลือกเวลาหลังร้านปิด เช่น ปิดตี 2 เลือก 05:00 น. บิลตี 1 จะนับเป็นยอดของเมื่อวาน ·
+            ใช้กับหน้าภาพรวม รายงาน และสรุปยอดประจำวัน ยอดย้อนหลังจะแบ่งวันใหม่ตามนี้ด้วย · ไม่เปลี่ยนวันลงเวลาและเงินเดือน
           </p>
         </div>
 

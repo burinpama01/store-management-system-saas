@@ -811,14 +811,14 @@ describe("UX/UI regression guards", () => {
     expect(dashboard.indexOf("shouldStartAtAttendance")).toBeGreaterThanOrEqual(0);
     expect(dashboard.indexOf("redirect(ATTENDANCE_REQUIRED_HREF)")).toBeGreaterThanOrEqual(0);
     expect(dashboard.indexOf("redirect(ATTENDANCE_REQUIRED_HREF)")).toBeLessThan(
-      dashboard.indexOf("getDashboardData(ctx.storeId, ctx.storeTimezone)"),
+      dashboard.indexOf("getDashboardData(ctx.storeId, ctx.storeTimezone, ctx.reportDayStartHour)"),
     );
   });
 
   it("dashboard KPI queries require dashboard.view before loading sensitive metrics", () => {
     const source = read("src/app/(dashboard)/dashboard/page.tsx");
     const guardIndex = source.indexOf("dashboard.view");
-    const dashboardQueryIndex = source.indexOf("getDashboardData(ctx.storeId, ctx.storeTimezone)");
+    const dashboardQueryIndex = source.indexOf("getDashboardData(ctx.storeId, ctx.storeTimezone, ctx.reportDayStartHour)");
     const cashQueryIndex = source.indexOf("getCurrentCashDrawer(ctx.storeId)");
 
     expect(source).toContain("getResolvedCurrentPermissions");

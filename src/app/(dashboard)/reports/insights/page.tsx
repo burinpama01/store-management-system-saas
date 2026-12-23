@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock } from "@/modules/billing/types";
-import { bangkokToday, resolveInsightsRange } from "@/modules/reports/insights";
+import { storeBusinessDate } from "@/shared/utils/datetime";
+import { resolveInsightsRange } from "@/modules/reports/insights";
 import { getSalesInsights } from "@/modules/reports/insights-repository";
 import { loadBreakEvenBasis } from "@/modules/costing/break-even-repository";
 import { InsightsView } from "./InsightsView";
@@ -41,7 +42,7 @@ export default async function SalesInsightsPage({ searchParams }: { searchParams
   }
 
   const params = await searchParams;
-  const today = bangkokToday();
+  const today = storeBusinessDate(ctx.storeTimezone, new Date(), ctx.reportDayStartHour);
   const range = resolveInsightsRange({ range: params.range, from: params.from, to: params.to }, today);
   const [result, breakEven] = await Promise.all([
     getSalesInsights({ organizationId: ctx.organizationId, storeId: ctx.storeId, userId: user.id }, range.from, range.to),
@@ -56,6 +57,7 @@ export default async function SalesInsightsPage({ searchParams }: { searchParams
       from={range.from}
       to={range.to}
       today={today}
+      dayStartHour={ctx.reportDayStartHour}
       data={result.data}
       error={result.error}
       breakEven={breakEven}

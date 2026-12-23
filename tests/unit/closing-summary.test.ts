@@ -93,6 +93,15 @@ describe("วันให้ OT — รอคน OT ออกงานก่อ�
     expect(closingSummaryDueAtMs("2026-11-24", "", "Asia/Bangkok")).toBeNull();
   });
 
+  it("ร้านปิดเช้า: ปิดไม่เกินเวลาเริ่มวันใหม่ = เช้าของวันถัดไป (ตรงกับ SQL)", () => {
+    expect(closingSummaryDueAtMs("2026-11-24", "06:00", "Asia/Bangkok", 7)).toBe(Date.parse("2026-11-25T00:00:00Z"));
+    expect(closingSummaryDueAtMs("2026-11-24", "06:00", "Asia/Bangkok", 6)).toBe(Date.parse("2026-11-25T00:00:00Z"));
+    expect(closingSummaryDueAtMs("2026-11-24", "06:00", "Asia/Bangkok", 5)).toBe(Date.parse("2026-11-24T00:00:00Z"));
+    expect(read("supabase/migrations/20261231120000_report_day_start.sql")).toContain(
+      "or s.closing_time <= make_time(s.report_day_start_hour, 0, 0)",
+    );
+  });
+
   it("คน OT ยังไม่ออกงาน และยังไม่เลยเพดาน → รอ", () => {
     expect(shouldWaitForOtStaff({ otDay, openUserIds: ["ot1"], dueAtMs, nowMs: dueAtMs! + 1 * H })).toBe(true);
   });

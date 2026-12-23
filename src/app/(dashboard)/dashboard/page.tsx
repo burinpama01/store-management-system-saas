@@ -7,7 +7,7 @@ import { getDashboardData } from "@/modules/reports/repository";
 import type { PaymentMethodSummary } from "@/modules/reports/types";
 import { hourlySales, type HourlySales } from "@/modules/reports/hourly-sales";
 import { getCurrentCashDrawer, getOpenCashSession } from "@/modules/cashflow/repository";
-import { formatStoreTime } from "@/shared/utils/datetime";
+import { formatDayStartHour, formatStoreTime } from "@/shared/utils/datetime";
 import { countPaidOrders, getReadinessSnapshot } from "@/modules/onboarding/repository";
 import { getStoreReadiness } from "@/modules/onboarding/readiness";
 import { getStepCopy } from "@/modules/onboarding/step-copy";
@@ -51,7 +51,7 @@ export default async function DashboardPage() {
   }
 
   const [dashData, cashBalance, cashSession] = await Promise.all([
-    getDashboardData(ctx.storeId, ctx.storeTimezone),
+    getDashboardData(ctx.storeId, ctx.storeTimezone, ctx.reportDayStartHour),
     getCurrentCashDrawer(ctx.storeId),
     getOpenCashSession(ctx.storeId),
   ]);
@@ -70,7 +70,7 @@ export default async function DashboardPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">ภาพรวมวันนี้</h1>
-          <p className="page-kicker">ยอดขาย เงินสด และสถานะหน้าร้านแบบ real-time สำหรับทีมปฏิบัติการ</p>
+          <p className="page-kicker">ยอดขาย เงินสด และสถานะหน้าร้านแบบ real-time สำหรับทีมปฏิบัติการ{ctx.reportDayStartHour > 0 ? ` · นับวันใหม่ตั้งแต่ ${formatDayStartHour(ctx.reportDayStartHour)} น.` : ""}</p>
         </div>
         {cashSession.error ? null : cashSession.data ? (
           <span className="badge badge-success shrink-0">
