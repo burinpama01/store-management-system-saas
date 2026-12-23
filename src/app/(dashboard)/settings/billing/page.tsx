@@ -17,6 +17,9 @@ import { getLatestPlatformBillingOrder, getPendingPlatformBillingOrder } from "@
 import { PLAN_LABELS } from "@/modules/billing/types";
 import { getPayableEnterpriseOffer } from "@/modules/billing/enterprise-offer-repository";
 import { describeOffer } from "@/modules/billing/enterprise-offer";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/billing");
 
 export const dynamic = "force-dynamic";
 

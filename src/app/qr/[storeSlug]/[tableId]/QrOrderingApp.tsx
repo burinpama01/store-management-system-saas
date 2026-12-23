@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { Store, Table } from "@/modules/stores/types";
 import { sellableVariantUnits, type Category, type Product, type ModifierGroup } from "@/modules/catalog/types";
 import {
@@ -12,25 +12,43 @@ import {
 } from "@/modules/pos/cart";
 import type { Cart } from "@/modules/pos/types";
 import {
+  cartFingerprint,
+  parseCartDraft,
+  qrCartStorageKey,
+  restoreCart,
+  restoredCartNotice,
+  toCartDraft,
+  type QrSubmitAttempt,
+} from "@/modules/qr-ordering/cart-draft";
+import { connectionErrorText } from "@/shared/utils/connection-error";
+import {
   submitQrOrderAction,
   getTableOrdersAction,
   requestServiceAction,
   cancelQrOrderAction,
+  type CustomerServiceRequest,
   type QrOrderItem,
 } from "./actions";
 import {
-  SERVICE_BUTTON_EMOJI,
+  PendingRequests,
+  ServiceSheetButton,
+  TableClosedNotice,
+  ThankYouCard,
+  type ServiceNotice,
+} from "./TableServicePanel";
+import {
   type ServiceButtonConfig,
   type ServiceRequestType,
 } from "@/modules/qr-ordering/types";
 import {
-  CUSTOMER_STAGE_LABEL,
+  customerOrderLabel,
   type CustomerOrderView,
   type CustomerStage,
 } from "@/modules/qr-ordering/timeline";
 import type { QrMusicEligibility } from "@/modules/music-requests/gates";
 import { MusicTab } from "./MusicTab";
 import { Button, useConfirm } from "@/shared/components/ui";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 interface Props {
   store: Store;
@@ -106,7 +124,7 @@ function CategoryTabs({
         onClick={() => onSelect(null)}
         className={`shrink-0 min-h-11 px-4 py-2 rounded-full text-sm font-medium transition-colors ${
           selectedId === null
-            ? "bg-orange-500 text-white"
+            ? "bg-orange-700 text-white"
             : "bg-gray-100 text-gray-600"
         }`}
       >
@@ -118,7 +136,7 @@ function CategoryTabs({
           onClick={() => onSelect(cat.id)}
             className={`shrink-0 min-h-11 px-4 py-2 rounded-full text-sm font-medium transition-colors ${
             selectedId === cat.id
-              ? "bg-orange-500 text-white"
+              ? "bg-orange-700 text-white"
               : "bg-gray-100 text-gray-600"
           }`}
         >
@@ -184,11 +202,11 @@ function ProductCard({
       )}
       <div className="p-2">
         <p className="text-sm font-semibold text-gray-900 line-clamp-2">{product.name}</p>
-        <p className="text-sm text-orange-600 font-medium mt-0.5">
+        <p className="text-sm text-orange-700 font-medium mt-0.5">
           {formatPrice(product.basePrice, currency)}
         </p>
         {units !== undefined && units > 0 && units <= LOW_STOCK_HINT && (
-          <p className="mt-0.5 text-[11px] font-medium text-red-500">เหลือ {units}</p>
+          <p className="mt-0.5 text-[11px] font-medium text-red-600">เหลือ {units}</p>
         )}
       </div>
     </button>
@@ -222,7 +240,7 @@ function ModifierGroupSelector({
     <div className="mb-4">
       <p className="text-sm font-semibold text-gray-800 mb-1">
         {group.name}
-        {group.isRequired && <span className="text-red-500 ml-1">*</span>}
+        {group.isRequired && <span className="text-red-600 ml-1">*</span>}
       </p>
       <div className="space-y-1">
         {group.options.map((opt) => {
@@ -305,7 +323,7 @@ function ProductModal({
           {product.variants.length > 0 && (
             <div className="mt-4 mb-4">
               <p className="text-sm font-semibold text-gray-800 mb-1">
-                 ขนาด / ตัวเลือก <span className="text-red-500">*</span>
+                 ขนาด / ตัวเลือก <span className="text-red-600">*</span>
               </p>
               <div className="space-y-1">
                 {product.variants.map((v) => {
@@ -334,7 +352,7 @@ function ProductModal({
                       {soldOut ? (
                         <span className="text-xs font-semibold text-gray-500">หมด</span>
                       ) : units !== undefined && units <= LOW_STOCK_HINT ? (
-                        <span className="text-xs font-medium text-red-500">เหลือ {units}</span>
+                        <span className="text-xs font-medium text-red-600">เหลือ {units}</span>
                       ) : null}
                     </div>
                     {v.priceAdjustment !== 0 && (
@@ -390,7 +408,7 @@ function ProductModal({
               <button
                 aria-label="เพิ่มจำนวน"
                 onClick={() => onChange({ quantity: Math.min(99, modal.quantity + 1) })}
-                className="min-w-11 min-h-11 rounded-full bg-orange-500 text-white font-bold flex items-center justify-center"
+                className="min-w-11 min-h-11 rounded-full bg-orange-700 text-white font-bold flex items-center justify-center"
               >
                 +
               </button>
@@ -400,7 +418,7 @@ function ProductModal({
           <button
             onClick={onAdd}
             disabled={!canAdd}
-            className="w-full min-h-11 py-3 rounded-xl text-white font-semibold text-sm disabled:opacity-40 bg-orange-500 active:bg-orange-600 transition-colors"
+            className="w-full min-h-11 py-3 rounded-xl text-white font-semibold text-sm disabled:opacity-40 bg-orange-700 active:bg-orange-800 transition-colors"
           >
             เพิ่มลงออร์เดอร์
           </button>
@@ -419,6 +437,9 @@ function CartView({
   onSubmit,
   isPending,
   submitLabel,
+  error,
+  notice,
+  onCheckOrders,
 }: {
   cart: Cart;
   currency: string;
@@ -428,6 +449,10 @@ function CartView({
   onSubmit: () => void;
   isPending: boolean;
   submitLabel: string;
+  error: string | null;
+  notice: string | null;
+  /** มีเมื่อยังไม่รู้ว่าออเดอร์ครั้งก่อนถึงร้านหรือไม่ */
+  onCheckOrders?: () => void;
 }) {
   return (
     <div className="flex flex-col h-full">
@@ -454,7 +479,7 @@ function CartView({
                 </p>
               )}
               {item.note && <p className="text-xs text-gray-400 italic">{item.note}</p>}
-              <p className="text-sm text-orange-600 font-medium mt-0.5">
+              <p className="text-sm text-orange-700 font-medium mt-0.5">
                 {formatPrice(item.totalPrice, currency)}
               </p>
             </div>
@@ -470,7 +495,7 @@ function CartView({
               <button
                 onClick={() => onQuantityChange(item.key, Math.min(99, item.quantity + 1))}
                 aria-label={`เพิ่มจำนวน ${item.productName}`}
-                className="min-w-11 min-h-11 rounded-full bg-orange-500 text-white font-bold text-sm flex items-center justify-center"
+                className="min-w-11 min-h-11 rounded-full bg-orange-700 text-white font-bold text-sm flex items-center justify-center"
               >
                 +
               </button>
@@ -491,12 +516,25 @@ function CartView({
           <span className="text-base font-bold text-gray-900">ยอดรวม</span>
           <span className="text-base font-bold text-gray-900">{formatPrice(cart.total, currency)}</span>
         </div>
+        {notice && (
+          <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">{notice}</p>
+        )}
+        {error && (
+          <div className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+            <p>{error}</p>
+            {onCheckOrders && (
+              <button type="button" onClick={onCheckOrders} className="mt-1 min-h-11 font-semibold underline">
+                ดูออร์เดอร์โต๊ะนี้
+              </button>
+            )}
+          </div>
+        )}
         <Button
           loading={isPending}
           loadingText="กำลังส่งออร์เดอร์..."
           onClick={onSubmit}
           disabled={cart.items.length === 0}
-          className="w-full min-h-11 py-3 rounded-xl bg-orange-500 text-white font-semibold text-sm disabled:opacity-40 active:bg-orange-600 transition-colors"
+          className="w-full min-h-11 py-3 rounded-xl bg-orange-700 text-white font-semibold text-sm disabled:opacity-40 active:bg-orange-800 transition-colors"
         >
           {submitLabel}
         </Button>
@@ -520,15 +558,15 @@ function SuccessScreen({
   return (
     <div className="flex flex-col items-center justify-center flex-1 p-8 text-center">
       <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mb-4">
-        <svg className="w-8 h-8 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <svg className="w-8 h-8 text-green-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
         </svg>
       </div>
       <h2 className="text-xl font-bold text-gray-900 mb-2">ส่งออร์เดอร์แล้ว</h2>
       <p className="text-sm text-gray-500 mb-1">เลขออร์เดอร์ของคุณ</p>
-      <p className="text-2xl font-bold text-orange-500 mb-4">{orderNumber}</p>
+      <p className="text-2xl font-bold text-orange-700 mb-4">{orderNumber}</p>
       <p className="text-sm text-gray-400 mb-6">ร้านกำลังเตรียมออร์เดอร์ของคุณ</p>
-      <button onClick={onTrack} className="w-full max-w-xs min-h-11 py-3 rounded-xl bg-orange-500 text-white font-semibold text-sm active:bg-orange-600 transition-colors">
+      <button onClick={onTrack} className="w-full max-w-xs min-h-11 py-3 rounded-xl bg-orange-700 text-white font-semibold text-sm active:bg-orange-800 transition-colors">
         ติดตามออร์เดอร์
       </button>
       <button onClick={onOrderMore} className="w-full max-w-xs min-h-11 py-3 mt-2 rounded-xl bg-gray-100 text-gray-700 font-semibold text-sm">
@@ -551,6 +589,7 @@ function TrackView({
   orders,
   currency,
   loading,
+  loadError,
   onRefresh,
   onBack,
   onService,
@@ -558,23 +597,30 @@ function TrackView({
   serviceMsg,
   servicePending,
   serviceButtons,
+  requests,
+  paid,
+  tableLabel,
 }: {
   orders: readonly CustomerOrderView[];
   currency: string;
   loading: boolean;
+  loadError: string | null;
   onRefresh: () => void;
   onBack: () => void;
   onService: (type: ServiceRequestType, reason?: string, okMsg?: string) => void;
   onCancel: (orderId: string) => void;
-  serviceMsg: string | null;
+  serviceMsg: ServiceNotice | null;
   servicePending: boolean;
   serviceButtons: ServiceButtonConfig[];
+  requests: readonly CustomerServiceRequest[];
+  paid: boolean;
+  tableLabel: string;
 }) {
-  const enabledButtons = serviceButtons.filter((b) => b.enabled);
+  // จ่ายแล้วไม่ต้องขอบิลอีก — เหลือเฉพาะปุ่มเรียกพนักงานเรื่องอื่น
+  const availableButtons = paid ? serviceButtons.filter((b) => b.key !== "request_bill") : serviceButtons;
   const unpaidTotal = orders
     .filter((o) => o.status !== "paid" && o.status !== "voided" && o.status !== "cancelled")
     .reduce((s, o) => s + o.total, 0);
-  const [menuOpen, setMenuOpen] = useState(false);
   const { confirm, confirmDialog } = useConfirm();
 
   return (
@@ -594,10 +640,17 @@ function TrackView({
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
+        {loadError && (
+          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{loadError}</p>
+        )}
+        {paid && <ThankYouCard />}
         {orders.length === 0 ? (
-          <p className="text-sm text-gray-400 text-center mt-8">
-            {loading ? "กำลังโหลด..." : "ยังไม่มีออร์เดอร์"}
-          </p>
+          // โหลดไม่ได้ ≠ ไม่มีออเดอร์ — บอกว่า "ยังไม่มี" ตอนเน็ตหลุดจะทำให้ลูกค้าสั่งซ้ำ
+          loadError ? null : (
+            <p className="text-sm text-gray-400 text-center mt-8">
+              {loading ? "กำลังโหลด..." : "ยังไม่มีออร์เดอร์"}
+            </p>
+          )
         ) : (
           orders.map((order) => (
             // U12: data-qr-order-card ให้ E2E อ้างการ์ดของออเดอร์นั้น ๆ ได้ตรงไปตรงมา
@@ -609,28 +662,34 @@ function TrackView({
                 ) : (
                   // U12: badge จาก stage ที่ derive ฝั่ง server (timeline) — ไม่เห็น version/key/actor
                   <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${STAGE_BADGE_STYLE[order.stage]}`}>
-                    {CUSTOMER_STAGE_LABEL[order.stage]}
+                    {customerOrderLabel(order)}
                   </span>
                 )}
               </div>
               <ul className="mt-2 space-y-1">
-                {order.items.map((it) => (
-                  <li key={it.id} className={`flex justify-between text-sm ${it.voided ? "text-gray-300" : "text-gray-600"}`}>
-                    <span className={it.voided ? "line-through" : ""}>
+                {order.items.map((it) => {
+                  const struck = it.voided || order.outcome === "cancelled";
+                  return (
+                  <li key={it.id} className={`flex justify-between text-sm ${it.voided ? "text-gray-300" : struck ? "text-gray-400" : "text-gray-600"}`}>
+                    <span className={struck ? "line-through" : ""}>
                       {it.quantity}× {it.productName}
                       {it.variantName ? ` (${it.variantName})` : ""}
                       {it.voided && (
                         <span className="ml-1 text-red-400 no-underline">({it.voidedReason ?? "ของหมด"})</span>
                       )}
                     </span>
-                    <span className={it.voided ? "line-through" : ""}>{formatPrice(it.totalPrice, currency)}</span>
+                    <span className={struck ? "line-through" : ""}>{formatPrice(it.totalPrice, currency)}</span>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
-              <div className="mt-2 flex justify-between border-t border-gray-50 pt-2 text-sm font-semibold text-gray-900">
-                <span>รวม</span>
-                <span>{formatPrice(order.total, currency)}</span>
-              </div>
+              {/* ใบที่ยกเลิก/ย้ายไปรวมบิลแล้วไม่มียอดต้องจ่ายของตัวเอง — ไม่แสดงยอดให้เข้าใจผิด */}
+              {!order.outcome && (
+                <div className="mt-2 flex justify-between border-t border-gray-50 pt-2 text-sm font-semibold text-gray-900">
+                  <span>รวม</span>
+                  <span>{formatPrice(order.total, currency)}</span>
+                </div>
+              )}
               {/* U12: ปุ่มยกเลิก server ตัดสินให้แล้ว (canCancel = ก่อนครัวรับ ทั้งรูปแบบเก่า/ใหม่) */}
               {order.canCancel && (
                 <button
@@ -656,48 +715,19 @@ function TrackView({
       </div>
 
       <div className="p-4 border-t border-gray-100 space-y-2">
-        {orders.length > 0 && (
+        <PendingRequests requests={requests} tableLabel={tableLabel} />
+        {orders.length > 0 && !paid && (
           <div className="flex justify-between text-sm font-bold text-gray-900">
             <span>ยอดที่ต้องชำระ</span>
             <span>{formatPrice(unpaidTotal, currency)}</span>
           </div>
         )}
-        {serviceMsg && <p className="text-xs text-green-600 text-center">{serviceMsg}</p>}
-        {enabledButtons.length > 0 && (
-          menuOpen ? (
-            <div className="space-y-2">
-              {enabledButtons.map((btn) => (
-                <Button
-                  key={btn.key}
-                  onClick={() => {
-                    onService(btn.key, btn.label, `ส่งคำขอ “${btn.label}” แล้ว พนักงานกำลังไปหาคุณ`);
-                    setMenuOpen(false);
-                  }}
-                  loading={servicePending}
-                  className={`w-full min-h-11 py-3 rounded-xl font-semibold text-sm disabled:opacity-50 ${
-                    btn.key === "request_bill"
-                      ? "bg-purple-100 text-purple-800"
-                      : "bg-amber-100 text-amber-800"
-                  }`}
-                >
-                  {SERVICE_BUTTON_EMOJI[btn.key]} {btn.label}
-                </Button>
-              ))}
-              <button onClick={() => setMenuOpen(false)} className="w-full min-h-11 py-2 text-xs text-gray-400">
-                ยกเลิก
-              </button>
-            </div>
-          ) : (
-            <Button
-              onClick={() => setMenuOpen(true)}
-              loading={servicePending}
-              className="w-full min-h-11 py-3 rounded-xl bg-amber-500 text-white font-semibold text-sm disabled:opacity-50"
-            >
-              🔔 เรียกพนักงาน
-            </Button>
-          )
+        {serviceMsg && (
+          <p role={serviceMsg.isError ? "alert" : "status"} className={`text-center text-sm ${serviceMsg.isError ? "text-red-700" : "text-green-700"}`}>
+            {serviceMsg.text}
+          </p>
         )}
-        <p className="text-xs text-gray-400 text-center">กดเรียกพนักงานเพื่อขอเช็คบิล ขอน้ำ/น้ำจิ้ม หรือสอบถาม</p>
+        <ServiceSheetButton buttons={availableButtons} requests={requests} pending={servicePending} onService={onService} />
       </div>
 
       {confirmDialog}
@@ -723,23 +753,65 @@ export default function QrOrderingApp({
   const foodTabUsable = foodOrderingEnabled || canSelfOpen;
   const orderSubmitLabel =
     !foodOrderingEnabled && canSelfOpen ? "สั่งและเปิดโต๊ะ" : "ส่งออร์เดอร์";
-  const [mainTab, setMainTab] = useState<"food" | "music">(
-    foodTabUsable ? "food" : musicTabAvailable ? "music" : "food",
-  );
+  // เริ่มที่อาหารเสมอ — โต๊ะยังไม่เปิดก็ต้องบอกให้รู้ ไม่ใช่พาไปหน้าขอเพลงเงียบ ๆ
+  const [mainTab, setMainTab] = useState<"food" | "music">("food");
   const [view, setView] = useState<AppView>("menu");
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [cart, setCart] = useState<Cart>(() => emptyCart(store.id));
   const [productModal, setProductModal] = useState<ProductModal | null>(null);
   const [orderNumber, setOrderNumber] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [cartNotice, setCartNotice] = useState<string | null>(null);
+  // การส่งที่ยังไม่รู้ผล (เน็ตหลุด) — ส่งใหม่ด้วยรหัสคำขอเดิม ร้านที่ไม่มีการกันซ้ำต้องให้ลูกค้ายืนยันก่อน
+  const [attempt, setAttempt] = useState<QrSubmitAttempt | null>(null);
+  const [draftReady, setDraftReady] = useState(false);
+  const { confirm, confirmDialog } = useConfirm();
   const [isPending, startTransition] = useTransition();
+
+  // --- ตะกร้าอยู่รอดการรีเฟรช: แยกตามโต๊ะและรอบของโต๊ะ ---
+  const cartStorageKey = qrCartStorageKey(store.id, table.id);
+  const tableSession = table.sessionStartedAt ?? null;
+  const restoredKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (restoredKeyRef.current === cartStorageKey) return;
+    restoredKeyRef.current = cartStorageKey;
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(cartStorageKey);
+    } catch {
+      /* ignore */
+    }
+    const draft = parseCartDraft(raw, tableSession, Date.now());
+    startTransition(() => {
+      if (draft) {
+        const restored = restoreCart(draft, products, store.id);
+        // ลูกค้าอาจแตะเมนูไปแล้วก่อนกู้คืนเสร็จ — ไม่ทับของใหม่
+        setCart((current) => (current.items.length > 0 ? current : restored.cart));
+        setCartNotice(restoredCartNotice(restored));
+        setAttempt(draft.attempt ?? null);
+      }
+      setDraftReady(true);
+    });
+  }, [cartStorageKey, products, store.id, tableSession]);
+  useEffect(() => {
+    if (!draftReady) return;
+    try {
+      if (cart.items.length === 0) localStorage.removeItem(cartStorageKey);
+      else localStorage.setItem(cartStorageKey, JSON.stringify(toCartDraft(cart, tableSession, attempt, Date.now())));
+    } catch {
+      /* ignore */
+    }
+  }, [attempt, cart, cartStorageKey, draftReady, tableSession]);
 
   // --- Order tracking + service requests ---
   const storageKey = `qr-orders:${store.id}:${table.id}`;
   const [myOrderIds, setMyOrderIds] = useState<string[]>([]);
   const [trackedOrders, setTrackedOrders] = useState<CustomerOrderView[]>([]);
   const [trackLoading, setTrackLoading] = useState(false);
-  const [serviceMsg, setServiceMsg] = useState<string | null>(null);
+  const [trackError, setTrackError] = useState<string | null>(null);
+  const [serviceRequests, setServiceRequests] = useState<CustomerServiceRequest[]>([]);
+  const [visitPaid, setVisitPaid] = useState(false);
+  const [serviceMsg, setServiceMsg] = useState<ServiceNotice | null>(null);
   const [servicePending, startServiceTransition] = useTransition();
 
   useEffect(() => {
@@ -772,9 +844,20 @@ export default function QrOrderingApp({
       startServiceTransition(async () => {
         // ดึงเสมอแม้ ids ว่าง — ออเดอร์ที่พนักงานเพิ่มจาก POS ผูกโต๊ะนี้ต้องเห็นด้วย
         setTrackLoading(true);
-        const res = await getTableOrdersAction(store.id, table.id, ids);
-        setTrackedOrders(res.orders);
-        setTrackLoading(false);
+        try {
+          const res = await getTableOrdersAction(store.id, table.id, ids);
+          setTrackError(res.error);
+          if (!res.error) {
+            setTrackedOrders(res.orders);
+            setServiceRequests(res.requests);
+            setVisitPaid(res.paid);
+          }
+        } catch (e) {
+          // รายการเดิมยังอยู่บนจอ — รอบถัดไป (15 วิ) ลองใหม่เอง
+          setTrackError(connectionErrorText(e, "เชื่อมต่อไม่ได้ สถานะอาจไม่ใช่ล่าสุด"));
+        } finally {
+          setTrackLoading(false);
+        }
       });
     },
     [store.id, table.id],
@@ -791,15 +874,27 @@ export default function QrOrderingApp({
   function callService(type: ServiceRequestType, reason?: string, okMsg?: string) {
     setServiceMsg(null);
     startServiceTransition(async () => {
-      const res = await requestServiceAction(store.id, table.id, type, reason);
-      setServiceMsg(res.error ? res.error : (okMsg ?? "แจ้งพนักงานแล้ว กำลังไปหาคุณ"));
+      try {
+        const res = await requestServiceAction(store.id, table.id, type, reason);
+        if (res.error) {
+          setServiceMsg({ text: res.error, isError: true });
+          return;
+        }
+        setServiceMsg({ text: okMsg ?? "แจ้งพนักงานแล้ว กำลังไปหาคุณ", isError: false });
+        refreshTracked(myOrderIds);
+      } catch (e) {
+        setServiceMsg({ text: connectionErrorText(e, "เชื่อมต่อไม่ได้ ยังไม่ยืนยันว่าแจ้งพนักงานแล้ว ลองอีกครั้ง"), isError: true });
+      }
     });
   }
 
   function cancelOrder(orderId: string) {
     setServiceMsg(null);
     startServiceTransition(async () => {
-      const res = await cancelQrOrderAction(store.id, table.id, orderId);
+      const res: Awaited<ReturnType<typeof cancelQrOrderAction>> = await cancelQrOrderAction(store.id, table.id, orderId).catch((e: unknown) => ({
+        ok: false,
+        error: connectionErrorText(e, "เชื่อมต่อไม่ได้ ยังไม่ยืนยันว่ายกเลิกแล้ว ลองอีกครั้ง"),
+      }));
       // U12: cancel แพ้ race → server คืนสถานะปัจจุบันมาด้วย ให้ merge ทันที
       // เพื่อให้การ์ดออเดอร์สะท้อนความจริงล่าสุด (ไม่รอ refresh รอบหน้า)
       const current = res.currentOrder;
@@ -807,11 +902,11 @@ export default function QrOrderingApp({
         setTrackedOrders((prev) => prev.map((o) => (o.id === current.id ? current : o)));
       }
       if (res.error) {
-        setServiceMsg(res.error);
+        setServiceMsg({ text: res.error, isError: true });
         refreshTracked(myOrderIds);
         return;
       }
-      setServiceMsg("ยกเลิกออเดอร์แล้ว");
+      setServiceMsg({ text: "ยกเลิกออเดอร์แล้ว", isError: false });
       refreshTracked(myOrderIds);
     });
   }
@@ -870,8 +965,26 @@ export default function QrOrderingApp({
     setProductModal(null);
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     setSubmitError(null);
+    const fingerprint = cartFingerprint(cart);
+    // U4: ส่งซ้ำรายการเดิมหลังเน็ตหลุด = รหัสคำขอเดิม (ได้ผลเดิมกลับมา ไม่สร้างออเดอร์ซ้ำ)
+    const retry = attempt?.fingerprint === fingerprint ? attempt : null;
+    // การกันซ้ำด้วยรหัสคำขอมีเฉพาะร้าน unified; ตะกร้าที่แก้หลังเน็ตหลุดก็เป็นคำขอใหม่ → ให้ลูกค้าตรวจก่อน
+    if (attempt && !(retry && store.unifiedPosEnabled)) {
+      const ok = await confirm({
+        title: "ส่งอีกครั้งไหม?",
+        message: "ครั้งก่อนอินเทอร์เน็ตหลุด ออเดอร์อาจถึงร้านแล้ว กรุณาดู “ออร์เดอร์โต๊ะนี้” ก่อน ถ้ายังไม่มีรายการค่อยส่งใหม่",
+        confirmLabel: "ยังไม่มี ส่งอีกครั้ง",
+        cancelLabel: "กลับไปตรวจ",
+      });
+      if (!ok) return;
+    }
+    const operationKey =
+      retry?.key ??
+      (typeof crypto !== "undefined" && "randomUUID" in crypto
+        ? crypto.randomUUID()
+        : `qr-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
     const qrItems: QrOrderItem[] = cart.items.map((item) => ({
       productId: item.productId,
       variantId: item.variant?.id,
@@ -881,18 +994,19 @@ export default function QrOrderingApp({
     }));
 
     startTransition(async () => {
-      // U4: key ต่อ 1 ครั้งการกดส่ง — browser/framework retry ของ request เดียวกัน
-      // จะใช้ key นี้ซ้ำและได้ replay แทนการสร้าง order ซ้ำ (idempotency)
-      const operationKey =
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `qr-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
-      const result = await submitQrOrderAction(
-        store.id,
-        table.id,
-        qrItems,
-        operationKey,
-      );
+      let result: Awaited<ReturnType<typeof submitQrOrderAction>>;
+      try {
+        result = await submitQrOrderAction(store.id, table.id, qrItems, operationKey);
+      } catch (e) {
+        const text = connectionErrorText(
+          e,
+          "เชื่อมต่อไม่ได้ รายการยังอยู่ครบ กรุณาดู “ออร์เดอร์โต๊ะนี้” ก่อนส่งอีกครั้ง",
+        );
+        setAttempt({ key: operationKey, fingerprint });
+        setSubmitError(text);
+        return;
+      }
+      setAttempt(null);
       if (result.error) {
         setSubmitError(result.error);
         return;
@@ -901,6 +1015,7 @@ export default function QrOrderingApp({
         persistOrderIds([...new Set([result.orderId, ...myOrderIds])]);
       }
       setOrderNumber(result.orderNumber);
+      setCartNotice(null);
       setCart(emptyCart(store.id));
       setView("success");
     });
@@ -910,16 +1025,17 @@ export default function QrOrderingApp({
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col w-full max-w-md sm:max-w-3xl mx-auto">
+      {confirmDialog}
       {/* Header */}
       <header className="bg-white border-b border-gray-100 px-4 py-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-gray-400">โต๊ะ {table.label ?? table.number}</p>
+          <p className="text-xs text-gray-400">โต๊ะ {tableDisplayName(table)}</p>
           <h1 className="text-base font-bold text-gray-900 truncate">{store.name}</h1>
         </div>
         {foodTabUsable && view !== "track" && view !== "success" && (
           <button
             onClick={() => setView("track")}
-            className="shrink-0 min-h-11 px-3 rounded-full bg-orange-50 text-orange-600 text-xs font-semibold"
+            className="shrink-0 min-h-11 px-3 rounded-full bg-orange-50 text-orange-700 text-xs font-semibold"
           >
             ออร์เดอร์โต๊ะนี้
           </button>
@@ -932,7 +1048,7 @@ export default function QrOrderingApp({
           <button
             onClick={() => setMainTab("food")}
             className={`flex-1 min-h-11 py-3 text-sm font-semibold transition-colors ${
-              mainTab === "food" ? "text-orange-600 border-b-2 border-orange-500" : "text-gray-400"
+              mainTab === "food" ? "text-orange-700 border-b-2 border-orange-700" : "text-gray-400"
             }`}
           >
             สั่งอาหาร
@@ -940,7 +1056,7 @@ export default function QrOrderingApp({
           <button
             onClick={() => setMainTab("music")}
             className={`flex-1 min-h-11 py-3 text-sm font-semibold transition-colors ${
-              mainTab === "music" ? "text-orange-600 border-b-2 border-orange-500" : "text-gray-400"
+              mainTab === "music" ? "text-orange-700 border-b-2 border-orange-700" : "text-gray-400"
             }`}
           >
             ขอเพลง
@@ -956,13 +1072,16 @@ export default function QrOrderingApp({
           eligibility={musicEligibility}
         />
       ) : !foodTabUsable ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
-          <div className="mb-3 text-4xl">🍽️</div>
-          <p className="text-sm font-semibold text-gray-700">ยังไม่ได้เปิดโต๊ะสำหรับสั่งอาหาร</p>
-          <p className="mt-2 text-sm text-gray-400">
-            กรุณาให้พนักงานเปิดโต๊ะเพื่อเริ่มสั่งอาหาร{musicTabAvailable ? " หรือไปที่แท็บ “ขอเพลง”" : ""}
-          </p>
-        </div>
+        <TableClosedNotice
+          storeId={store.id}
+          tableId={table.id}
+          tableLabel={tableDisplayName(table)}
+          icon="🍽️"
+          title="โต๊ะนี้ยังไม่เปิดให้สั่งอาหาร"
+          message="กดเรียกพนักงานให้เปิดโต๊ะ แล้วสั่งอาหารจากหน้านี้ได้เลย"
+          serviceButtons={store.serviceButtons}
+          onMusic={musicTabAvailable ? () => setMainTab("music") : undefined}
+        />
       ) : view === "success" && orderNumber ? (
         <SuccessScreen
           orderNumber={orderNumber}
@@ -974,6 +1093,7 @@ export default function QrOrderingApp({
           orders={trackedOrders}
           currency={store.currencyCode}
           loading={trackLoading}
+          loadError={trackError}
           onRefresh={() => refreshTracked(myOrderIds)}
           onBack={() => setView("menu")}
           onService={callService}
@@ -981,6 +1101,9 @@ export default function QrOrderingApp({
           serviceMsg={serviceMsg}
           servicePending={servicePending}
           serviceButtons={store.serviceButtons}
+          requests={serviceRequests}
+          paid={visitPaid}
+          tableLabel={tableDisplayName(table)}
         />
       ) : view === "cart" ? (
         <CartView
@@ -992,6 +1115,9 @@ export default function QrOrderingApp({
           onSubmit={handleSubmit}
           isPending={isPending}
           submitLabel={orderSubmitLabel}
+          error={submitError}
+          notice={cartNotice}
+          onCheckOrders={attempt ? () => setView("track") : undefined}
         />
       ) : (
         <>
@@ -1006,6 +1132,9 @@ export default function QrOrderingApp({
 
           {/* Product grid */}
           <div className="flex-1 p-4">
+            {cartNotice && cartCount === 0 && (
+              <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900" role="status">{cartNotice}</p>
+            )}
             {visibleProducts.length === 0 ? (
               <p className="text-sm text-gray-400 text-center mt-8">ไม่มีรายการในหมวดนี้</p>
             ) : (
@@ -1025,14 +1154,16 @@ export default function QrOrderingApp({
           {/* Cart bar */}
           {cartCount > 0 && (
             <div className="sticky bottom-0 p-4 bg-white border-t border-gray-100">
-              {submitError && (
-                <p className="text-xs text-red-500 text-center mb-2">{submitError}</p>
+              {(submitError || cartNotice) && (
+                <p className={`text-xs text-center mb-2 ${submitError ? "text-red-600" : "text-amber-800"}`}>
+                  {submitError ?? cartNotice}
+                </p>
               )}
               <button
                 onClick={() => setView("cart")}
-                className="w-full min-h-11 py-3 px-4 rounded-xl bg-orange-500 text-white font-semibold text-sm flex items-center justify-between active:bg-orange-600 transition-colors"
+                className="w-full min-h-11 py-3 px-4 rounded-xl bg-orange-700 text-white font-semibold text-sm flex items-center justify-between active:bg-orange-800 transition-colors"
               >
-                <span className="bg-white text-orange-500 text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
+                <span className="bg-white text-orange-700 text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
                   {cartCount}
                 </span>
                 <span>ดูออร์เดอร์</span>

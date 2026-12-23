@@ -33,6 +33,7 @@ type DashboardOrderRow = {
   qr_order_source: boolean | null;
   order_number: string | null;
   table_bill_key?: string | null;
+  paid_at?: string | null;
 };
 
 /** บิลรวมโต๊ะในชุดออเดอร์ที่จ่ายแล้ว (นับอยู่ในยอด QR อยู่แล้ว — ใช้ระบุ ไม่ใช่แยกช่องทาง) */
@@ -486,7 +487,7 @@ export async function getDashboardData(storeId: string): Promise<DashboardData> 
     fetchAllPages((from, to) =>
       supabase
         .from("orders")
-        .select("id, total, qr_order_source, order_number, table_bill_key")
+        .select("id, total, qr_order_source, order_number, table_bill_key, paid_at")
         .eq("store_id", storeId)
         .eq("status", "paid")
         .gte("paid_at", today)
@@ -519,7 +520,7 @@ export async function getDashboardData(storeId: string): Promise<DashboardData> 
   const pendingOrderCount = countResult.count ?? 0;
 
   if (orderIds.length === 0) {
-    return { todaySales, pendingOrderCount, paymentMethodsToday: [], topProductsToday: [] };
+    return { todaySales, pendingOrderCount, paymentMethodsToday: [], topProductsToday: [], paidOrdersToday: [] };
   }
 
   const [allPayments, items] = await Promise.all([
@@ -529,5 +530,5 @@ export async function getDashboardData(storeId: string): Promise<DashboardData> 
   const paymentMethodsToday = aggregatePaymentMethods(allPayments);
   const topProductsToday = aggregateTopProducts(items, 5);
 
-  return { todaySales, pendingOrderCount, paymentMethodsToday, topProductsToday };
+  return { todaySales, pendingOrderCount, paymentMethodsToday, topProductsToday, paidOrdersToday: dashboardOrders };
 }

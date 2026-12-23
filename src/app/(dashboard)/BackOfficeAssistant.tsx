@@ -259,8 +259,7 @@ export function BackOfficeAssistant({ scope = "full" }: { scope?: AssistantScope
         type="button"
         onClick={() => { setOpen(true); startListening(); }}
         aria-label={`เปิด${copy.label}`}
-        className="fixed right-4 bottom-4 z-40 flex min-h-12 min-w-12 items-center gap-2 rounded-full bg-orange-600 px-4 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-orange-700 motion-reduce:transition-none"
-        style={{ bottom: "calc(1rem + env(safe-area-inset-bottom, 0px))" }}
+        className="assistant-fab fixed right-4 z-40 flex min-h-12 min-w-12 items-center gap-2 rounded-full bg-orange-700 px-4 text-sm font-semibold text-white shadow-lg transition-colors hover:bg-orange-800 motion-reduce:transition-none"
       >
         <span aria-hidden>🎙</span>
         {/* ข้อความซ่อนบนจอแคบเพื่อไม่ให้ปุ่มบังเนื้อหา แต่ตัวปุ่มยังอยู่ทุกขนาดจอ */}
@@ -338,7 +337,7 @@ export function BackOfficeAssistant({ scope = "full" }: { scope?: AssistantScope
             <button
               type="submit"
               disabled={busy || text.trim().length === 0}
-              className="min-h-11 shrink-0 rounded-lg bg-orange-600 px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-gray-300"
+              className="min-h-11 shrink-0 rounded-lg bg-orange-700 px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-gray-300"
             >
               ส่ง
             </button>
@@ -351,7 +350,7 @@ export function BackOfficeAssistant({ scope = "full" }: { scope?: AssistantScope
             aria-pressed={listening}
             aria-label={listening ? "พูดจบแล้ว" : "กดแล้วพูด"}
             className={`flex min-h-14 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold text-white disabled:cursor-not-allowed disabled:bg-gray-300 ${
-              listening ? "bg-red-600" : "bg-orange-600"
+              listening ? "bg-red-600" : "bg-orange-700"
             }`}
           >
             <span aria-hidden className={listening ? "animate-pulse motion-reduce:animate-none" : ""}>🎙</span>

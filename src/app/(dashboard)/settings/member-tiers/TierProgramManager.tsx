@@ -171,13 +171,13 @@ export function TierProgramManager({ program, defaultTiers }: { program: TierPro
                     <input type="color" value={tier.color} onChange={(e) => updateTier(tier.rank, { color: e.target.value })} aria-label={`สี ${tier.name}`} />
                   </td>
                   <td className="py-2 pr-2">
-                    <input className="input w-full" style={{ fontSize: 16 }} value={tier.name} maxLength={40} onChange={(e) => updateTier(tier.rank, { name: e.target.value })} />
+                    <input className="input w-full" style={{ fontSize: 16 }} value={tier.name} maxLength={40} aria-label={`ชื่อระดับที่ ${tier.rank + 1}`} onChange={(e) => updateTier(tier.rank, { name: e.target.value })} />
                   </td>
                   <td className="py-2 pr-2">
                     {tier.rank === 0 ? (
                       <span className="text-gray-500">— (ทุกคนเริ่มที่นี่)</span>
                     ) : (
-                      <input className="input w-32" style={{ fontSize: 16 }} inputMode="decimal" value={String(tier.minSpend)}
+                      <input className="input w-32" style={{ fontSize: 16 }} inputMode="decimal" aria-label={`ยอดซื้อขั้นต่ำ ${tier.name} (บาท)`} value={String(tier.minSpend)}
                         disabled={mode === "orders"}
                         onChange={(e) => updateTier(tier.rank, { minSpend: Number(e.target.value.replace(/[^0-9.]/g, "")) || 0 })} />
                     )}
@@ -186,7 +186,7 @@ export function TierProgramManager({ program, defaultTiers }: { program: TierPro
                     {tier.rank === 0 ? (
                       <span className="text-gray-500">—</span>
                     ) : (
-                      <input className="input w-24" style={{ fontSize: 16 }} inputMode="numeric" value={String(tier.minOrders)}
+                      <input className="input w-24" style={{ fontSize: 16 }} inputMode="numeric" aria-label={`จำนวนบิลขั้นต่ำ ${tier.name}`} value={String(tier.minOrders)}
                         disabled={mode === "spend"}
                         onChange={(e) => updateTier(tier.rank, { minOrders: Number(e.target.value.replace(/[^0-9]/g, "")) || 0 })} />
                     )}

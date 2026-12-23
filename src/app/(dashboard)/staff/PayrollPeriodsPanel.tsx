@@ -77,7 +77,7 @@ export function PayrollPeriodsPanel({
             aria-selected={cycleDay === "all"}
             onClick={() => setCycleDay("all")}
             className={`min-h-11 rounded-full border px-4 text-sm ${
-              cycleDay === "all" ? "border-orange-500 bg-orange-500 font-semibold text-white" : "border-gray-300 text-gray-700"
+              cycleDay === "all" ? "border-orange-700 bg-orange-700 font-semibold text-white" : "border-gray-300 text-gray-700"
             }`}
           >
             รวม · {peopleRunningNow} คน
@@ -93,7 +93,7 @@ export function PayrollPeriodsPanel({
                 aria-selected={active}
                 onClick={() => setCycleDay(day)}
                 className={`min-h-11 rounded-full border px-4 text-sm ${
-                  active ? "border-orange-500 bg-orange-500 font-semibold text-white" : "border-gray-300 text-gray-700"
+                  active ? "border-orange-700 bg-orange-700 font-semibold text-white" : "border-gray-300 text-gray-700"
                 }`}
               >
                 รอบ {label} · {peopleInCycle(day)} คน
@@ -154,7 +154,7 @@ export function PayrollPeriodsPanel({
                   <td className="px-2 py-2 text-right whitespace-nowrap">
                     {row?.status === "closed" ? (
                       <>
-                        <a href={`/payslip?periodId=${row.id}&mode=summary`} target="_blank" rel="noopener noreferrer" className="mr-3 text-xs text-orange-600 hover:underline">
+                        <a href={`/payslip?periodId=${row.id}&mode=summary`} target="_blank" rel="noopener noreferrer" className="mr-3 text-xs text-orange-700 hover:underline">
                           สลิปที่ปิดแล้ว
                         </a>
                         <button

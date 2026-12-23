@@ -14,6 +14,9 @@ import {
 import { listProducts } from "@/modules/catalog/repository";
 import { listStockPoolLinks, listStockPools } from "@/modules/stock/pool-repository";
 import { StockManager } from "./StockManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/stock");
 
 export const dynamic = "force-dynamic";
 

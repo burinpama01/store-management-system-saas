@@ -8,6 +8,9 @@ import { foodCostPct, plateIngredientCost } from "@/modules/costing/math";
 import { loadCostingWorkspace } from "@/modules/costing/repository";
 import { DEFAULT_ALLOCATION } from "@/modules/costing/types";
 import { CostingHeader, CostingLocked, money } from "./CostingChrome";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/costing");
 
 export const dynamic = "force-dynamic";
 
@@ -96,7 +99,7 @@ export default async function CostingOverviewPage() {
               {offTarget.slice(0, 10).map((c) => (
                 <li key={c.product.id} className="flex justify-between gap-2 py-2">
                   <span className="text-[var(--ink)]">{c.product.name}</span>
-                  <span className="tabular-nums text-orange-600">
+                  <span className="tabular-nums text-orange-700">
                     กำไร {c.profitPct}% · ราคา {money(c.product.basePrice)} ฿
                   </span>
                 </li>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ReloadButton } from "@/shared/components/ReloadButton";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { CustomerPortalData, CustomerRewardRedemption } from "@/modules/customers/member-repository";
@@ -19,6 +20,8 @@ import type { MemberTierCoupon, MemberTierView } from "@/modules/member-tiers/re
 import { MemberTierCard } from "./MemberTierCard";
 import { MemberMissionsCard } from "./MemberMissionsCard";
 import type { MemberMissionsView } from "@/modules/missions/repository";
+
+const NEED_STORE_QR = "ต้องเปิดจาก QR ของร้าน";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
@@ -297,10 +300,18 @@ export function MemberPortal({
       <main className="min-h-dvh bg-[var(--canvas)] p-4">
         <div className="mx-auto max-w-md rounded-lg border border-[var(--border)] bg-white p-5 text-center shadow-sm">
           <p className="text-xs font-bold uppercase text-[var(--muted)]">Member Portal</p>
-          <h1 className="mt-2 text-xl font-bold text-[var(--foreground)]">ต้องเปิดจาก QR ของร้าน</h1>
-          <p className="mt-2 text-sm text-[var(--muted)]">
-            {data.error ?? "ลิงก์นี้ใช้ได้เฉพาะ QR ที่ร้านสร้างให้เท่านั้น"}
+          <h1 className="mt-2 text-xl font-bold text-[var(--foreground)]">
+            {data.error && data.error !== NEED_STORE_QR ? "เปิดหน้าสมาชิกไม่ได้" : NEED_STORE_QR}
+          </h1>
+          {data.error && data.error !== NEED_STORE_QR && (
+            <p className="mt-2 text-sm text-[var(--foreground)]">{data.error}</p>
+          )}
+          <p className="mt-2 text-base text-[var(--muted)]">
+            เปิดกล้องมือถือแล้วสแกน QR สมาชิกที่เคาน์เตอร์ของร้าน ถ้าหาไม่เจอให้ถามพนักงาน
           </p>
+          <div className="mt-4 flex justify-center">
+            <ReloadButton />
+          </div>
         </div>
       </main>
     );
@@ -400,7 +411,7 @@ export function MemberPortal({
               // eslint-disable-next-line @next/next/no-img-element
               <img src={store.logoUrl} alt="" className="h-11 w-11 rounded-xl border border-[var(--border)] bg-white object-cover" />
             ) : (
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--tenant-primary)] text-sm font-bold text-white">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--tenant-primary)] text-sm font-bold text-[var(--tenant-on-primary)]">
                 {storeInitials}
               </span>
             )}
@@ -413,7 +424,7 @@ export function MemberPortal({
           <header className="rounded-lg border border-[var(--border)] bg-white p-5 shadow-sm">
             <p className="text-xs font-bold uppercase text-[var(--muted)]">Member Portal</p>
             <h1 className="mt-1 text-2xl font-bold text-[var(--foreground)]">{store?.name ?? "ร้านค้า"}</h1>
-            <p className="mt-1 text-sm text-[var(--muted)]">ต้องเปิดจาก QR ของร้าน เพื่อดูแต้มและแลกของรางวัลของร้านนี้</p>
+            <p className="mt-1 text-sm text-[var(--muted)]">สมัครหรือเข้าสู่ระบบเพื่อดูแต้มและแลกของรางวัลของร้านนี้</p>
           </header>
         )}
 
@@ -571,7 +582,7 @@ export function MemberPortal({
                         </span>
                         {item.label}
                         {item.badge > 0 && (
-                          <span className="absolute right-1.5 top-1.5 min-w-5 rounded-full bg-[var(--tenant-primary)] px-1.5 text-[10px] font-bold leading-5 text-white">
+                          <span className="absolute right-1.5 top-1.5 min-w-5 rounded-full bg-[var(--tenant-primary)] px-1.5 text-[10px] font-bold leading-5 text-[var(--tenant-on-primary)]">
                             {item.badge}
                           </span>
                         )}
@@ -655,7 +666,7 @@ export function MemberPortal({
                           .map((coupon) => (
                             <div key={coupon.benefitId} className="relative flex rounded-xl border border-[var(--border)] bg-white">
                               <div
-                                className="flex w-[72px] shrink-0 items-center justify-center rounded-l-xl border-r-2 border-dashed border-[var(--border-strong)] text-[10px] font-bold text-white"
+                                className="flex w-[72px] shrink-0 items-center justify-center rounded-l-xl border-r-2 border-dashed border-[var(--border-strong)] text-[10px] font-bold text-[var(--tenant-on-primary)]"
                                 style={{ background: tierView.tier.color }}
                               >
                                 {tierView.tier.name}
@@ -748,7 +759,7 @@ export function MemberPortal({
                   aria-current={view === "code" ? "page" : undefined}
                   className="-mt-6 flex flex-col items-center font-semibold text-[var(--tenant-primary)]"
                 >
-                  <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-[var(--canvas)] bg-[var(--tenant-primary)] text-2xl text-white shadow-md">
+                  <span aria-hidden="true" className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-[var(--canvas)] bg-[var(--tenant-primary)] text-2xl text-[var(--tenant-on-primary)] shadow-md">
                     {item.icon}
                   </span>
                   {item.label}

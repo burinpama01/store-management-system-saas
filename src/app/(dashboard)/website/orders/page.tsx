@@ -18,6 +18,9 @@ import { OnlineOrdersBoard } from "./OnlineOrdersBoard";
 import { OnlineOrderSettingsForm } from "./OnlineOrderSettingsForm";
 import { OrderingHoursForm } from "./OrderingHoursForm";
 import { OrderingStatusCard } from "./OrderingStatusCard";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/website/orders");
 
 export const dynamic = "force-dynamic";
 

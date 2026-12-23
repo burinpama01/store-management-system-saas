@@ -15,6 +15,7 @@ import {
   CUSTOMER_STAGES,
   CUSTOMER_STAGE_LABEL,
   isCancelRejectionMessage,
+  customerOrderLabel,
   mapOrderToCustomerTimeline,
   type CustomerTimelineItemInput,
   type CustomerTimelineOrderInput,
@@ -314,6 +315,16 @@ describe("U12 customer timeline mapping (mapOrderToCustomerTimeline)", () => {
     const byPaidAt = mapOrderToCustomerTimeline(order({ status: "open", paidAt: new Date().toISOString() }));
     expect(byPaidAt.stage).toBe("closed");
     expect(byPaidAt.canCancel).toBe(false);
+  });
+
+  it("ออเดอร์ที่ยกเลิกขึ้น ยกเลิกแล้ว ไม่ใช่ เสร็จสิ้น และไม่ปนกับใบที่รวมเป็นบิลโต๊ะ", () => {
+    const label = (over: Parameters<typeof order>[0]) => customerOrderLabel(mapOrderToCustomerTimeline(order(over)));
+    expect(label({ status: "cancelled" })).toBe("ยกเลิกแล้ว");
+    expect(label({ status: "cancelled", mergedIntoTableBill: true, items: [] })).toBe("รวมในบิลโต๊ะแล้ว");
+    expect(label({ items: [item({ voided: true })] })).toBe("ยกเลิกแล้ว");
+    expect(label({ status: "paid" })).toBe("เสร็จสิ้น");
+    expect(mapOrderToCustomerTimeline(order({ status: "paid" })).outcome).toBeUndefined();
+    expect(mapOrderToCustomerTimeline(order({ status: "paid", items: [item({ voided: true })] })).outcome).toBeUndefined();
   });
 
   it("voided item: แสดงด้วยเหตุผลที่ให้ไว้ (และไม่มีเหตุผล → undefined) และไม่กระทบ stage ของออเดอร์", () => {

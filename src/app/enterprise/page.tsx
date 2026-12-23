@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
+import { getCurrentUser } from "@/modules/auth/session";
 import {
   listEnterpriseRequestsForOrg,
   type EnterpriseRequest,
@@ -43,8 +44,10 @@ function fmtDateTime(iso: string) {
 }
 
 export default async function EnterpriseRequestPage() {
-  const { ctx, user } = await getResolvedCurrentPermissions();
-  const requests = await listEnterpriseRequestsForOrg(ctx.organizationId);
+  // ยังไม่ล็อกอิน = อธิบายก่อนว่าได้อะไรและทำไมต้องมีบัญชี ไม่พาไปหน้าล็อกอินเงียบ ๆ
+  const visitor = await getCurrentUser();
+  const access = visitor ? await getResolvedCurrentPermissions() : null;
+  const requests = access ? await listEnterpriseRequestsForOrg(access.ctx.organizationId) : [];
 
   return (
     <main className="marketing-page">
@@ -53,7 +56,10 @@ export default async function EnterpriseRequestPage() {
       <section className="reference-pricing-hero">
         <div className="reference-section-heading">
           <h1>ขอใช้งานแบบ Enterprise</h1>
-          <p>กรอกข้อมูลด้านล่าง ทีม StoreOS จะติดต่อกลับเพื่อออกแบบแพ็กเกจให้เหมาะกับองค์กรของคุณ</p>
+          <p>
+            {access ? "กรอกข้อมูลด้านล่าง ทีม StoreOS จะติดต่อกลับ" : "สำหรับธุรกิจหลายสาขา ทีม StoreOS จะติดต่อกลับ"}
+            เพื่อออกแบบแพ็กเกจให้เหมาะกับองค์กรของคุณ
+          </p>
         </div>
       </section>
 
@@ -98,9 +104,24 @@ export default async function EnterpriseRequestPage() {
         </div>
 
         <GlassPanel className="p-6">
-          <EnterpriseRequestForm
-            defaults={{ companyName: ctx.orgName, email: user.email ?? "" }}
-          />
+          {access ? (
+            <EnterpriseRequestForm
+              defaults={{ companyName: access.ctx.orgName, email: access.user.email ?? "" }}
+            />
+          ) : (
+            <div className="space-y-4">
+              <h2 className="text-lg font-extrabold text-[var(--ink)]">ขอใช้งานได้ใน 2 ขั้น</h2>
+              <ol className="list-decimal space-y-2 pl-5 text-base text-[var(--ink-2)]">
+                <li>เข้าสู่ระบบหรือสมัครบัญชีร้าน เพื่อให้ทีมงานเห็นข้อมูลร้านและคุณติดตามสถานะได้</li>
+                <li>กลับมาหน้านี้ กรอกจำนวนสาขาและสิ่งที่ต้องใช้ แล้วทีมงานจะติดต่อกลับ</li>
+              </ol>
+              <p className="text-sm text-[var(--muted)]">การส่งคำขอไม่มีค่าใช้จ่าย และยังไม่เปลี่ยนแพ็กเกจของร้าน</p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Link href="/login?next=%2Fenterprise" className="btn-primary min-h-12 flex-1">เข้าสู่ระบบเพื่อขอใช้งาน</Link>
+                <Link href="/register" className="btn-secondary min-h-12 flex-1">ยังไม่มีบัญชี สมัครก่อน</Link>
+              </div>
+            </div>
+          )}
         </GlassPanel>
       </section>
 

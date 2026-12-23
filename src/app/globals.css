@@ -1,7 +1,9 @@
 @import "tailwindcss";
 
 :root {
-  --tenant-primary: #c2603a;
+  --tenant-primary: #b15735;
+  --tenant-on-primary: #ffffff;
+  --tenant-on-primary-strong: #ffffff;
   --tenant-primary-strong: #a8492a;
   --tenant-primary-soft: #fbede4;
   --tenant-accent: #3c8fb0;
@@ -16,8 +18,9 @@
 
   --ink: #2b2521;
   --ink-2: #5a5048;
-  --muted: #8a7c6d;
-  --quiet: #a99c8c;
+  /* ข้อความรองต้องอ่านออก: ≥4.5:1 บนพื้นขาว ครีม และพื้นสีอ่อนของธีม (tests/unit/ux-round6-foundation) */
+  --muted: #6f6358;
+  --quiet: #786f63;
 
   --color-bg: var(--canvas);
   --color-bg-strong: var(--canvas-2);
@@ -37,9 +40,9 @@
   --color-accent: var(--tenant-accent);
   --color-accent-soft: #e3f1f6;
 
-  --color-success: #2e8b57;
+  --color-success: #287a4d;
   --color-success-soft: #e3f4ea;
-  --color-warning: #c2851c;
+  --color-warning: #8a5f12;
   --color-warning-soft: #faf0d8;
   --color-danger: #c0392b;
   --color-danger-soft: #fbe7e4;
@@ -97,7 +100,7 @@ body {
     radial-gradient(circle at 88% 18%, rgb(60 143 176 / 0.14), transparent 24rem),
     var(--canvas);
   color: var(--color-text-primary);
-  font-family: "IBM Plex Sans Thai", ui-sans-serif, system-ui, -apple-system,
+  font-family: var(--font-thai), "IBM Plex Sans Thai", ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: var(--font-size-sm);
   line-height: var(--line-height-normal);
@@ -840,7 +843,10 @@ a:focus-visible {
   .storeos-app {
     display: grid;
     grid-template-columns: 256px minmax(0, 1fr);
-    min-height: 100vh;
+    grid-template-rows: minmax(0, 1fr);
+    /* สูงเท่าจอพอดีแล้วเลื่อนเฉพาะ .scroll-area — เมนูล่าง/แถบข้างจึงอยู่กับที่ */
+    height: 100vh;
+    height: 100dvh;
     overflow: hidden;
     background: var(--canvas);
   }
@@ -954,7 +960,8 @@ a:focus-visible {
   .storeos-main {
     display: flex;
     min-width: 0;
-    min-height: 100vh;
+    min-height: 0;
+    flex: 1;
     flex-direction: column;
     overflow: hidden;
   }
@@ -972,8 +979,59 @@ a:focus-visible {
   }
 
   .scroll-area {
+    position: relative;
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
+  }
+
+  /* เผื่อที่ท้ายหน้าให้ปุ่มสุดท้ายพ้นปุ่มผู้ช่วยลอย — ใช้ ::after ไม่ใช้ padding เพราะ padding จะดันแถบ sticky bottom ให้ลอย */
+  .storeos-app:has(.assistant-fab) .scroll-area::after {
+    content: "";
+    display: block;
+    height: 5rem;
+  }
+
+  .assistant-fab {
+    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (max-width: 767px) {
+    /* เหนือเมนูล่าง (สูงราว 3.8rem) */
+    .assistant-fab {
+      bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  /* ป้ายแอปรุ่นใหม่ วางเหนือปุ่มผู้ช่วยและเมนูล่าง ไม่บังทั้งสองอย่าง */
+  .app-update-notice {
+    bottom: calc(5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  @media (max-width: 767px) {
+    .app-update-notice {
+      bottom: calc(8.75rem + env(safe-area-inset-bottom, 0px));
+    }
+  }
+
+  @media print {
+    /* ความสูงเท่าจอจะตัดกระดาษเหลือหน้าเดียว ตอนพิมพ์จึงปล่อยให้ยาวตามเนื้อหา */
+    .storeos-app,
+    .storeos-main,
+    .scroll-area {
+      display: block;
+      height: auto;
+      overflow: visible;
+    }
+
+    .storeos-app .topbar,
+    .storeos-app .storeos-sidebar,
+    .storeos-main > nav,
+    .assistant-fab,
+    .app-update-notice,
+    .storeos-app:has(.assistant-fab) .scroll-area::after {
+      display: none;
+    }
   }
 
   .page-shell {
@@ -1054,6 +1112,11 @@ a:focus-visible {
     color: var(--color-text-secondary);
   }
 
+  /* :where = ลิงก์ที่ใช้คลาสปุ่มได้มุมโค้งเท่าปุ่มจริง แต่ยังแพ้ rounded-* ที่ระบุเอง */
+  :where(.btn-primary, .btn-secondary, .btn-danger) {
+    border-radius: var(--radius-md);
+  }
+
   .btn-primary,
   .btn-secondary,
   .btn-danger {
@@ -1071,11 +1134,12 @@ a:focus-visible {
 
   .btn-primary {
     background-color: var(--color-brand);
-    color: var(--color-text-inverse);
+    color: var(--tenant-on-primary);
   }
 
   .btn-primary:hover {
     background-color: var(--color-brand-hover);
+    color: var(--tenant-on-primary-strong);
   }
 
   .btn-secondary {
@@ -1092,6 +1156,10 @@ a:focus-visible {
   .btn-danger {
     background-color: var(--color-danger);
     color: var(--color-text-inverse);
+  }
+
+  .btn-danger:hover {
+    background-color: color-mix(in srgb, var(--color-danger) 85%, #000);
   }
 
   .form-input {
@@ -1146,20 +1214,6 @@ a:focus-visible {
     width: 0.25rem;
     background: var(--accent, var(--tenant-primary));
     content: "";
-  }
-
-  .spark-row {
-    display: flex;
-    height: 3rem;
-    align-items: end;
-    gap: 0.3125rem;
-  }
-
-  .spark-bar {
-    flex: 1;
-    min-width: 0.25rem;
-    border-radius: 999px 999px 0 0;
-    background: color-mix(in srgb, var(--accent, var(--tenant-primary)) 74%, #fff);
   }
 
   .table-surface {
@@ -1275,11 +1329,25 @@ a:focus-visible {
     background-color: var(--tenant-primary) !important;
   }
 
+  .storeos-app .bg-gray-900.text-white,
+  .storeos-app .bg-slate-950.text-white,
+  .storeos-pos .bg-gray-900.text-white,
+  .storeos-pos .bg-slate-950.text-white {
+    color: var(--tenant-on-primary);
+  }
+
   .storeos-app .hover\:bg-gray-700:hover,
   .storeos-app .hover\:bg-slate-800:hover,
   .storeos-pos .hover\:bg-gray-700:hover,
   .storeos-pos .hover\:bg-slate-800:hover {
     background-color: var(--tenant-primary-strong) !important;
+  }
+
+  .storeos-app .hover\:bg-gray-700.text-white:hover,
+  .storeos-app .hover\:bg-slate-800.text-white:hover,
+  .storeos-pos .hover\:bg-gray-700.text-white:hover,
+  .storeos-pos .hover\:bg-slate-800.text-white:hover {
+    color: var(--tenant-on-primary-strong);
   }
 
   @media (max-width: 767px) {
@@ -1640,7 +1708,7 @@ a:focus-visible {
 
 .marketing-nav-link:hover,
 .marketing-nav-link.is-active {
-  color: #c65d35;
+  color: #b14f29;
   background: transparent;
 }
 
@@ -2913,7 +2981,7 @@ a:focus-visible {
 
 .reference-forgot-link {
   justify-self: start;
-  color: #c65d35;
+  color: #b14f29;
   font-size: 0.86rem;
   font-weight: 900;
   text-decoration: none;

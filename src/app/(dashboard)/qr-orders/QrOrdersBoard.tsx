@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { connectionErrorText } from "@/shared/utils/connection-error";
 import Link from "next/link";
 import { getSupabaseBrowserClient } from "@/server/integrations/supabase/client";
 import { managedRealtimeSubscription } from "@/shared/realtime/realtime-client";
@@ -191,12 +192,16 @@ export function QrOrdersBoard({
     return () => clearInterval(id);
   }, [router]);
 
+  const lost = (e: unknown) => ({
+    error: connectionErrorText(e, "เชื่อมต่อไม่ได้ ยังไม่ยืนยันว่าบันทึกแล้ว ตรวจสถานะล่าสุดก่อนกดอีกครั้ง"),
+  });
+
   function advance(order: QrOrderView) {
     const flow = PREP_FLOW[order.prepStatus];
     if (!flow) return;
     setError(null);
     startTransition(async () => {
-      const res = await updatePrepStatusAction(order.id, flow.next);
+      const res = await updatePrepStatusAction(order.id, flow.next).catch(lost);
       if (res.error) setError(res.error);
       else router.refresh();
     });
@@ -205,7 +210,7 @@ export function QrOrdersBoard({
   function resolveRequest(id: string) {
     setError(null);
     startTransition(async () => {
-      const res = await resolveServiceRequestAction(id);
+      const res = await resolveServiceRequestAction(id).catch(lost);
       if (res.error) setError(res.error);
       else router.refresh();
     });
@@ -221,7 +226,7 @@ export function QrOrdersBoard({
     if (!ok) return;
     setError(null);
     startTransition(async () => {
-      const res = await voidQrOrderItemAction(order.id, itemId, "ของหมด");
+      const res = await voidQrOrderItemAction(order.id, itemId, "ของหมด").catch(lost);
       if (res.error) setError(res.error);
       else router.refresh();
     });
@@ -239,7 +244,7 @@ export function QrOrdersBoard({
     if (!ok) return;
     setError(null);
     startTransition(async () => {
-      const res = await rejectQrOrderAction(order.id, "ครัวปฏิเสธออเดอร์");
+      const res = await rejectQrOrderAction(order.id, "ครัวปฏิเสธออเดอร์").catch(lost);
       if (res.error) setError(res.error);
       router.refresh();
     });
@@ -274,7 +279,7 @@ export function QrOrdersBoard({
           )}
           {it.note && <span className="block text-xs italic text-gray-400">“{it.note}”</span>}
           {it.voided && (
-            <span className="ml-1 text-xs text-red-500 no-underline">({it.voidedReason ?? "ยกเลิก"})</span>
+            <span className="ml-1 text-xs text-red-600 no-underline">({it.voidedReason ?? "ยกเลิก"})</span>
           )}
         </span>
         <span className="flex shrink-0 items-center gap-2">

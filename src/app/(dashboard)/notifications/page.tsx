@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { listNotifications } from "@/modules/notifications/repository";
 import { NotificationCenter } from "./NotificationCenter";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/notifications");
 
 export const dynamic = "force-dynamic";
 

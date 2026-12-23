@@ -16,6 +16,8 @@ const STATUS_META: Record<StatusKey, { cell: string; dot: string; text: string; 
   late: { cell: "bg-orange-50 border-orange-200", dot: "bg-orange-500", text: "text-orange-700", label: "มาสาย" },
   half_day: { cell: "bg-yellow-50 border-yellow-300", dot: "bg-yellow-500", text: "text-yellow-800", label: "ครึ่งวัน" },
   in_no_out: { cell: "bg-amber-50 border-amber-200", dot: "bg-amber-400", text: "text-amber-700", label: "เข้าไม่ออก" },
+  working: { cell: "bg-teal-50 border-teal-200", dot: "bg-teal-500", text: "text-teal-700", label: "กำลังทำงาน" },
+  not_yet: { cell: "bg-white border-gray-300", dot: "bg-gray-400", text: "text-gray-600", label: "ยังไม่เข้างาน" },
   leave: { cell: "bg-blue-50 border-blue-200", dot: "bg-blue-500", text: "text-blue-700", label: "ลา" },
   absent: { cell: "bg-red-50 border-red-200", dot: "bg-red-500", text: "text-red-700", label: "ขาดงาน" },
   holiday: { cell: "bg-gray-100 border-gray-200", dot: "bg-gray-400", text: "text-gray-600", label: "วันหยุด" },
@@ -32,6 +34,8 @@ const LEGEND_ORDER: StatusKey[] = [
   "late",
   "half_day",
   "in_no_out",
+  "working",
+  "not_yet",
   "absent",
   "leave",
   "holiday",
@@ -45,6 +49,8 @@ const SEVERITY: Record<StatusKey, number> = {
   half_day: 4,
   late: 3,
   leave: 2,
+  not_yet: 2,
+  working: 1,
   holiday_open: 1,
   completed: 1,
   holiday: 0,
@@ -177,6 +183,7 @@ export function AttendanceCalendar({
         <h2 className="text-sm font-medium text-gray-700">{title} ({month})</h2>
         {employees.length > 0 && (
           <select
+            aria-label="เลือกพนักงาน"
             value={filterUser}
             onChange={(e) => setFilterUser(e.target.value)}
             className="rounded border border-gray-300 px-2 py-1 text-xs"

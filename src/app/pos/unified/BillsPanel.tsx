@@ -22,6 +22,7 @@ import {
 import type { UnifiedPosBillOrderView, UnifiedPosTableBillView } from "./bill-types";
 import type { UnifiedTableSummary } from "./types";
 import { printUnifiedLocal, type UnifiedLocalPrintOutcome } from "@/modules/unified-pos/local-print-client";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 type Notice = { tone: "error" | "info"; message: string } | null;
 type SettleMethod = "cash" | "qr_promptpay" | "other";
@@ -241,8 +242,7 @@ export function BillsPanel({ selectedTable }: BillsPanelProps) {
           <div className="rounded-lg bg-white p-3 ring-1 ring-gray-200" data-testid="unified-bill-view">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-gray-800">
-                โต๊ะ {selectedTable?.number}
-                {bill?.tableNumber && selectedTable?.number !== bill.tableNumber ? ` (${bill.tableNumber})` : ""}
+                โต๊ะ {selectedTable ? tableDisplayName(selectedTable) : bill?.tableNumber}
               </h3>
               <span className="text-xs text-gray-500">{loading ? "กำลังโหลด…" : "ข้อมูลจากระบบ"}</span>
             </div>
@@ -292,7 +292,7 @@ export function BillsPanel({ selectedTable }: BillsPanelProps) {
                       // จึงไม่ disable ระหว่างรอ — server dedupe ให้อยู่แล้ว
                       aria-busy={pending}
                       data-testid="settle-order"
-                      className="min-h-11 rounded-md bg-orange-600 px-3 py-2 text-sm font-semibold text-white hover:bg-orange-700 transition-colors motion-reduce:transition-none"
+                      className="min-h-11 rounded-md bg-orange-700 px-3 py-2 text-sm font-semibold text-white hover:bg-orange-800 transition-colors motion-reduce:transition-none"
                     >
                       ชำระบิลนี้ ({formatBaht(order.total)} บาท)
                     </button>

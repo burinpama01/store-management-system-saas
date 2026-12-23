@@ -10,6 +10,9 @@ import {
 import { buildBeamWebhookUrl, listBeamPaymentsForStore } from "@/modules/payments/beam-service";
 import { BeamIntegrationCard } from "./BeamIntegrationCard";
 import { PaymentIntegrationsManager } from "./PaymentIntegrationsManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/payments");
 
 export const dynamic = "force-dynamic";
 

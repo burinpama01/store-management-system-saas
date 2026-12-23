@@ -4,6 +4,9 @@ import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { listBuffetSessions, listStoreTables } from "@/modules/buffet/repository";
 import { getStoreLocalDate } from "@/modules/attendance/date";
 import { BuffetManager } from "./BuffetManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/buffet");
 
 export const dynamic = "force-dynamic";
 

@@ -143,7 +143,7 @@ export function NotificationCenter({ storeId, storeName, initialNotifications }:
           <button
             onClick={() => setTab("new")}
             className={`min-h-9 rounded-md px-3 text-sm font-semibold ${
-              tab === "new" ? "bg-orange-500 text-white" : "text-gray-600"
+              tab === "new" ? "bg-orange-700 text-white" : "text-gray-600"
             }`}
           >
             ใหม่ {newCount > 0 && `(${newCount})`}
@@ -151,7 +151,7 @@ export function NotificationCenter({ storeId, storeName, initialNotifications }:
           <button
             onClick={() => setTab("all")}
             className={`min-h-9 rounded-md px-3 text-sm font-semibold ${
-              tab === "all" ? "bg-orange-500 text-white" : "text-gray-600"
+              tab === "all" ? "bg-orange-700 text-white" : "text-gray-600"
             }`}
           >
             ทั้งหมด ({initialNotifications.length})

@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/diagnostics");
 
 export const dynamic = "force-dynamic";
 

@@ -1,8 +1,11 @@
 "use client";
 
+import { connectionErrorText } from "@/shared/utils/connection-error";
+import { decidePosLeave, POS_LEAVE_EVENT, type PosLeaveDetail } from "@/shared/pos/leave-pos";
 import { PrintQueueAlert } from "@/modules/printing/PrintQueueAlert";
 import { posPaymentLabel } from "@/modules/pos/payment-label";
-import { memo, useCallback, useEffect, useEffectEvent, useMemo, type KeyboardEvent, type ReactNode, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { addCashNote, CASH_NOTES, cashShortfall } from "@/modules/pos/cash-received";
+import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, type KeyboardEvent, type ReactNode, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { DisplayPairingPanel } from "./DisplayPairingPanel";
 import { ConnectionBadge } from "@/shared/components/ConnectionBadge";
@@ -57,6 +60,7 @@ import {
   addItemsToTableAction,
   listOpenQrOrdersAction,
   consolidateTableBillAction,
+  openUnpaidBillAction,
   finishTableBillAction,
   voidTableQrItemAction,
   prepareTrueMoneyQrAction,
@@ -117,6 +121,7 @@ import {
   type CustomerDisplayPayment,
 } from "@/modules/grocery-pos/customer-display";
 import { leaveNetworkDisplay } from "@/modules/grocery-pos/network-display";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 // ─── Types ────────────────────────────────────────────────────────
 
@@ -349,7 +354,7 @@ const PosProductTile = memo(function PosProductTile({
         <PosProductImage product={product} />
       </div>
       {cartQty > 0 && (
-        <span className="absolute right-1.5 top-1.5 min-w-7 rounded-full bg-[var(--tenant-primary)] px-1.5 py-0.5 text-center text-xs font-bold leading-5 text-white shadow-sm tabular-nums">
+        <span className="absolute right-1.5 top-1.5 min-w-7 rounded-full bg-[var(--tenant-primary)] px-1.5 py-0.5 text-center text-xs font-bold leading-5 text-[var(--tenant-on-primary)] shadow-sm tabular-nums">
           {cartQty > 99 ? "99+" : cartQty}
           <span className="sr-only"> ในตะกร้า</span>
         </span>
@@ -445,6 +450,20 @@ function discountDraftFromItem(item: CartItem): DiscountDraft {
 
 function ticketStorageKey(storeId: string) {
   return `${POS_TICKET_STORAGE_PREFIX}.${storeId}`;
+}
+
+/** วิธีชำระจริงของบิลที่จ่ายแล้ว (TrueMoney/Beam เก็บเป็น other + reference) */
+function receiptPaymentOf(order: Order | null) {
+  const paid = order?.payments.find((item) => item.status === "completed");
+  if (!paid) return null;
+  const method: PayMethodChoice | undefined = paid.reference?.startsWith("TM:")
+    ? "truemoney"
+    : paid.reference?.startsWith("BEAM:")
+      ? "beam"
+      : paid.method === "cash" || paid.method === "qr_promptpay"
+        ? paid.method
+        : undefined;
+  return { method, receivedAmount: paid.receivedAmount, changeAmount: paid.changeAmount };
 }
 
 function createTicketId() {
@@ -576,7 +595,7 @@ function TableQrLines({
                       <button
                         type="button"
                         onClick={() => onVoidItem(order, line.id, line.productName)}
-                        className="min-h-8 rounded px-1.5 text-[11px] font-semibold text-red-500 hover:bg-red-50"
+                        className="min-h-8 rounded px-1.5 text-[11px] font-semibold text-red-600 hover:bg-red-50"
                         aria-label={`ยกเลิก ${line.productName}`}
                       >
                         ยกเลิก
@@ -670,9 +689,24 @@ function ticketPanelStatusShellClass(tones: Array<ReturnType<typeof ticketPanelM
   return "border-teal-200 bg-teal-50";
 }
 
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  draft: "ร่าง",
+  open: "ยังไม่ชำระ",
+  pending_payment: "ยังไม่ชำระ",
+  paid: "ชำระแล้ว",
+  voided: "ยกเลิกแล้ว",
+  cancelled: "ยกเลิกแล้ว",
+  refunded: "คืนเงินแล้ว",
+};
+
+function orderStatusLabel(status: string): string {
+  return ORDER_STATUS_LABEL[status] ?? status;
+}
+
 function historyPaymentLabel(order: Order) {
   const paid = order.payments.find((payment) => payment.status === "completed") ?? order.payments[0];
-  if (!paid) return order.status === "paid" ? "ชำระแล้ว" : "ยังไม่ชำระ";
+  // บิลที่ยกเลิก/ถูกรวมไปแล้วไม่ใช่บิลค้าง — ห้ามขึ้นว่ายังไม่ชำระ
+  if (!paid) return orderStatusLabel(order.status);
   return posPaymentLabel(paid);
 }
 
@@ -701,7 +735,7 @@ function ModifierGroupPicker({
     <div className="space-y-1.5">
       <p className="text-xs font-semibold text-gray-600">
         {group.name}
-        {group.isRequired && <span className="text-red-500 ml-1">*</span>}
+        {group.isRequired && <span className="text-red-600 ml-1">*</span>}
         <span className="ml-1 text-gray-400 font-normal text-xs">
           ({group.selectionType === "single" ? "เลือก 1" : "หลายอัน"})
         </span>
@@ -743,7 +777,7 @@ function ModifierOptionButton({
       disabled={disabled}
       className={`min-h-11 px-3 py-2 text-sm rounded border transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
         selected
-          ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white"
+          ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]"
           : "border-gray-300 text-gray-700 hover:border-gray-500"
       }`}
     >
@@ -844,7 +878,7 @@ function ProductPickerModal({
             <div className="space-y-1.5">
               <p className="text-xs font-semibold text-gray-600">
                 ขนาด / ตัวเลือก
-                <span className="text-red-500 ml-1">*</span>
+                <span className="text-red-600 ml-1">*</span>
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {product.variants.map((v) => (
@@ -854,7 +888,7 @@ function ProductPickerModal({
                     onClick={() => setSelectedVariant(v)}
                     className={`min-h-11 px-3 py-2 text-sm rounded border transition-colors ${
                       selectedVariant?.id === v.id
-                        ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white"
+                        ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]"
                         : "border-gray-300 text-gray-700 hover:border-gray-500"
                     }`}
                   >
@@ -996,7 +1030,7 @@ function CartPanel({
         <div className="flex items-center gap-1">
           <span className="shrink-0 text-sm font-semibold text-gray-800">ออร์เดอร์</span>
           {activeTicket && (
-            <span className="min-w-0 truncate text-[11px] text-amber-600">
+            <span className="min-w-0 truncate text-[11px] text-amber-700">
               · แก้ {activeTicket.ticketNumber}
             </span>
           )}
@@ -1147,13 +1181,13 @@ function CartPanel({
           <span className="tabular-nums">{priceStr(summaryCart.subtotal)}</span>
         </div>
         {cart.discount > 0 && (
-          <div className="flex justify-between text-xs text-green-600">
+          <div className="flex justify-between text-xs text-green-700">
             <span>ส่วนลดท้ายบิล</span>
             <span className="tabular-nums">-{priceStr(cart.discount)}</span>
           </div>
         )}
         {appliedCoupon && (
-          <div className="flex justify-between text-xs text-green-600">
+          <div className="flex justify-between text-xs text-green-700">
             <span>คูปอง {appliedCoupon.code}</span>
             <span className="tabular-nums">-{priceStr(appliedCoupon.discount)}</span>
           </div>
@@ -1573,7 +1607,7 @@ function MemberCodeVerifyBox({ control, isPending }: { control: MemberCodeContro
           type="button"
           disabled={isPending || !ready}
           onClick={control.onVerify}
-          className="min-h-12 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+          className="min-h-12 rounded-xl bg-emerald-700 px-4 text-sm font-semibold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
         >
           ยืนยัน
         </button>
@@ -1896,7 +1930,7 @@ function MemberQuickBar({
           <button
             type="button"
             onClick={onClearCustomer}
-            className="min-h-9 shrink-0 px-2 text-[11px] font-semibold text-red-500"
+            className="min-h-9 shrink-0 px-2 text-[11px] font-semibold text-red-600"
           >
             ล้าง
           </button>
@@ -2081,7 +2115,7 @@ function CustomerCouponPanel({
                 type="button"
                 disabled={isPending || cart.items.length === 0 || couponCode.trim().length === 0}
                 onClick={() => onApplyCoupon()}
-                className="min-h-12 rounded-xl bg-green-600 px-5 text-base font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-40"
+                className="min-h-12 rounded-xl bg-green-700 px-5 text-base font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 ใช้คูปอง
               </button>
@@ -2449,7 +2483,7 @@ function TicketPanel({
                     type="button"
                     disabled={isTicketSyncPending}
                     onClick={() => onDeleteTicket(ticket.id)}
-                    className="min-h-11 shrink-0 rounded-lg px-3 text-xs text-red-500 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="min-h-11 shrink-0 rounded-lg px-3 text-xs text-red-600 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"
                     aria-label={ticket.tableId ? `ลบตั๋วและเคลียร์โต๊ะ ${ticket.ticketNumber}` : `ลบตั๋ว ${ticket.ticketNumber}`}
                   >
                     ลบ
@@ -2476,6 +2510,7 @@ function BillHistoryPanel({
   onPrint,
   onVoid,
   onChangePayment,
+  onResume,
   historyMode = "compact",
 }: {
   orders: Order[];
@@ -2487,6 +2522,7 @@ function BillHistoryPanel({
   onPrint: (order: Order) => void;
   onVoid: (order: Order) => void;
   onChangePayment: (order: Order) => void;
+  onResume: (order: Order) => void;
   historyMode?: "compact" | "sheet";
 }) {
   const compactBillHistoryLimit = 8;
@@ -2606,7 +2642,7 @@ function BillHistoryPanel({
                 <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${
                   order.status === "paid" ? "bg-green-50 text-green-700" : order.status === "voided" ? "bg-red-50 text-red-600" : "bg-amber-50 text-amber-700"
                 }`}>
-                  {order.status}
+                  {orderStatusLabel(order.status)}
                 </span>
               </div>
               <div className="mt-2 space-y-1">
@@ -2627,15 +2663,25 @@ function BillHistoryPanel({
                   </button>
                   <button
                     type="button"
-                    disabled={order.status === "paid" || order.status === "voided"}
+                    disabled={order.status !== "open" && order.status !== "pending_payment"}
                     onClick={() => onVoid(order)}
-                    className="min-h-9 rounded border border-red-100 px-2 text-[11px] text-red-500 disabled:opacity-40"
+                    className="min-h-9 rounded border border-red-100 px-2 text-[11px] text-red-600 disabled:opacity-40"
                   >
                     ยกเลิก
                   </button>
                 </div>
                 {/* บิลที่จ่ายแล้วยกเลิกจากตรงนี้ไม่ได้ ทางแก้เดียวเมื่อลงช่องทางผิด
                     (เช่น ลูกค้าโอนแต่กดเงินสด) คือแก้ช่องทางชำระของบิลนั้น */}
+                {(order.status === "open" || order.status === "pending_payment") && (
+                  <button
+                    type="button"
+                    onClick={() => onResume(order)}
+                    disabled={isPending}
+                    className="min-h-11 w-full rounded border border-orange-300 bg-orange-50 px-2 text-sm font-semibold text-orange-800 disabled:opacity-50"
+                  >
+                    เปิดบิลนี้เพื่อชำระ
+                  </button>
+                )}
                 {order.status === "paid" && (
                   <button
                     type="button"
@@ -2809,7 +2855,7 @@ function BillDetailModal({
       <div className="space-y-3 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-gray-500">{dateLabel}</span>
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClass}`}>{order.status}</span>
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClass}`}>{orderStatusLabel(order.status)}</span>
         </div>
         {order.tableNumber && <p className="text-xs text-gray-500">โต๊ะ {order.tableNumber}</p>}
         {order.note && <p className="text-xs text-gray-600">หมายเหตุ: {order.note}</p>}
@@ -3059,7 +3105,7 @@ function CartItemRow({
                 <button
                   type="button"
                   onClick={handleClearItemDiscount}
-                  className="min-h-9 rounded-lg px-2 text-[11px] font-semibold text-red-500 hover:text-red-600"
+                  className="min-h-9 rounded-lg px-2 text-[11px] font-semibold text-red-600 hover:text-red-600"
                 >
                   ล้างส่วนลดรายการนี้
                 </button>
@@ -3167,6 +3213,7 @@ function PaymentPanel({
   isPending,
   error,
   hasPendingOrder,
+  isTableBill,
   promptpayId,
   customerDisplayEnabled,
   customerDisplayUnavailableMessage,
@@ -3182,6 +3229,8 @@ function PaymentPanel({
   isPending: boolean;
   error: string | null;
   hasPendingOrder: boolean;
+  /** บิลรวมโต๊ะ — ถอยกลับไปบิลโต๊ะได้ เพราะบิลยังเปิดอยู่และเช็คบิลซ้ำได้ยอดเดิม */
+  isTableBill: boolean;
   promptpayId?: string;
   customerDisplayEnabled: boolean;
   customerDisplayUnavailableMessage: string | null;
@@ -3192,6 +3241,10 @@ function PaymentPanel({
 }) {
   const [method, setMethod] = useState<PayMethodChoice>("cash");
   const [received, setReceived] = useState<string>("");
+  // "พอดี" = ยอดที่ระบบเติมให้ ไม่ใช่ธนบัตรที่รับมา — กดธนบัตรต่อต้องเริ่มนับใหม่ ไม่งั้นทอนเกิน
+  const [receivedIsExact, setReceivedIsExact] = useState(false);
+  // isPending ใช้ร่วมกับงานเตรียมบิล (รวมบิลโต๊ะ/โหลดข้อมูล) — แยกว่ากดยืนยันรับเงินแล้วหรือยัง
+  const [paymentSubmitted, setPaymentSubmitted] = useState(false);
   const [qrPaymentVerified, setQrPaymentVerified] = useState(false);
   const [customerDisplayNotice, setCustomerDisplayNotice] = useState<string | null>(null);
   const [trueMoneyPayload, setTrueMoneyPayload] = useState<string | null>(null);
@@ -3208,7 +3261,8 @@ function PaymentPanel({
   const beamAutoConfirmedRef = useRef<string | null>(null);
 
   const receivedNum = parseFloat(received) || 0;
-  const change = method === "cash" ? receivedNum - cart.total : null;
+  const change = method === "cash" && received.trim() !== "" ? receivedNum - cart.total : null;
+  const shortfall = method === "cash" ? cashShortfall(received, cart.total) : null;
   const zeroTotalPass = cart.total === 0 && cartHasPassItems(cart);
   const cashReady = method !== "cash" || (!cashSessionRequired && receivedNum >= cart.total);
   const qrReady =
@@ -3219,6 +3273,28 @@ function PaymentPanel({
   // Beam: the server confirms payment with Beam itself — no staff checkbox.
   const beamPaid = beamQr?.status === "PAID";
   const beamReady = method !== "beam" || beamPaid;
+
+  // กำลังเก็บเงิน/ลูกค้าจ่าย Beam แล้ว = ห้ามถอย (ตรวจซ้ำหลังกล่องยืนยันปิด เพราะลูกค้าอาจจ่ายระหว่างนั้น)
+  const backLocked = isTableBill ? isPending || beamPaid : hasPendingOrder;
+  const backLockedRef = useRef(backLocked);
+  // layout effect: ค่าต้องทันก่อนผู้ใช้กดปุ่มในกล่องยืนยัน
+  useLayoutEffect(() => {
+    backLockedRef.current = backLocked;
+  }, [backLocked]);
+  const { confirm: confirmBack, confirmDialog: backDialog } = useConfirm();
+  async function handleBack() {
+    if (isTableBill && method !== "cash") {
+      const ok = await confirmBack({
+        title: "กลับไปบิลโต๊ะ?",
+        message: "ถ้าลูกค้าสแกนจ่ายแล้ว อย่าเพิ่งกลับ ให้รอยืนยันยอดก่อน กลับไปแล้ว QR นี้จะใช้ไม่ได้",
+        confirmLabel: "ยังไม่ได้จ่าย กลับไปบิลโต๊ะ",
+        cancelLabel: "อยู่หน้านี้ต่อ",
+      });
+      if (!ok || backLockedRef.current) return;
+    }
+    onBack();
+  }
+  const backLabel = isTableBill ? "← กลับไปบิลโต๊ะ" : "← กลับ";
 
   let promptPayPayload: string | null = null;
   if (method === "qr_promptpay" && promptpayId && cart.total > 0) {
@@ -3355,11 +3431,11 @@ function PaymentPanel({
       <div className="flex h-full flex-col">
         <div className="flex items-center gap-3 border-b border-gray-100 px-4 py-3">
           <button
-            onClick={onBack}
-            disabled={hasPendingOrder}
+            onClick={() => void handleBack()}
+            disabled={backLocked}
             className="min-h-12 rounded-lg border border-gray-200 px-3 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-40"
           >
-            ← กลับ
+            {backLabel}
           </button>
           <h2 className="text-lg font-bold text-gray-900">ยืนยันใช้แพ็ก</h2>
         </div>
@@ -3385,12 +3461,12 @@ function PaymentPanel({
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-100">
         <button
-          onClick={onBack}
-          disabled={hasPendingOrder}
-          title={hasPendingOrder ? "สร้างออร์เดอร์แล้ว กรุณาชำระเงินให้จบก่อน" : undefined}
-          className="min-h-11 px-3 text-gray-400 hover:text-gray-700 text-sm disabled:cursor-not-allowed disabled:opacity-40"
+          onClick={() => void handleBack()}
+          disabled={backLocked}
+          title={backLocked ? "สร้างออร์เดอร์แล้ว กรุณาชำระเงินให้จบก่อน" : undefined}
+          className="min-h-11 px-3 text-gray-600 hover:text-gray-900 text-sm disabled:cursor-not-allowed disabled:opacity-40"
         >
-          ← กลับ
+          {backLabel}
         </button>
         <span className="text-sm font-semibold text-gray-800">ชำระเงิน</span>
       </div>
@@ -3416,12 +3492,13 @@ function PaymentPanel({
                 type="button"
                 onClick={() => {
                   setMethod(m);
+                  setPaymentSubmitted(false);
                   setQrPaymentVerified(false);
                   setCustomerDisplayNotice(null);
                 }}
                 className={`min-h-11 py-2.5 text-xs font-medium rounded-lg border transition-colors ${
                   method === m
-                    ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white"
+                    ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]"
                     : "border-gray-300 text-gray-700 hover:border-gray-500"
                 }`}
               >
@@ -3442,7 +3519,10 @@ function PaymentPanel({
             <input
               type="number"
               value={received}
-              onChange={(e) => setReceived(e.target.value)}
+              onChange={(e) => {
+                setReceived(e.target.value);
+                setReceivedIsExact(false);
+              }}
               min={cart.total}
               step="1"
               placeholder={String(cart.total)}
@@ -3450,30 +3530,50 @@ function PaymentPanel({
               autoFocus
             />
             {change !== null && change >= 0 && (
-              <p className="text-sm font-semibold text-green-600 text-center">
+              <p className="text-sm font-semibold text-green-700 text-center">
                 {changeStr(receivedNum, cart.total)}
               </p>
             )}
-            {change !== null && change < 0 && (
-              <p className="text-xs text-red-500 text-center">รับเงินไม่พอ</p>
+            {shortfall !== null && (
+              <p className="text-sm font-semibold text-red-600 text-center" role="status">
+                รับเงินไม่พอ ขาด {priceStr(shortfall)}
+              </p>
             )}
             <div className="grid grid-cols-4 gap-1.5 pt-1">
-              {[20, 50, 100, 500, 1000].map((preset) => (
+              {CASH_NOTES.map((preset) => (
                 <button
                   key={preset}
                   type="button"
-                  onClick={() => setReceived(String(Math.ceil(cart.total / preset) * preset))}
+                  onClick={() => {
+                    setReceived((current) => addCashNote(receivedIsExact ? "" : current, preset));
+                    setReceivedIsExact(false);
+                  }}
+                  aria-label={`รับธนบัตร ${preset} บาทเพิ่ม 1 ใบ`}
                   className="min-h-11 py-2 px-2 text-xs border border-gray-200 rounded hover:bg-gray-50"
                 >
-                  ฿{preset}
+                  +฿{preset}
                 </button>
               ))}
               <button
                 type="button"
-                onClick={() => setReceived(String(cart.total))}
+                onClick={() => {
+                  setReceived(String(cart.total));
+                  setReceivedIsExact(true);
+                }}
                 className="min-h-11 py-2 px-2 text-xs border border-blue-200 text-blue-600 rounded hover:bg-blue-50"
               >
                 พอดี
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReceived("");
+                  setReceivedIsExact(false);
+                }}
+                disabled={received === ""}
+                className="min-h-11 py-2 px-2 text-xs border border-gray-200 text-gray-600 rounded hover:bg-gray-50 disabled:opacity-40"
+              >
+                ล้าง
               </button>
             </div>
           </div>
@@ -3636,16 +3736,19 @@ function PaymentPanel({
         )}
         {hasPendingOrder && (
           <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1.5">
-            สร้างออร์เดอร์แล้ว หากชำระเงินไม่สำเร็จให้ลองยืนยันอีกครั้ง ห้ามกลับไปแก้ตะกร้าระหว่างรอปิดบิล
+            {isTableBill
+              ? "รวมบิลทั้งโต๊ะแล้ว ถ้าลูกค้าขอเพิ่มหรือแก้รายการ กด “กลับไปบิลโต๊ะ” ได้ บิลจะไม่หาย"
+              : "สร้างออร์เดอร์แล้ว หากชำระเงินไม่สำเร็จให้ลองยืนยันอีกครั้ง ห้ามกลับไปแก้ตะกร้าระหว่างรอปิดบิล"}
           </p>
         )}
+        {backDialog}
       </div>
 
       <div className="p-4 border-t border-gray-100">
         <Button
           variant="primary"
           loading={isPending}
-          loadingText="กำลังชำระเงิน..."
+          loadingText={paymentSubmitted || beamPaid ? "กำลังชำระเงิน..." : "กำลังเตรียมบิล..."}
           disabled={
             !cashReady ||
             !qrReady ||
@@ -3654,7 +3757,8 @@ function PaymentPanel({
             (method === "qr_promptpay" && !promptPayPayload) ||
             (method === "truemoney" && !trueMoneyPayload)
           }
-          onClick={() =>
+          onClick={() => {
+            setPaymentSubmitted(true);
             onConfirm(
               method,
               method === "cash" ? receivedNum : undefined,
@@ -3665,8 +3769,8 @@ function PaymentPanel({
                     : undefined,
                 beamGatewayPaymentId: method === "beam" ? beamQr?.gatewayPaymentId : undefined,
               },
-            )
-          }
+            );
+          }}
           className="w-full disabled:opacity-40"
         >
           ยืนยันการชำระ
@@ -3904,7 +4008,7 @@ function ReceiptPanel({
   return (
     <div className="flex flex-col h-full">
       <div className="px-4 py-3 border-b border-gray-100 text-center">
-        <span className="text-sm font-semibold text-green-600">ชำระเงินสำเร็จ</span>
+        <span className="text-sm font-semibold text-green-700">ชำระเงินสำเร็จ</span>
       </div>
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
         <div className="text-center">
@@ -3958,7 +4062,7 @@ function ReceiptPanel({
           </p>
         )}
         {order.changeAmount !== undefined && order.changeAmount >= 0 && (
-          <p className="text-sm text-green-600 font-medium text-center">
+          <p className="text-sm text-green-700 font-medium text-center">
             เงินทอน {priceStr(order.changeAmount)}
           </p>
         )}
@@ -3971,7 +4075,7 @@ function ReceiptPanel({
           </p>
         )}
         {printError && (
-          <p className="text-xs text-red-500 text-center">{printError}</p>
+          <p className="text-xs text-red-600 text-center">{printError}</p>
         )}
         {order.loyaltyClaimError && !printError && (
           <p role="alert" className="text-xs font-medium text-red-600 text-center">
@@ -4218,12 +4322,17 @@ export function PosTerminal({
   const [isPrintingTicket, setIsPrintingTicket] = useState(false);
   const [printingTicketId, setPrintingTicketId] = useState<string | null>(null);
   const [pendingOrder, setPendingOrder] = useState<{ orderId: string; orderNumber: string } | null>(null);
+  /** โต๊ะของบิลรวมที่กำลังเก็บเงิน — มีค่า = ถอยกลับไปบิลโต๊ะได้ */
+  const [pendingTable, setPendingTable] = useState<{ id: string; number: string | null } | null>(null);
   const [receipt, setReceipt] = useState<ReceiptOrder | null>(null);
   const preferredPrinterIdForPrint = printers.some((printer) => printer.id === preferredPrinterId) ? preferredPrinterId : null;
   const [isPending, startTransition] = useTransition();
   const [isTicketSyncPending, startTicketTransition] = useTransition();
   const historyRequestIdRef = useRef(0);
   const checkoutIdempotencyKeyRef = useRef<string | null>(null);
+  // รหัสคำขอของการรับเงินที่คำตอบหาย — ครั้งต่อไปให้ server ตรวจบิลนั้นก่อน แม้แก้รายการ/ผูกสมาชิกไปแล้ว
+  // (checkoutIdempotencyKeyRef ถูกล้างเมื่อบิลเปลี่ยน ถ้าไม่จำตัวนี้ไว้จะได้สองบิลโดยไม่มีใครเตือน)
+  const paymentUncertainRef = useRef<string | null>(null);
   // บิลรวมโต๊ะที่กำลังเก็บเงิน (หลังจ่ายสำเร็จ → ปิดโต๊ะ) + คีย์ idempotency ของการรวมบิล
   const tableBillRef = useRef<{ tableId: string; orderId: string } | null>(null);
   const tableBillKeyRef = useRef<string | null>(null);
@@ -5076,9 +5185,11 @@ export function PosTerminal({
   }
 
   /** บันทึกตั๋วขึ้น server + เครื่องนี้ — คืน error ของ server (null = sync สำเร็จ) */
-  async function syncCurrentTicket(): Promise<{ error: string | null }> {
+  async function syncCurrentTicket(): Promise<{ error: string | null; savedLocally: boolean }> {
     const { ticket, existing } = buildCurrentTicket();
-    const result = await saveSavedTicketAction(ticket);
+    const result: Awaited<ReturnType<typeof saveSavedTicketAction>> = await saveSavedTicketAction(ticket).catch(
+      (e: unknown) => ({ ticket: null, error: connectionErrorText(e, "เชื่อมต่อไม่ได้") }),
+    );
     const savedTicket: SavedOrderTicket = {
       ...(result.ticket ?? ticket),
       syncState: result.error ? "sync_failed" : "synced",
@@ -5088,7 +5199,8 @@ export function PosTerminal({
       ? savedTickets.map((item) => (item.id === savedTicket.id ? savedTicket : item))
       : [savedTicket, ...savedTickets].slice(0, 30);
 
-    if (persistSavedTickets(next)) {
+    const savedLocally = persistSavedTickets(next);
+    if (savedLocally) {
       setActiveTicketId(savedTicket.id);
       setTicketMessage(
         result.error
@@ -5096,8 +5208,34 @@ export function PosTerminal({
           : `${existing ? "บันทึกกลับไปใหม่" : "บันทึกตั๋ว"} ${savedTicket.ticketNumber} แล้ว`,
       );
     }
-    return { error: result.error };
+    return { error: result.error, savedLocally };
   }
+
+  // ตัวเด้งออเดอร์ขอพาไปหน้าอื่น → เก็บตะกร้าเป็นตั๋วให้เสร็จก่อน (ตะกร้าอยู่ในหน่วยความจำ เปลี่ยนหน้าแล้วหาย)
+  const leaveRequestRef = useRef<() => Promise<boolean>>(async () => true);
+  useEffect(() => {
+    leaveRequestRef.current = async () => {
+      const decision = decidePosLeave({
+        phase,
+        billPending: pendingOrder !== null || (paymentUncertainRef.current !== null && cart.items.length > 0),
+        isPaying: phase === "payment" && isPending,
+        itemCount: cart.items.length,
+      });
+      if (decision === "go") return true;
+      if (decision === "stay") {
+        setTicketMessage("กำลังรับชำระบิลนี้อยู่ รับเงินให้จบก่อนแล้วค่อยไปดูออเดอร์");
+        return false;
+      }
+      return (await syncCurrentTicket()).savedLocally;
+    };
+  });
+  useEffect(() => {
+    const onLeave = (event: Event) => {
+      (event as CustomEvent<PosLeaveDetail>).detail.tasks.push(leaveRequestRef.current());
+    };
+    window.addEventListener(POS_LEAVE_EVENT, onLeave);
+    return () => window.removeEventListener(POS_LEAVE_EVENT, onLeave);
+  }, []);
 
   function handleSaveTicket() {
     if (cart.items.length === 0) {
@@ -5153,11 +5291,49 @@ export function PosTerminal({
       setSelectedCustomer(null);
       commitCart(result.cart, { resetItemDiscountForms: true });
       setPendingOrder(result.order);
+      setPendingTable({ id: tableId, number: ticket?.tableNumber ?? null });
       setPayError(null);
       setPhase("payment");
       setOrderPanelOpen(true);
       setTicketMessage(`รวมบิลโต๊ะเป็น #${result.order.orderNumber} แล้ว — เลือกวิธีชำระ`);
     });
+  }
+
+  /**
+   * กลับจากหน้าชำระเงิน — บิลรวมโต๊ะถอยได้: บิลยังเปิดอยู่บน server (โผล่ในบิลโต๊ะ/ออเดอร์ที่เปิด)
+   * และเช็คบิลซ้ำจะรวมใหม่ได้ยอดเดิม · บิลขายปกติที่สร้างแล้วต้องชำระให้จบ
+   */
+  function handlePaymentBack() {
+    if (!pendingOrder) {
+      setPhase("ordering");
+      setPayError(null);
+      return;
+    }
+    if (!pendingTable) {
+      setPayError("สร้างออร์เดอร์แล้ว กรุณาชำระเงินให้จบก่อนแก้ไขตะกร้า");
+      return;
+    }
+    if (paymentUncertainRef.current !== null) {
+      setPayError("ยังไม่ทราบว่าครั้งก่อนเก็บเงินสำเร็จหรือไม่ กดยืนยันอีกครั้งให้ระบบตรวจบิลเดิมก่อน");
+      return;
+    }
+    const table = pendingTable;
+    const billNumber = pendingOrder.orderNumber;
+    tableBillRef.current = null;
+    setPendingOrder(null);
+    setPendingTable(null);
+    commitCart(emptyCart(storeId), { resetItemDiscountForms: true });
+    setPayError(null);
+    setPhase("ordering");
+    setBillTableId(table.id);
+    setBillTableNumber(table.number);
+    setShowTableBill(true);
+    setTicketMessage(`ยังไม่ได้เก็บเงิน — บิลโต๊ะ #${billNumber} ยังเปิดอยู่`);
+    void listOpenQrOrdersAction()
+      .then((latest) => {
+        if (!latest.error) setOpenQrOrders(latest.orders);
+      })
+      .catch(() => undefined);
   }
 
   function handleSettleTableFromTicket() {
@@ -5427,6 +5603,23 @@ export function PosTerminal({
     }
   }
 
+  /** คำตอบหาย = ยังไม่รู้ว่าเก็บเงินสำเร็จไหม — ตะกร้าและรหัสคำขอเดิมต้องอยู่ และห้ามชวนให้เก็บเงินซ้ำ */
+  function paymentConnectionLost(e: unknown) {
+    const error = connectionErrorText(
+      e,
+      "เชื่อมต่อไม่ได้ ยังไม่ทราบว่าบิลนี้ชำระสำเร็จหรือไม่ เมื่อเน็ตกลับมาให้กดยืนยันอีกครั้งโดยไม่แก้รายการ ระบบจะตรวจบิลเดิมก่อน ไม่เก็บเงินซ้ำ",
+    );
+    // ครั้งแรกที่คำตอบหายคือบิลที่ต้องตามหา ครั้งถัดไปที่หลุดอีกต้องไม่ทับ
+    paymentUncertainRef.current ??= checkoutIdempotencyKeyRef.current ?? "pending-order";
+    return {
+      orderId: null,
+      orderNumber: null,
+      order: null,
+      failedStage: "order" as const,
+      error,
+    };
+  }
+
   function handleConfirmPayment(method: PayMethodChoice, received?: number, opts?: PayConfirmOpts) {
     setPayError(null);
     if (couponCode.trim() && !appliedCoupon) {
@@ -5456,6 +5649,8 @@ export function PosTerminal({
         : null;
       let order = pendingOrder;
       let paidOrder: Order | null = null;
+      let alreadyPaid = false;
+      const resumeKey = paymentUncertainRef.current;
       // บิลรวมโต๊ะ: server ปิดโต๊ะให้ใน request ชำระเงินเดียวกัน
       let tableBillFinish: { closed: boolean; notice: string | null; error: string | null } | null | undefined;
       if (!order) {
@@ -5467,7 +5662,7 @@ export function PosTerminal({
         };
         const checkoutIdempotencyKey = checkoutIdempotencyKeyRef.current ?? createTicketId();
         checkoutIdempotencyKeyRef.current = checkoutIdempotencyKey;
-        const result = await checkoutAndPayAction(cart, paymentInput, {
+        const result: Awaited<ReturnType<typeof checkoutAndPayAction>> = await checkoutAndPayAction(cart, paymentInput, {
           tableId: checkoutTicketContext.tableId,
           tableNumber: checkoutTicketContext.tableNumber,
           note: checkoutTicketContext.note,
@@ -5479,8 +5674,13 @@ export function PosTerminal({
           trueMoney: trueMoneyOpts,
           beam: beamOpts,
           memberVerificationId: activeMemberVerification?.verificationId ?? null,
-        });
+          resumeKey,
+        }).catch(paymentConnectionLost);
         if (result.error) {
+          if (result.staleKey) {
+            checkoutIdempotencyKeyRef.current = null;
+            paymentUncertainRef.current = null;
+          }
           // Order persisted but payment failed — remember it so retry only pays.
           if (result.failedStage === "payment" && result.orderId && result.orderNumber) {
             order = { orderId: result.orderId, orderNumber: result.orderNumber };
@@ -5495,24 +5695,30 @@ export function PosTerminal({
         }
         order = { orderId: result.orderId, orderNumber: result.orderNumber };
         paidOrder = result.order;
+        alreadyPaid = result.alreadyPaid === true;
         // ขายจ่ายทันที → ครัวต้องทำ; ตั๋วที่พักไว้ (activeTicket) ถือว่าเสิร์ฟแล้ว ไม่ออกตั๋วครัว (D2)
         if (!activeTicket) {
           sendStationTickets(order, displayCart.items, checkoutTicketContext.tableNumber);
         }
       } else {
         // Retry path: the order already exists from a failed payment attempt.
-        const payResult = await collectPaymentAction(order.orderId, paymentInput, {
+        const payResult: Awaited<ReturnType<typeof collectPaymentAction>> = await collectPaymentAction(order.orderId, paymentInput, {
           idempotencyKey: createTicketId(),
           trueMoney: trueMoneyOpts,
           beam: beamOpts,
-        });
+          resume: resumeKey !== null,
+        }).catch(paymentConnectionLost);
         if (payResult.error) {
           setPayError(payResult.error);
           return;
         }
         paidOrder = payResult.order;
+        alreadyPaid = payResult.alreadyPaid === true;
         tableBillFinish = payResult.tableBill;
       }
+      paymentUncertainRef.current = null;
+      // จ่ายไปแล้วในครั้งก่อน → ใบเสร็จต้องเป็นวิธีชำระ/เงินรับจริงของครั้งนั้น ไม่ใช่ที่เพิ่งกด
+      const settled = alreadyPaid ? receiptPaymentOf(paidOrder) : null;
       paidDisplayCartRef.current = displayCart;
       paidCustomerNameRef.current = selectedCustomer?.name;
       const paidPointsEarned = paidOrder?.loyaltyPointsEarned;
@@ -5541,9 +5747,13 @@ export function PosTerminal({
         discount: displayCart.discount,
         discountNote: displayCart.discountNote,
         total: displayCart.total,
-        method,
-        receivedAmount: received,
-        changeAmount: received !== undefined ? Math.max(0, received - displayCart.total) : undefined,
+        method: settled?.method ?? method,
+        receivedAmount: settled ? settled.receivedAmount : received,
+        changeAmount: settled
+          ? settled.changeAmount
+          : received !== undefined
+            ? Math.max(0, received - displayCart.total)
+            : undefined,
         loyaltyPointsEarned: paidOrder?.loyaltyPointsEarned,
         loyaltyPointsBalance: paidOrder?.loyaltyPointsBalance,
         missionProgress: paidOrder?.missionProgress,
@@ -5553,6 +5763,7 @@ export function PosTerminal({
       // Receipt must appear immediately after payment — ticket cleanup runs in the
       // background and must never delay the phase switch.
       setPendingOrder(null);
+      setPendingTable(null);
       setPhase("receipt");
 
       // QR รับแต้ม: เฉพาะบิลที่ยังไม่ผูกลูกค้า (บิลที่ผูกแล้วได้แต้มไปตั้งแต่จ่ายเงิน)
@@ -5616,6 +5827,7 @@ export function PosTerminal({
     setReceipt(null);
     setPayError(null);
     setPendingOrder(null);
+    setPendingTable(null);
     paidDisplayCartRef.current = null;
     paidCustomerNameRef.current = undefined;
     paidCustomerRef.current = null;
@@ -5761,6 +5973,49 @@ export function PosTerminal({
       }
       setTicketMessage(`ยกเลิกบิล ${order.orderNumber} แล้ว`);
       handleRefreshBillHistory();
+    });
+  }
+
+  /** เปิดบิลค้างชำระจากประวัติ → หน้าชำระเงินของบิลเดิม (บิลโต๊ะ → หน้าบิลโต๊ะ) */
+  function handleResumeHistoryOrder(order: Order) {
+    if (pendingOrder || phase === "payment") {
+      setTicketMessage("มีบิลที่กำลังชำระอยู่ กรุณาชำระให้จบก่อน");
+      setBillHistoryPanelOpen(false);
+      return;
+    }
+    if (cart.items.length > 0) {
+      setTicketMessage("มีรายการในตะกร้าที่ยังไม่ได้เก็บ — กด \"เก็บตั๋ว\" หรือล้างก่อนเปิดบิลค้าง");
+      setBillHistoryPanelOpen(false);
+      return;
+    }
+    startTransition(async () => {
+      const result: Awaited<ReturnType<typeof openUnpaidBillAction>> = await openUnpaidBillAction(order.id).catch(
+        (e: unknown) => ({ kind: null, error: connectionErrorText(e, "เชื่อมต่อไม่ได้ ลองเปิดบิลอีกครั้ง") }),
+      );
+      setBillHistoryPanelOpen(false);
+      if (result.kind === null) {
+        setTicketMessage(`เปิดบิล ${order.orderNumber} ไม่สำเร็จ: ${result.error}`);
+        handleRefreshBillHistory();
+        return;
+      }
+      if (result.kind === "table") {
+        setBillTableId(result.tableId);
+        setBillTableNumber(result.tableNumber);
+        setShowTableBill(true);
+        return;
+      }
+      setActiveTicketId(null);
+      setTicketDraft(EMPTY_TICKET_DRAFT);
+      setAppliedCoupon(null);
+      setCouponCode("");
+      setSelectedCustomer(null);
+      setReceipt(null);
+      commitCart(result.cart, { resetItemDiscountForms: true });
+      setPendingOrder(result.order);
+      setPayError(null);
+      setPhase("payment");
+      setOrderPanelOpen(true);
+      setTicketMessage(`เปิดบิล #${result.order.orderNumber} แล้ว — เลือกวิธีชำระ`);
     });
   }
 
@@ -5973,17 +6228,11 @@ export function PosTerminal({
             cart={displayCart}
             onConfirm={handleConfirmPayment}
             onShowPromptPayOnCustomerDisplay={handleShowPromptPayOnCustomerDisplay}
-            onBack={() => {
-              if (pendingOrder) {
-                setPayError("สร้างออร์เดอร์แล้ว กรุณาชำระเงินให้จบก่อนแก้ไขตะกร้า");
-                return;
-              }
-              setPhase("ordering");
-              setPayError(null);
-            }}
+            onBack={handlePaymentBack}
             isPending={isPending}
             error={payError}
             hasPendingOrder={pendingOrder !== null}
+            isTableBill={pendingTable !== null}
             promptpayId={receiptSettings?.promptpayId}
             customerDisplayEnabled={customerDisplayEnabled}
             customerDisplayUnavailableMessage={customerDisplayUnavailableMessage}
@@ -6115,7 +6364,7 @@ export function PosTerminal({
               onClick={() => setSelectedCategoryId(null)}
               className={`shrink-0 min-h-11 px-4 py-2 text-xs rounded-full border font-bold transition-colors ${
                 selectedCategoryId === null
-                  ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white"
+                  ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]"
                   : "border-[var(--border)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)]"
               }`}
             >
@@ -6128,7 +6377,7 @@ export function PosTerminal({
                 onClick={() => setSelectedCategoryId(cat.id)}
                 className={`shrink-0 min-h-11 px-4 py-2 text-xs rounded-full border font-bold transition-colors ${
                   selectedCategoryId === cat.id
-                    ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white"
+                    ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]"
                     : "border-[var(--border)] text-[var(--ink-2)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)]"
                 }`}
               >
@@ -6174,7 +6423,7 @@ export function PosTerminal({
       <button
         type="button"
         onClick={() => setOrderPanelOpen(true)}
-        className={`fixed bottom-4 right-4 z-40 min-h-11 min-w-11 items-center gap-2 rounded-full bg-[var(--tenant-primary)] px-4 py-2 text-sm font-bold text-white shadow-lg lg:hidden ${
+        className={`fixed bottom-4 right-4 z-40 min-h-11 min-w-11 items-center gap-2 rounded-full bg-[var(--tenant-primary)] px-4 py-2 text-sm font-bold text-[var(--tenant-on-primary)] shadow-lg lg:hidden ${
           orderPanelOpen ? "hidden" : "flex"
         }`}
       >
@@ -6251,17 +6500,11 @@ export function PosTerminal({
             cart={displayCart}
             onConfirm={handleConfirmPayment}
             onShowPromptPayOnCustomerDisplay={handleShowPromptPayOnCustomerDisplay}
-            onBack={() => {
-              if (pendingOrder) {
-                setPayError("สร้างออร์เดอร์แล้ว กรุณาชำระเงินให้จบก่อนแก้ไขตะกร้า");
-                return;
-              }
-              setPhase("ordering");
-              setPayError(null);
-            }}
+            onBack={handlePaymentBack}
             isPending={isPending}
             error={payError}
             hasPendingOrder={pendingOrder !== null}
+            isTableBill={pendingTable !== null}
             promptpayId={receiptSettings?.promptpayId}
             customerDisplayEnabled={customerDisplayEnabled}
             customerDisplayUnavailableMessage={customerDisplayUnavailableMessage}
@@ -6430,6 +6673,7 @@ export function PosTerminal({
           onPrint={handlePrintHistoryOrder}
           onVoid={handleVoidHistoryOrder}
           onChangePayment={handleOpenChangePayment}
+          onResume={handleResumeHistoryOrder}
           historyMode="sheet"
         />
       </PosUtilitySheet>
@@ -6502,10 +6746,10 @@ export function PosTerminal({
             setTicketDraft((current) => ({
               ...current,
               tableId: table.id,
-              tableNumber: table.label ?? table.number,
+              tableNumber: tableDisplayName(table),
               buffetSessionId: table.currentSessionId ?? undefined,
             }));
-            setTicketMessage(`ผูกตั๋วกับโต๊ะ ${table.label ?? table.number} แล้ว`);
+            setTicketMessage(`ผูกตั๋วกับโต๊ะ ${tableDisplayName(table)} แล้ว`);
             setOrderPanelOpen(true);
           }}
           onOpenBill={(tableId, tableLabel) => {

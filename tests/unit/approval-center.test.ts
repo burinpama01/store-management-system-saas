@@ -157,7 +157,8 @@ describe("คำขอลา (A2)", () => {
   });
 
   it("เปิดหน้าขอลาได้แม้ยังไม่ลงเวลาวันนี้", () => {
-    expect(read("src/app/(dashboard)/layout.tsx")).toContain('path === "/my-leave"');
+    expect(read("src/app/(dashboard)/layout.tsx")).toContain("!isOpenBeforeClockIn(path)");
+    expect(read("src/modules/attendance/clock-in-gate.ts")).toContain('path === "/my-leave"');
   });
 
   it("แจ้งเตือนผู้อนุมัติไม่เปิดเผยเหตุผลการลา", () => {

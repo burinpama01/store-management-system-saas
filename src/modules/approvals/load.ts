@@ -1,12 +1,13 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
+import { getStoreLocalDate } from "@/modules/attendance/date";
 import { listBackdateRequests } from "@/modules/attendance/backdate-requests";
 import { listLeaveRequests, type LeaveRequest } from "@/modules/attendance/leave-requests";
 import { listSalaryAdvances } from "@/modules/hr/advanced/repository";
 import { listStoreMemberships } from "@/modules/settings/repository";
 import { createSupabaseServerClient, createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { logSystemEvent } from "@/modules/system/event-log";
-import { advanceToItem, backdateToItem, describeLeaveOverlap, leaveToItem, sortApprovalItems, type ApprovalItem } from "./items";
+import { advanceToItem, backdateToItem, describeLeaveOverlap, describeLeaveWorked, leaveToItem, sortApprovalItems, type ApprovalItem } from "./items";
 
 const DONE_LIMIT = 40;
 
@@ -62,6 +63,33 @@ async function loadTeamLeaves(storeId: string, pending: LeaveRequest[]): Promise
   return (data ?? []).map((r) => ({ userId: r.user_id, employeeName: r.employee_name, date: r.date }));
 }
 
+/** เวลาเข้างานของคนที่ขอลา ในวันที่ขอลา (ถึงวันนี้) — ทุกสาขา เพราะพนักงานอาจลงเวลาที่สาขาอื่น */
+async function loadWorkedOnLeaveDays(scope: ApprovalScope, pending: LeaveRequest[], today: string) {
+  const started = pending.filter((r) => r.dateFrom <= today);
+  if (started.length === 0) return [];
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase
+    .from("attendance_records")
+    .select("user_id, date, clock_in_at, clock_out_at")
+    .eq("organization_id", scope.organizationId)
+    .in("user_id", [...new Set(started.map((r) => r.userId))])
+    .gte("date", started.map((r) => r.dateFrom).sort()[0])
+    .lte("date", today);
+  if (error) {
+    void logSystemEvent({
+      level: "warn",
+      source: "approvals",
+      action: "loadApprovals.worked",
+      message: "โหลดเวลาเข้างานของคนที่ขอลาไม่สำเร็จ",
+      organizationId: scope.organizationId,
+      storeId: scope.storeId,
+      actorUserId: scope.viewerUserId,
+      context: { error: error.message },
+    });
+  }
+  return (data ?? []).map((r) => ({ userId: r.user_id, date: r.date, clockInAt: r.clock_in_at, clockOutAt: r.clock_out_at }));
+}
+
 /** คำขอทุกเรื่องของพนักงานคนเดียว (หน้า "ขอลา" ของพนักงาน) — ล่าสุดก่อน */
 export async function loadMyRequests(scope: ApprovalScope): Promise<ApprovalItem[]> {
   const mine = { storeId: scope.storeId, userId: scope.viewerUserId, limit: 20 };
@@ -106,16 +134,26 @@ export async function loadApprovals(scope: ApprovalScope): Promise<{ pending: Ap
   if (backPending.error || backAll.error) errors.push("โหลดคำขอลงเวลาย้อนหลังไม่สำเร็จ");
   if (leavePending.error || leaveAll.error) errors.push("โหลดคำขอลาไม่สำเร็จ");
 
-  const [names, teamLeaves] = await Promise.all([
+  const today = getStoreLocalDate(scope.timezone);
+  const [names, teamLeaves, worked] = await Promise.all([
     loadNames(scope.organizationId, scope.storeId, [...new Set(advances.map((a) => a.userId))]),
     loadTeamLeaves(scope.storeId, leavePending.data),
+    loadWorkedOnLeaveDays(scope, leavePending.data, today),
   ]);
   const leaves = new Map([...leaveAll.data, ...leavePending.data].map((r) => [r.id, r]));
   const backdates = new Map([...backAll.data, ...backPending.data].map((r) => [r.id, r]));
   const items: ApprovalItem[] = [
     ...[...backdates.values()].map((r) => backdateToItem(r, scope.viewerUserId, scope.timezone)),
     ...[...leaves.values()].map((r) =>
-      leaveToItem(r, scope.viewerUserId, scope.timezone, r.status === "pending" ? describeLeaveOverlap(r, teamLeaves, leavePending.data) : null),
+      r.status === "pending"
+        ? leaveToItem(
+            r,
+            scope.viewerUserId,
+            scope.timezone,
+            describeLeaveOverlap(r, teamLeaves, leavePending.data),
+            describeLeaveWorked(r, worked, today, scope.timezone),
+          )
+        : leaveToItem(r, scope.viewerUserId, scope.timezone),
     ),
     ...advances.map((a) => advanceToItem(a, names.get(a.userId) ?? "พนักงาน", scope.viewerUserId, scope.timezone)),
   ];

@@ -45,20 +45,20 @@ export function AppUpdateNotice({ installedVersion }: { installedVersion: string
   };
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 border-t border-[var(--border)] bg-[var(--surface)] p-4 shadow-lg md:inset-x-auto md:right-4 md:bottom-4 md:max-w-sm md:rounded-xl md:border">
+    <div className="app-update-notice fixed inset-x-3 z-30 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-lg md:left-auto md:right-4 md:max-w-sm">
       <p className="text-sm font-semibold">มีแอปเวอร์ชันใหม่</p>
-      <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+      <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
         {installedVersion === "0" ? "เครื่องนี้ใช้รุ่นเก่า" : `เครื่องนี้เป็นรุ่น ${installedVersion}`}{" "}
         — รุ่นล่าสุดคือ {ANDROID_VERSION_NAME} ({ANDROID_NOTES})
       </p>
       <div className="mt-3 flex gap-2">
         <a
           href={ANDROID_DOWNLOAD_PATH}
-          className="rounded-lg bg-[var(--primary)] px-3 py-2 text-sm font-medium text-[var(--primary-foreground)]"
+          className="btn-primary min-h-11 rounded-lg px-3 text-sm"
         >
           ดาวน์โหลด
         </a>
-        <button type="button" onClick={dismiss} className="rounded-lg px-3 py-2 text-sm">
+        <button type="button" onClick={dismiss} className="btn-secondary min-h-11 px-3 text-sm">
           ไว้ทีหลัง
         </button>
       </div>

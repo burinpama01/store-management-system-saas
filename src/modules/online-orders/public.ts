@@ -26,7 +26,14 @@ export interface OrderingStore {
   couponsAvailable: boolean;
 }
 
-export type OrderingStoreResult = { ok: true; store: OrderingStore } | { ok: false; reason: string };
+export type OrderingStoreResult = { ok: true; store: OrderingStore } | {
+      ok: false;
+      reason: string;
+      /** เว็บร้านเปิดอยู่ (กลับไปหน้าร้านได้) — false/ไม่มี = ห้ามพาไป จะเจอทางตันอีกหน้า */
+      siteOpen?: boolean;
+      /** เบอร์ร้านให้ลูกค้าโทรสั่งแทน */
+      phone?: string | null;
+    };
 
 /**
  * ร้านรับสั่งออนไลน์ได้เมื่อ: เว็บเปิด+เผยแพร่แล้ว, ร้านเปิดอยู่, ยัง Enterprise (มี Payment Gateway),
@@ -44,19 +51,24 @@ async function resolveOrderingStoreUncached(slug: string): Promise<OrderingStore
     .maybeSingle();
   if (!site?.is_enabled || !site.published_document) return { ok: false, reason: "ร้านนี้ยังไม่เปิดเว็บไซต์" };
 
+  // หน้าร้านแสดงเบอร์อยู่แล้ว — ลูกค้าที่สั่งออนไลน์ไม่ได้ต้องมีทางโทรหาร้าน
+  const closed = async (reason: string): Promise<OrderingStoreResult> => {
+    const { data } = await db.from("stores").select("phone").eq("id", site.store_id).maybeSingle();
+    return { ok: false, reason, siteOpen: true, phone: data?.phone ?? null };
+  };
   const billing = (await getOrganizationBillingState(site.organization_id)) ?? DEFAULT_BILLING_STATE;
   const features = getPlanFeatures(billing);
   if (!canUseMemberPrivileges(billing) || !features.byoPaymentGateway) {
-    return { ok: false, reason: "ร้านนี้ยังไม่เปิดสั่งออนไลน์" };
+    return closed("ร้านนี้ยังไม่เปิดสั่งออนไลน์");
   }
   const [{ data: store }, settings, schedule] = await Promise.all([
     db.from("stores").select("id, name, phone, address, is_active, timezone").eq("id", site.store_id).maybeSingle(),
     getOnlineOrderSettings(site.store_id),
     getOrderingSchedule(site.store_id),
   ]);
-  if (!store?.is_active) return { ok: false, reason: "ร้านปิดให้บริการชั่วคราว" };
-  if (!settings.enabled) return { ok: false, reason: "ร้านนี้ยังไม่เปิดสั่งออนไลน์" };
-  if (!(await isBeamReadyForStore(site.store_id, db))) return { ok: false, reason: "ร้านยังไม่พร้อมรับชำระออนไลน์" };
+  if (!store?.is_active) return closed("ร้านปิดให้บริการชั่วคราว");
+  if (!settings.enabled) return closed("ร้านนี้ยังไม่เปิดสั่งออนไลน์");
+  if (!(await isBeamReadyForStore(site.store_id, db))) return closed("ร้านยังไม่พร้อมรับชำระออนไลน์");
 
   return {
     ok: true,

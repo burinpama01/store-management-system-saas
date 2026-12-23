@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CUSTOM_THEME_PRESET_ID,
+  THEME_ALIASES,
   THEME_PRESETS,
   buildThemeStyle,
   resolveThemeSelection,
@@ -33,7 +34,7 @@ describe("theme presets", () => {
       ok: true,
       theme: {
         presetId: "matcha-garden",
-        primaryColor: "#5b8c51",
+        primaryColor: "#507b47",
         primaryStrongColor: "#416d39",
         primarySoftColor: "#ecf3e8",
         accentColor: "#c2851f",
@@ -69,7 +70,7 @@ describe("theme presets", () => {
       }),
     ).toEqual({
       ok: false,
-        error: "สี Theme ต้องเป็นรหัส HEX เช่น #c2603a",
+        error: "สี Theme ต้องเป็นรหัส HEX เช่น #b15735",
       });
 
     expect(resolveThemeSelection({ presetId: "bad-id" })).toEqual({
@@ -88,6 +89,9 @@ describe("theme presets", () => {
         accentColor: "#00a1b2",
       }),
     ).toEqual({
+      ...THEME_ALIASES,
+      "--tenant-on-primary": "#ffffff",
+      "--tenant-on-primary-strong": "#ffffff",
       "--tenant-primary": "#123abc",
       "--tenant-primary-strong": "#0f2a80",
       "--tenant-primary-soft": "#eef3ff",

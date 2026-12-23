@@ -14,7 +14,7 @@ export function ProgressBar({
 }) {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
   return (
-    <div className="w-full" role="progressbar" aria-valuenow={clamped} aria-valuemin={0} aria-valuemax={100}>
+    <div className="w-full" role="progressbar" aria-label={label ?? "กำลังโหลด"} aria-valuenow={clamped} aria-valuemin={0} aria-valuemax={100}>
       <div className="mb-1 flex items-center justify-between text-xs font-bold text-[var(--ink-2)]">
         <span>{label ?? "กำลังโหลด..."}</span>
         <span className="tabular-nums">{clamped}%</span>

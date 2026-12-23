@@ -8,6 +8,9 @@ import { getTierProgram, listTierBenefits } from "@/modules/member-tiers/reposit
 import { DEFAULT_TIERS } from "@/modules/member-tiers/rules";
 import { TierProgramManager } from "./TierProgramManager";
 import { TierBenefitsEditor } from "./TierBenefitsEditor";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/member-tiers");
 
 export const dynamic = "force-dynamic";
 

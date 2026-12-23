@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { requestPosLeave } from "@/shared/pos/leave-pos";
 import { getSupabaseBrowserClient } from "@/server/integrations/supabase/client";
 import { managedRealtimeSubscription } from "@/shared/realtime/realtime-client";
 import {
@@ -182,14 +183,13 @@ export function NotificationGlobalNotifier({ storeId, voiceEnabled = false }: Pr
             </span>
             <button
               className="min-w-0 flex-1 text-left"
-              onClick={() => {
-                setToasts([]);
+              onClick={async () => {
                 // ออเดอร์ออนไลน์ → เปิดตั๋วนั้นใน POS (R1) · อื่น ๆ → หน้าแจ้งเตือนเหมือนเดิม
-                router.push(
-                  toast.type === "new_online_order" && toast.onlineOrderId
-                    ? `/pos?online=${toast.onlineOrderId}`
-                    : "/notifications",
-                );
+                const onlineHref =
+                  toast.type === "new_online_order" && toast.onlineOrderId ? `/pos?online=${toast.onlineOrderId}` : null;
+                if (!onlineHref && !(await requestPosLeave())) return;
+                setToasts([]);
+                router.push(onlineHref ?? "/notifications");
               }}
             >
               <p className="truncate text-sm font-bold text-gray-900">

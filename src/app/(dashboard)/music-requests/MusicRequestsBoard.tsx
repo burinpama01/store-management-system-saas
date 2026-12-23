@@ -80,7 +80,7 @@ export function MusicRequestsBoard({ initialRequests, musicEnabled, storeSlug, s
         <div>
           <h1 className="text-xl font-bold text-gray-900">คิวขอเพลง</h1>
           {!musicEnabled && (
-            <p className="text-xs text-amber-600">การขอเพลงถูกปิดอยู่ ลูกค้าจะส่งคำขอใหม่ไม่ได้</p>
+            <p className="text-xs text-amber-700">การขอเพลงถูกปิดอยู่ ลูกค้าจะส่งคำขอใหม่ไม่ได้</p>
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -162,7 +162,7 @@ export function MusicRequestsBoard({ initialRequests, musicEnabled, storeSlug, s
                     variant="secondary"
                     onClick={() => decide(r.id, "reject")}
                     loading={pendingId === r.id}
-                    className="min-h-9 px-3 text-xs text-red-500"
+                    className="min-h-9 px-3 text-xs text-red-600"
                   >
                     ปฏิเสธ
                   </Button>

@@ -50,7 +50,7 @@ import {
   reserveProductRewardVoucher,
 } from "@/modules/loyalty/repository";
 import {
-  createOrderWithItemsIds,
+  createWalkInOrderIds,
   addPaymentAndClose,
   closePosOrderPaymentWithRewards,
   createPosOrderWithCustomerRewardsIds,
@@ -71,7 +71,7 @@ import {
   getSavedTicket,
 } from "@/modules/pos/saved-ticket-repository";
 import { generateOrderNumber } from "@/modules/pos/order-number";
-import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
+import { createSupabaseServerClient, createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { buildTrustedCartFromCatalog, CartValidationError, resolveModifiers, resolveVariant } from "@/modules/pos/server-cart";
 import { cartRequestsDiscount } from "@/modules/pos/discount-policy";
 import { buildTableTicket, isEmptyTicket } from "@/modules/pos/table-ticket";
@@ -79,6 +79,7 @@ import { describeTableUnpaid, findTableUnpaidContext } from "@/modules/pos/table
 import { openTableSession, closeTableSession, getStore, getTable, listManagedTables, listPrinters } from "@/modules/stores/repository";
 import { listActiveQrOrders, voidQrOrderItem } from "@/modules/qr-ordering/repository";
 import { submitQrOrderAction, type QrOrderItem } from "@/app/qr/[storeSlug]/[tableId]/actions";
+import { resolveKitchenStationScope } from "@/modules/qr-ordering/kitchen-stations";
 import { buildTableQrUrl } from "@/modules/qr-ordering/printed-qr";
 import { getUnifiedPosStoreFlag, settleOrdersGoverned } from "@/modules/unified-pos/settlement";
 import { notifyOwnerSafely } from "@/modules/notifications/dispatcher";
@@ -108,6 +109,7 @@ import type { QrOrderView } from "@/modules/qr-ordering/types";
 import type { Printer, QrOrderingMode } from "@/modules/stores/types";
 import { buildLoyaltyClaimUrl, ensureLoyaltyClaimCode } from "@/modules/loyalty/claim-repository";
 import { generateMemberPortalLink } from "@/modules/customers/member-repository";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 /** log แบบ best-effort — ระบบ log ล่มต้องไม่เปลี่ยนผลของงานหลัก (เปิดโต๊ะ/เช็คบิล) */
 function safeLog(input: Parameters<typeof logSystemEvent>[0]): Promise<void> {
@@ -175,7 +177,7 @@ export async function saveSavedTicketAction(ticket: SavedOrderTicket): Promise<{
       if (!tableRes.data) return { ticket: null, error: "ไม่พบโต๊ะนี้ในร้านค้า" };
       tableContext = {
         tableId: tableRes.data.id,
-        tableNumber: tableRes.data.label ?? tableRes.data.number,
+        tableNumber: tableDisplayName(tableRes.data),
         buffetSessionId: tableRes.data.currentSessionId,
       };
     }
@@ -921,16 +923,19 @@ async function createPosOrderCore(
             idempotencyKey: opts?.idempotencyKey,
           });
         })()
-      : await createOrderWithItemsIds({
-          storeId: ctx.storeId,
-          organizationId: ctx.organizationId,
-          cashierId: user.id,
-          storeTimezone: ctx.storeTimezone,
-          cart: finalCart,
-          tableId: opts?.tableId,
-          tableNumber: opts?.tableNumber,
-          note: opts?.note,
-        });
+      : await createWalkInOrderIds(
+          {
+            storeId: ctx.storeId,
+            organizationId: ctx.organizationId,
+            cashierId: user.id,
+            storeTimezone: ctx.storeTimezone,
+            cart: finalCart,
+            tableId: opts?.tableId,
+            tableNumber: opts?.tableNumber,
+            note: opts?.note,
+          },
+          opts?.idempotencyKey,
+        );
 
     if (result.error) {
       await releaseReservedVouchers();
@@ -1035,8 +1040,12 @@ export async function collectPaymentAction(
     trueMoney?: { confirmReason?: string | null } | null;
     /** Beam QR already confirmed paid by Beam — the server re-checks before closing. */
     beam?: { gatewayPaymentId: string } | null;
+    /** ครั้งก่อนคำตอบหาย (เน็ตหลุด) — ถ้าบิลนี้จ่ายไปแล้วให้คืนบิลเดิม ไม่เก็บซ้ำ */
+    resume?: boolean;
   },
 ): Promise<{ order: Order | null; error: string | null } & {
+  /** บิลนี้จ่ายสำเร็จไปแล้วในครั้งก่อนที่คำตอบหาย — ไม่ได้เก็บเงินเพิ่ม */
+  alreadyPaid?: boolean;
   /** บิลรวมโต๊ะ: ผลการปิดโต๊ะหลังจ่าย (ทำฝั่ง server ใน request เดียวกัน ไม่พึ่งหน่วยความจำของเครื่อง) */
   tableBill?: TableBillFinish | null;
 }> {
@@ -1045,6 +1054,14 @@ export async function collectPaymentAction(
   try {
     const { user, ctx, resolved } = await getResolvedCurrentPermissions();
     if (!resolved.can("pos.use")) return { order: null, error: "ไม่มีสิทธิ์ใช้งาน POS" };
+
+    if (opts?.resume) {
+      const previous = await getOrder(orderId);
+      if (previous.data?.storeId === ctx.storeId && previous.data.status === "paid") {
+        logResumedPayment(ctx, user.id, previous.data);
+        return { order: previous.data, error: null, alreadyPaid: true };
+      }
+    }
 
     // ลองปิดบิล ฿0 (ใช้แพ็กทั้งบิล) ซ้ำ — RPC ตรวจเองว่ายอด 0 และมีการใช้แพ็กจริง
     if (payment.amount === 0) {
@@ -1087,7 +1104,8 @@ export async function collectPaymentAction(
         orderId,
         amountMajor: amount,
         actorUserId: user.id,
-        idempotencyKey: opts.idempotencyKey ?? null,
+        // ผูกกับบิล+ยอด (ค่าเริ่มต้นของ service) ลองซ้ำแล้วใช้รายการเดิม ไม่ทิ้งรายการรอจ่ายค้าง
+        idempotencyKey: null,
       });
       if (!pending.ok) return { order: null, error: pending.error };
       trueMoneyGatewayId = pending.payment.id;
@@ -1245,6 +1263,20 @@ export async function collectPaymentAction(
   }
 }
 
+/** เน็ตหลุดหลังรับเงินแล้วกดยืนยันซ้ำ — บันทึกไว้ให้ตรวจย้อนหลังได้ว่าไม่ได้เก็บเงินสองครั้ง */
+function logResumedPayment(ctx: { organizationId: string; storeId: string }, userId: string, order: Order) {
+  void logSystemEvent({
+    level: "info",
+    source: "pos.checkout",
+    action: "resumePaidOrder",
+    message: `กดรับเงินซ้ำหลังเน็ตหลุด: บิล ${order.orderNumber} จ่ายแล้ว จึงคืนบิลเดิมโดยไม่เก็บเงินซ้ำ`,
+    organizationId: ctx.organizationId,
+    storeId: ctx.storeId,
+    actorUserId: userId,
+    context: { orderId: order.id, total: order.total },
+  });
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -1320,6 +1352,10 @@ export interface CheckoutAndPayResult {
   /** "order": nothing was persisted; "payment": order exists — retry payment only. */
   failedStage: "order" | "payment" | null;
   error: string | null;
+  /** บิลนี้จ่ายสำเร็จไปแล้วในครั้งก่อนที่คำตอบหาย — ไม่ได้เก็บเงินเพิ่ม */
+  alreadyPaid?: boolean;
+  /** บิลครั้งก่อนตรวจแล้วและไม่ใช่บิลนี้ (ถูกยกเลิก หรือรายการเปลี่ยนไปแล้ว) — ครั้งต่อไปเริ่มรหัสใหม่ */
+  staleKey?: boolean;
 }
 
 /**
@@ -1342,6 +1378,8 @@ export async function checkoutAndPayAction(
     trueMoney?: { confirmReason?: string | null } | null;
     beam?: { gatewayPaymentId: string } | null;
     memberVerificationId?: string | null;
+    /** รหัสคำขอครั้งก่อนที่คำตอบหาย (เน็ตหลุด) — ตรวจบิลนั้นก่อนสร้าง/เก็บเงิน */
+    resumeKey?: string | null;
   },
 ): Promise<CheckoutAndPayResult> {
   let createdOrderId: string | null = null;
@@ -1352,6 +1390,35 @@ export async function checkoutAndPayAction(
     const { user, ctx, resolved } = await getResolvedCurrentPermissions();
     if (!resolved.can("pos.use")) {
       return { orderId: null, orderNumber: null, order: null, failedStage: "order", error: "ไม่มีสิทธิ์ใช้งาน POS" };
+    }
+
+    const resumeKey = opts?.resumeKey?.trim() || null;
+    if (resumeKey) {
+      const previousId = await findOrderIdByIdempotencyKey(ctx.storeId, resumeKey);
+      const previous = previousId ? (await getOrder(previousId)).data : null;
+      if (previous && previous.storeId === ctx.storeId) {
+        const ids = { orderId: previous.id, orderNumber: previous.orderNumber };
+        const unpaid = previous.status === "pending_payment" || previous.status === "open";
+        if (resumeKey !== opts?.idempotencyKey?.trim() && (unpaid || previous.status === "paid")) {
+          // รายการ/สมาชิก/คูปองเปลี่ยนหลังเน็ตหลุด → ไม่ใช่บิลเดิม ให้คนตัดสินก่อน ห้ามเปิดบิลที่สองเงียบ ๆ
+          return {
+            orderId: null,
+            orderNumber: null,
+            order: null,
+            failedStage: "order",
+            staleKey: true,
+            error: `บิลก่อนเน็ตหลุด ${previous.orderNumber} ยอด ฿${previous.total.toFixed(2)} ${unpaid ? "ถูกสร้างไว้แต่ยังไม่ได้รับเงิน" : "รับเงินสำเร็จแล้ว"} ตรวจใน “บิล” ก่อน ถ้าบิลนี้เป็นการขายใหม่ กดยืนยันอีกครั้ง`,
+          };
+        }
+        if (previous.status === "paid") {
+          logResumedPayment(ctx, user.id, previous);
+          return { ...ids, order: previous, failedStage: null, error: null, alreadyPaid: true };
+        }
+        if (unpaid) {
+          return { ...ids, order: null, failedStage: "payment", error: `สร้างบิล ${previous.orderNumber} ไว้แล้วแต่ยังไม่ได้รับเงิน กดยืนยันอีกครั้งเพื่อรับเงิน` };
+        }
+        return { orderId: null, orderNumber: null, order: null, failedStage: "order", staleKey: true, error: `บิล ${previous.orderNumber} ถูกยกเลิกแล้ว กดยืนยันอีกครั้งเพื่อเปิดบิลใหม่` };
+      }
     }
 
     // บิลยอด ฿0 ที่ใช้แพ็กทั้งบิล — ไม่มีการรับเงิน ปิดด้วย RPC เฉพาะ (ไม่มีแถว payments)
@@ -1412,6 +1479,10 @@ export async function checkoutAndPayAction(
     if (created.error || !created.orderId || !created.orderNumber) {
       return { orderId: null, orderNumber: null, order: null, failedStage: "order", error: created.error ?? "ไม่สามารถสร้างออร์เดอร์ได้" };
     }
+    if (resumeKey) {
+      // คำขอแรกอาจเพิ่งสร้างบิลเสร็จพร้อมกัน → RPC คืนบิลเดิม เลขที่เพิ่งสุ่มจึงไม่ใช่เลขของบิลนั้น
+      created.orderNumber = (await getOrder(created.orderId)).data?.orderNumber ?? created.orderNumber;
+    }
     createdOrderId = created.orderId;
     createdOrderNumber = created.orderNumber;
 
@@ -1433,7 +1504,7 @@ export async function checkoutAndPayAction(
         orderId: created.orderId,
         amountMajor: amount,
         actorUserId: user.id,
-        idempotencyKey: opts.paymentIdempotencyKey ?? null,
+        idempotencyKey: null,
       });
       if (!pending.ok) {
         return {
@@ -1769,7 +1840,7 @@ export async function openTableAction(
     const store = storeRes.data;
     const qrMode = store?.qrOrderingMode ?? null;
     const tableRes = await getTable(tableId, ctx.storeId);
-    const tableLabel = tableRes.data?.label ?? tableRes.data?.number ?? "-";
+    const tableLabel = tableRes.data ? tableDisplayName(tableRes.data) : "-";
 
     notifyOwnerSafely({
       type: "new_table",
@@ -1853,7 +1924,7 @@ export async function getTableQrSlipAction(tableId: string): Promise<{
       error: null,
       slip: {
         storeName: store.name,
-        tableLabel: table.label ?? String(table.number),
+        tableLabel: tableDisplayName(table),
         qrPayload,
         validUntil: table.sessionExpiresAt ?? null,
         logoUrl: store.logoUrl ?? null,
@@ -1981,6 +2052,63 @@ function orderToBillCart(order: Order): Cart {
   };
 }
 
+export type OpenUnpaidBillResult =
+  | { kind: "bill"; order: { orderId: string; orderNumber: string }; cart: Cart; error: null }
+  /** บิลของโต๊ะต้องเก็บรวมทั้งโต๊ะ — ให้หน้าจอเปิดบิลโต๊ะแทน */
+  | { kind: "table"; tableId: string; tableNumber: string; error: null }
+  | { kind: null; error: string };
+
+/**
+ * เปิดบิลที่ค้างชำระจากประวัติบิล (เช่น จ่ายไม่สำเร็จแล้วรีเฟรชหน้า) กลับมาที่หน้าชำระเงิน
+ * ยอดและรายการอ่านจากบิลจริง ไม่คิดใหม่ · บิลที่มีหน้าชำระของตัวเอง (เดลิเวอรี/ออนไลน์/บุฟเฟต์) ไม่เปิดที่นี่
+ */
+export async function openUnpaidBillAction(orderId: string): Promise<OpenUnpaidBillResult> {
+  const fail = (error: string): OpenUnpaidBillResult => ({ kind: null, error });
+  try {
+    const { user, ctx, resolved } = await getResolvedCurrentPermissions();
+    if (!resolved.can("pos.use")) return fail("ไม่มีสิทธิ์ใช้งาน POS");
+    if (!UUID_RE.test(orderId)) return fail("บิลไม่ถูกต้อง");
+    const found = await getOrder(orderId);
+    if (found.error) return fail(found.error.userMessage);
+    const order = found.data;
+    if (!order || order.storeId !== ctx.storeId) return fail("ไม่พบบิลนี้ในร้าน");
+    if (order.status === "paid") return fail("บิลนี้ชำระแล้ว");
+    if (order.status !== "open" && order.status !== "pending_payment") return fail("บิลนี้ปิดไปแล้ว ชำระต่อไม่ได้");
+    if (order.qrOrderSource && order.tableId) {
+      return { kind: "table", tableId: order.tableId, tableNumber: order.tableNumber ?? "-", error: null };
+    }
+    if (order.buffetSessionId) return fail("บิลบุฟเฟต์ให้ชำระที่หน้าบุฟเฟต์");
+    // สองตารางนี้พนักงานอ่านตรงไม่ได้ (RLS) — ค้นด้วยร้าน + บิลที่ตรวจสิทธิ์แล้วเท่านั้น
+    const service = await createSupabaseServiceClient();
+    const [delivery, online] = await Promise.all([
+      service.from("connect_orders").select("id").eq("internal_order_id", order.id).limit(1),
+      service.from("online_orders" as never).select("id").eq("order_id", order.id).limit(1),
+    ]);
+    if (delivery.error || online.error) return fail("ตรวจประเภทบิลไม่สำเร็จ ลองอีกครั้ง");
+    if ((delivery.data ?? []).length > 0) return fail("บิลเดลิเวอรีให้ปิดที่หน้าเดลิเวอรี");
+    if ((online.data ?? []).length > 0) return fail("บิลสั่งออนไลน์ให้ปิดที่ออเดอร์ออนไลน์");
+    if (order.items.length === 0) return fail("บิลนี้ไม่มีรายการ ยกเลิกบิลแทนได้");
+    await safeLog({
+      level: "info",
+      source: "pos.bill_history",
+      action: "openUnpaidBill",
+      message: `เปิดบิลค้างชำระ #${order.orderNumber} จากประวัติ ยอด ${order.total.toFixed(2)}`,
+      organizationId: ctx.organizationId,
+      storeId: ctx.storeId,
+      actorUserId: user.id,
+      context: { orderId: order.id },
+    });
+    return {
+      kind: "bill",
+      order: { orderId: order.id, orderNumber: order.orderNumber },
+      cart: orderToBillCart(order),
+      error: null,
+    };
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "เกิดข้อผิดพลาด");
+  }
+}
+
 /**
  * กดชำระที่ตั๋วโต๊ะ: รวมทุกออเดอร์ QR ที่เปิดอยู่ของโต๊ะ + รายการในตั๋ว เป็นออเดอร์เดียว
  * แล้วคืนออเดอร์นั้นให้หน้าจ่ายเงินปกติของ POS เก็บเงินครั้งเดียว (collectPaymentAction —
@@ -2005,7 +2133,7 @@ export async function consolidateTableBillAction(input: {
 
     const tableRes = await getTable(input.tableId, ctx.storeId);
     if (!tableRes.data) return fail("ไม่พบโต๊ะ");
-    const tableLabel = tableRes.data.label ?? String(tableRes.data.number);
+    const tableLabel = tableDisplayName(tableRes.data);
 
     const openRes = await listActiveQrOrders(ctx.storeId);
     if (openRes.error) return fail(openRes.error.userMessage);
@@ -2251,14 +2379,31 @@ export interface TableBill {
   grandTotal: number;
 }
 
+/** มีสิทธิ์จัดการออเดอร์ QR + ไม่ถูกจำกัดสถานีครัว (updatePrepStatusAction ตรวจซ้ำตอนกดจริง) */
+async function canAcceptWholeQrOrders(): Promise<boolean> {
+  try {
+    const { user, ctx, resolved } = await getResolvedCurrentPermissions();
+    if (!resolved.can("orders.manage_qr")) return false;
+    return (await resolveKitchenStationScope(ctx.storeId, user.id, ctx.role)).canSeeAll;
+  } catch {
+    return false;
+  }
+}
+
 /** โต๊ะที่มีบิลค้าง (QR order ที่เปิดอยู่ + ตั๋ว POS ที่ผูกโต๊ะ) รวมยอดต่อโต๊ะ */
-export async function listTableBillsAction(): Promise<{ bills: TableBill[]; error: string | null }> {
+export async function listTableBillsAction(): Promise<{
+  bills: TableBill[];
+  /** รับออเดอร์ที่ครัวยังไม่รับจากหน้าบิลได้เลย (เงื่อนไขเดียวกับปุ่มรับในหน้า QR Orders) */
+  canAcceptOrders?: boolean;
+  error: string | null;
+}> {
   try {
     await requirePermission("pos.use");
     const { ctx } = await getStoreContext();
-    const [ordersRes, ticketsRes] = await Promise.all([
+    const [ordersRes, ticketsRes, canAcceptOrders] = await Promise.all([
       listActiveQrOrders(ctx.storeId),
       listTableSavedTickets(ctx.storeId),
+      canAcceptWholeQrOrders(),
     ]);
     if (ordersRes.error) return { bills: [], error: ordersRes.error.userMessage };
     if (ticketsRes.error) return { bills: [], error: ticketsRes.error.userMessage };
@@ -2307,7 +2452,7 @@ export async function listTableBillsAction(): Promise<{ bills: TableBill[]; erro
       .filter((b) => b.qrOrders.length > 0 || b.tickets.length > 0)
       .sort((a, b) => a.tableNumber.localeCompare(b.tableNumber, "th"));
 
-    return { bills, error: null };
+    return { bills, canAcceptOrders, error: null };
   } catch (e) {
     return { bills: [], error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };
   }

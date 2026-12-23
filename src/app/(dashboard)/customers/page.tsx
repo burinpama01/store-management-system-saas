@@ -11,6 +11,9 @@ import { listProducts } from "@/modules/catalog/repository";
 import { listCouponsForStore } from "@/modules/promotions/repository";
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
 import { CustomerLoyaltyManager } from "./CustomerLoyaltyManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/customers");
 
 export const dynamic = "force-dynamic";
 

@@ -214,7 +214,7 @@ export function IngredientsManager({
   function chipClass(active: boolean) {
     return `inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors ${
       active
-        ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white"
+        ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]"
         : "border-[var(--border)] bg-white text-[var(--ink)] hover:bg-[var(--surface-muted)]"
     }`;
   }

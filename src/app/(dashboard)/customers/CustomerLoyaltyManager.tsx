@@ -253,7 +253,7 @@ function RewardForm({
             แสดงเฉพาะสินค้าที่ไม่มีตัวเลือก (variant) เพื่อให้ตัดสต็อกตอนแลกได้ถูกต้อง
           </span>
           {selectableProducts.length === 0 && (
-            <span className="text-xs text-amber-600">
+            <span className="text-xs text-amber-700">
               ยังไม่มีสินค้าที่ไม่มีตัวเลือกในระบบ — เพิ่มสินค้าที่เมนูสินค้าก่อน
             </span>
           )}

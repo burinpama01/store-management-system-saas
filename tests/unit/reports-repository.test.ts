@@ -146,7 +146,7 @@ describe("reports repository dashboard behavior", () => {
     const { getDashboardData } = await import("@/modules/reports/repository");
     const dashboard = await getDashboardData("store-1");
 
-    expect(paidOrdersQuery.select).toHaveBeenCalledWith("id, total, qr_order_source, order_number, table_bill_key");
+    expect(paidOrdersQuery.select).toHaveBeenCalledWith("id, total, qr_order_source, order_number, table_bill_key, paid_at");
     expect(paymentsQuery.select).toHaveBeenCalledWith("method, amount, orders!inner(store_id)");
     expect(dashboard.todaySales).toMatchObject({
       orderCount: 3,

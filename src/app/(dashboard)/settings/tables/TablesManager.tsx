@@ -7,15 +7,15 @@ import { QrCode } from "@/shared/components/ui/QrCode";
 import { ConfirmDialog } from "@/shared/components/ui/ConfirmDialog";
 import { Button } from "@/shared/components/ui";
 import { saveTableAction, deleteTableAction } from "./actions";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 interface Props {
   tables: Table[];
   storeSlug: string;
-  qrOrderingEnabled: boolean;
   baseUrl: string;
 }
 
-export function TablesManager({ tables, storeSlug, qrOrderingEnabled, baseUrl }: Props) {
+export function TablesManager({ tables, storeSlug, baseUrl }: Props) {
   const router = useRouter();
   const [editing, setEditing] = useState<Table | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -77,11 +77,6 @@ export function TablesManager({ tables, storeSlug, qrOrderingEnabled, baseUrl }:
         </div>
       </div>
 
-      {!qrOrderingEnabled && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700 print:hidden">
-          QR Ordering ยังปิดอยู่ — เปิดได้ที่ ตั้งค่า › ร้านค้า เพื่อให้ลูกค้าสแกนสั่งได้
-        </p>
-      )}
       {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600 print:hidden">{error}</p>}
 
       {showForm && (
@@ -129,14 +124,14 @@ export function TablesManager({ tables, storeSlug, qrOrderingEnabled, baseUrl }:
             <div key={t.id} className="flex flex-col items-center rounded-lg border border-gray-200 bg-white p-4 break-inside-avoid">
               <div className="mb-1 flex w-full items-center justify-between print:hidden">
                 <span className="text-sm font-bold text-gray-900">
-                  โต๊ะ {t.number}{t.label ? ` · ${t.label}` : ""}
+                  โต๊ะ {tableDisplayName(t)}
                 </span>
                 <span className="flex gap-1">
                   {!t.isActive && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">ปิด</span>}
                   {!t.qrEnabled && <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">ไม่มี QR</span>}
                 </span>
               </div>
-              <p className="mb-2 hidden text-center text-sm font-bold print:block">โต๊ะ {t.number}{t.label ? ` · ${t.label}` : ""}</p>
+              <p className="mb-2 hidden text-center text-sm font-bold print:block">โต๊ะ {tableDisplayName(t)}</p>
 
               {baseUrl && t.qrEnabled ? (
                 <QrCode value={qrUrl(t)} size={150} />
@@ -154,7 +149,7 @@ export function TablesManager({ tables, storeSlug, qrOrderingEnabled, baseUrl }:
                   คัดลอกลิงก์
                 </button>
                 <button onClick={() => openEdit(t)} className="btn-secondary min-h-9 px-3 text-xs">แก้ไข</button>
-                <button onClick={() => setConfirmDel(t)} className="min-h-9 px-2 text-xs text-red-500">ลบ</button>
+                <button onClick={() => setConfirmDel(t)} className="min-h-9 px-2 text-xs text-red-600">ลบ</button>
               </div>
             </div>
           ))}

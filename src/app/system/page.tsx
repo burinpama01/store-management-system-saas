@@ -5,6 +5,9 @@ import { loadPlatformDailyReport } from "@/modules/system/platform-daily-report-
 import { daysSince } from "@/modules/system/platform-daily-report";
 import { PLAN_LABELS } from "@/modules/billing/types";
 import type { BillingPlan } from "@/modules/billing/types";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system");
 
 export const dynamic = "force-dynamic";
 

@@ -84,6 +84,35 @@ describe("computeDayStatuses (attendance calendar)", () => {
   });
 });
 
+describe("วันนี้ยังไม่จบ — ไม่ตัดสินว่าขาด/ลืมออก", () => {
+  const today = "2026-06-10"; // พุธ
+  it("ยังไม่ลงเข้า = not_yet · เมื่อวานที่ไม่มายังเป็น absent", () => {
+    const s = run({ today });
+    expect(s.get(today)).toBe("not_yet");
+    expect(s.get("2026-06-09")).toBe("absent");
+  });
+
+  it("กำลังทำงาน = working (รวมวันหยุดและกะสอง) · เมื่อวานที่ลืมออกยังเป็น in_no_out", () => {
+    const open = rec(today, "2026-06-10T06:00:00Z", null, "active");
+    const s = run({ today, records: [open, rec("2026-06-09", "2026-06-09T01:30:00Z", null, "active")] });
+    expect(s.get(today)).toBe("working");
+    expect(s.get("2026-06-09")).toBe("in_no_out");
+    expect(run({ today, records: [open], holidays: new Set([today]) }).get(today)).toBe("working");
+    const firstShift = rec(today, "2026-06-10T01:30:00Z", "2026-06-10T04:00:00Z");
+    expect(run({ today, records: [firstShift, open], halfDayMaxHours: 4 }).get(today)).toBe("working");
+  });
+
+  it("ออกงานแล้ววันนี้ตัดสินตามปกติ", () => {
+    const s = run({ today, records: [rec(today, "2026-06-10T01:30:00Z", "2026-06-10T10:00:00Z")] });
+    expect(s.get(today)).toBe("completed");
+  });
+
+  it("แอปที่แจกไปแล้วไม่รู้จักค่าใหม่ — my-view ต้องไม่ส่งออกไป", () => {
+    const view = readFileSync(join(process.cwd(), "src/modules/attendance/my-view.ts"), "utf8");
+    expect(view).toContain('status === "working" || status === "not_yet"');
+  });
+});
+
 describe("store_holidays migration + admin gate", () => {
   it("owner/admin-only RLS + actions enforce settings.manage_store", () => {
     const root = process.cwd();

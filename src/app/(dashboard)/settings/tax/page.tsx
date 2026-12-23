@@ -5,6 +5,9 @@ import { getStoreTaxProfile, listDocumentSequences } from "@/modules/tax/reposit
 import { canIssueAbbreviatedTaxInvoice, canIssueFullTaxInvoice } from "@/modules/tax/rules";
 import { DOCUMENT_LABELS } from "@/modules/tax/types";
 import { TaxProfileForm } from "./TaxProfileForm";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/tax");
 
 export const dynamic = "force-dynamic";
 

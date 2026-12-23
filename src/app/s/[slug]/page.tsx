@@ -44,6 +44,9 @@ export default async function StoreWebsitePage({ params }: { params: Promise<{ s
           <p style={{ fontSize: 40, margin: 0 }} aria-hidden="true">🏪</p>
           <h1 style={{ fontSize: 20 }}>ร้านนี้ยังไม่เปิดเว็บไซต์</h1>
           <p style={{ color: "#6b665d" }}>ลองติดต่อร้านผ่านช่องทางอื่น หรือกลับมาใหม่ภายหลัง</p>
+          <a href={`/s/${encodeURIComponent(slug)}`} style={{ display: "inline-flex", alignItems: "center", minHeight: 48, padding: "0 20px", borderRadius: 12, background: "#1d1b18", color: "#fff", fontWeight: 600, textDecoration: "none" }}>
+            ลองใหม่อีกครั้ง
+          </a>
         </div>
       </main>
     );

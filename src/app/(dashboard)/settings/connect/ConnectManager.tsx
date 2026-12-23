@@ -110,7 +110,7 @@ function CreateLinkForm() {
       <button
         type="submit"
         disabled={pending}
-        className="justify-self-start px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded disabled:opacity-40"
+        className="btn-primary justify-self-start"
       >
         {pending ? "กำลังเชื่อม..." : "เชื่อมช่องทาง JDC"}
       </button>
@@ -179,14 +179,14 @@ function LinkCard({ link, deliveryProductCount }: { link: LinkVM; deliveryProduc
         <ActionButton
           action={syncMenuNowAction}
           fields={{ linkId: link.id }}
-          className="rounded bg-blue-600 px-3 py-1.5 text-xs text-white hover:bg-blue-700"
+          className="btn-primary"
         >
           Sync เมนูทั้งหมด
         </ActionButton>
         <ActionButton
           action={setShopStatusAction}
           fields={{ linkId: link.id, isOpen: "1" }}
-          className="rounded bg-green-600 px-3 py-1.5 text-xs text-white hover:bg-green-700"
+          className="rounded bg-green-700 px-3 py-1.5 text-xs text-white hover:bg-green-800"
         >
           เปิดรับ JDC
         </ActionButton>

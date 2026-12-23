@@ -5,6 +5,9 @@ import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getAdvanceAvailability } from "@/modules/hr/advanced/salary-advance-service";
 import { MyAdvanceView } from "./MyAdvanceView";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/my-advance");
 
 export const dynamic = "force-dynamic";
 

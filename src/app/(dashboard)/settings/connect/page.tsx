@@ -5,6 +5,9 @@ import { canUseFeature, DEFAULT_BILLING_STATE } from "@/modules/billing/types";
 import { listChannelLinksByStore, getDeliveryProducts } from "@/modules/connect/repository";
 import { getJdcFunctionsBaseUrl, getJdcWebhookSecret } from "@/modules/billing/platform-settings";
 import { ConnectManager } from "./ConnectManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/connect");
 
 export const dynamic = "force-dynamic";
 

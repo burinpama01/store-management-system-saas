@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/server/integrations/supabase/client";
 import { managedRealtimeSubscription } from "@/shared/realtime/realtime-client";
 import {
@@ -21,6 +21,7 @@ import type { Printer } from "@/modules/stores/types";
 import type { Database, Json } from "@/server/integrations/supabase/database.types";
 import { usePosLongAlert, useRepeatingAlert } from "@/shared/notifications/alert-sound";
 import { qrOrderAnnouncement } from "@/shared/notifications/announcement-text";
+import { requestPosLeave } from "@/shared/pos/leave-pos";
 
 const AUTO_PRINT_KEY = "qrOrderAutoPrintEnabled";
 const QR_PENDING_POLL_MS = 15_000;
@@ -213,6 +214,10 @@ export function QrOrderGlobalNotifier({
   voiceEnabled = false,
 }: Props) {
   const router = useRouter();
+  // หน้าขาย: แถบเล็กที่ไม่บังจอ — กำลังคิดเงินลูกค้าอยู่ต้องขายต่อได้ กดดูรายละเอียดค่อยเปิดเต็ม
+  const onPos = usePathname().startsWith("/pos");
+  const [expanded, setExpanded] = useState(false);
+  const compact = onPos && !expanded;
   const seenOrderIds = useRef(new Set<string>());
   const [orders, setOrders] = useState<IncomingQrOrder[]>([]);
   const [autoPrintEnabled, setAutoPrintEnabled] = useState(false);
@@ -420,6 +425,13 @@ export function QrOrderGlobalNotifier({
 
   if (!qrOrderingEnabled || !canManageQr) return null;
 
+  async function openOrders() {
+    if (!(await requestPosLeave())) return;
+    setOrders([]);
+    setExpanded(false);
+    router.push("/qr-orders");
+  }
+
   return (
     <>
       {autoPrintEnabled && !printerState.connected && (
@@ -428,7 +440,33 @@ export function QrOrderGlobalNotifier({
         </div>
       )}
 
-      {currentOrder && (
+      {currentOrder && compact && (
+        <section
+          role="status"
+          aria-label="ออร์เดอร์ QR ใหม่"
+          className="fixed bottom-24 left-3 z-40 w-[calc(100vw-1.5rem)] max-w-sm rounded-xl border border-orange-300 bg-white p-3 shadow-lg md:bottom-3"
+        >
+          <p className="text-sm font-bold text-gray-950">
+            ออร์เดอร์ QR ใหม่{orders.length > 1 ? ` ${orders.length} ใบ` : ""}
+          </p>
+          <p className="truncate text-sm text-gray-600">
+            {orders.map((order) => `โต๊ะ ${order.tableNumber ?? "-"}`).filter((label, i, all) => all.indexOf(label) === i).join(", ")}
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button type="button" className="btn-secondary min-h-11 flex-1 px-2 text-sm" onClick={() => setOrders([])}>
+              รับทราบ
+            </button>
+            <button type="button" className="btn-secondary min-h-11 flex-1 px-2 text-sm" onClick={() => setExpanded(true)}>
+              รายละเอียด
+            </button>
+            <button type="button" className="btn-primary min-h-11 flex-1 px-2 text-sm" onClick={() => void openOrders()}>
+              ไปดู
+            </button>
+          </div>
+        </section>
+      )}
+
+      {currentOrder && !compact && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4">
           <section
             role="dialog"
@@ -489,7 +527,10 @@ export function QrOrderGlobalNotifier({
               <button
                 type="button"
                 className="btn-secondary min-h-11 px-4 text-sm"
-                onClick={() => setOrders((prev) => prev.slice(1))}
+                onClick={() => {
+                  setExpanded(false);
+                  setOrders((prev) => prev.slice(1));
+                }}
               >
                 ปิด
               </button>
@@ -497,8 +538,8 @@ export function QrOrderGlobalNotifier({
                 type="button"
                 className="btn-primary min-h-11 px-4 text-sm"
                 onClick={() => {
-                  setOrders([]);
-                  router.push("/qr-orders");
+                  setExpanded(false);
+                  void openOrders();
                 }}
               >
                 ไปหน้ารายการออเดอร์

@@ -15,6 +15,9 @@ import { loadOptionRecipeData } from "@/modules/costing/repository";
 import { listKitchenStations } from "@/modules/qr-ordering/kitchen-stations";
 import { CatalogManager } from "./CatalogManager";
 import { MenuScanWizard } from "./MenuScanWizard";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/catalog");
 
 export const dynamic = "force-dynamic";
 

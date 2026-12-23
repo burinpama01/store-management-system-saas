@@ -1,5 +1,6 @@
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { notifyOwnerNow } from "./dispatcher";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 /**
  * สแกนโต๊ะบุฟเฟต์ที่ session ใกล้หมดเวลา แล้วแจ้งเตือนเจ้าของ (เรียกจาก cron)
@@ -46,7 +47,7 @@ export async function notifyBuffetExpiringSoon(
       0,
       Math.round((Date.parse(t.session_expires_at) - now) / 60_000),
     );
-    const tableLabel = t.label ?? t.number ?? "-";
+    const tableLabel = tableDisplayName(t);
 
     await notifyOwnerNow({
       type: "buffet_expiring",

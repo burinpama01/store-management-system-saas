@@ -6,6 +6,9 @@ import { headers } from "next/headers";
 import { listStoreDisplayLinks, type StoreDisplayLinkView } from "@/modules/customer-display-link/service";
 import { logActionError } from "@/modules/system/event-log";
 import { NetworkDisplayLinks } from "./NetworkDisplayLinks";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/customer-display");
 
 export const dynamic = "force-dynamic";
 

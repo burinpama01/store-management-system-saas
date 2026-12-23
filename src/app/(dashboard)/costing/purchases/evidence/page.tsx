@@ -3,6 +3,9 @@ import { listSuppliers } from "@/modules/inventory/repository";
 import { listEvidence } from "@/modules/purchasing/repository";
 import { CostingHeader, CostingLocked } from "../../CostingChrome";
 import { EvidenceExport } from "./EvidenceExport";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/costing/purchases/evidence");
 
 export const dynamic = "force-dynamic";
 

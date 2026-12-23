@@ -157,7 +157,8 @@ describe("customer member rewards", () => {
     expect(resolveBlock).toContain("codePrefix: cleanCode.slice(0, 6)");
     expect(resolveBlock).not.toContain("return { store: storeRes.data, link: null, error: mapError(error).userMessage }");
     expect(resolveBlock).not.toContain("return { store: storeRes.data, link: null");
-    expect(portal).toContain('{data.error ?? "ลิงก์นี้ใช้ได้เฉพาะ QR ที่ร้านสร้างให้เท่านั้น"}');
+    expect(portal).toContain("{data.error}</p>");
+    expect(portal).toContain("สแกน QR สมาชิกที่เคาน์เตอร์ของร้าน");
   });
 
   it("moves member-commerce pricing copy into Enterprise without overwriting edited copy", () => {

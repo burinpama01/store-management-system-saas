@@ -5,6 +5,7 @@ import type { Store } from "@/modules/stores/types";
 import {
   CUSTOM_THEME_PRESET_ID,
   THEME_PRESETS,
+  getThemeContrastWarnings,
   getThemePreset,
   type ThemeTokens,
 } from "@/modules/theme/presets";
@@ -186,6 +187,7 @@ function StoreSettingsDialog({
   );
   const selectedPreset = getThemePreset(themePresetId);
   const isCustomTheme = themePresetId === CUSTOM_THEME_PRESET_ID;
+  const themeWarnings = isCustomTheme ? getThemeContrastWarnings(customTheme) : [];
   const themeColors = isCustomTheme
     ? customTheme
     : {
@@ -364,10 +366,11 @@ function StoreSettingsDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             {CUSTOM_THEME_FIELDS.map((item) => (
               <div key={item.key}>
-                <label className="field-label">{item.label}</label>
+                <label className="field-label" htmlFor={`theme-${item.key}`}>{item.label}</label>
                 <div className="flex gap-2">
                   <input
                     type="color"
+                    aria-label={`เลือก${item.label}`}
                     value={themeColors[item.key]}
                     disabled={!canEdit || !isCustomTheme}
                     onChange={(event) =>
@@ -379,6 +382,7 @@ function StoreSettingsDialog({
                     className="h-11 w-14 shrink-0 rounded-[var(--radius-md)] border border-[var(--border)] bg-white p-1 disabled:opacity-40"
                   />
                   <input
+                    id={`theme-${item.key}`}
                     type="text"
                     value={themeColors[item.key]}
                     disabled={!canEdit || !isCustomTheme}
@@ -396,6 +400,13 @@ function StoreSettingsDialog({
               </div>
             ))}
           </div>
+          {themeWarnings.length > 0 && (
+            <div role="status" className="mt-3 rounded-[var(--radius-md)] border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              {themeWarnings.map((text) => (
+                <p key={text}>{text}</p>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="space-y-2">

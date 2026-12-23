@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UnifiedTableSummary } from "./types";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 const STATUS_META: Record<
   UnifiedTableSummary["status"],
@@ -70,8 +71,7 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="truncate text-base font-semibold text-gray-900">
-                    โต๊ะ {table.number}
-                    {table.label ? <span className="text-gray-500"> · {table.label}</span> : null}
+                    โต๊ะ {tableDisplayName(table)}
                   </p>
                   <p className="mt-1 flex items-center gap-1.5 text-sm text-gray-600">
                     <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${meta.dotClass}`} />
@@ -94,7 +94,7 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
                   aria-pressed={isSelected}
                   className={`min-h-9 flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold border transition-colors motion-reduce:transition-none ${
                     isSelected
-                      ? "border-orange-500 bg-orange-500 text-white hover:bg-orange-600"
+                      ? "border-orange-700 bg-orange-700 text-white hover:bg-orange-800"
                       : "border-gray-300 bg-white text-gray-900 hover:bg-gray-50"
                   }`}
                 >
@@ -127,7 +127,7 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
             onClick={(event) => event.stopPropagation()}
           >
             <h3 id="unified-table-detail-title" className="text-lg font-semibold text-gray-900">
-              รายละเอียดโต๊ะ {detailTable.number}
+              รายละเอียดโต๊ะ {tableDisplayName(detailTable)}
             </h3>
             <dl className="mt-3 space-y-2 text-sm text-gray-700">
               <div className="flex justify-between gap-4">

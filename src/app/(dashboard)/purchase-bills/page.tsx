@@ -1,6 +1,9 @@
 import { getPurchaseSubmitAccess } from "@/modules/purchasing/access";
 import { listMyPurchaseBills, listSubmitOptions } from "@/modules/purchasing/repository";
 import { SubmitBillForm } from "./SubmitBillForm";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/purchase-bills");
 
 export const dynamic = "force-dynamic";
 

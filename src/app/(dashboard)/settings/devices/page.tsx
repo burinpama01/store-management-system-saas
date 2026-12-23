@@ -2,6 +2,9 @@ import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { listPrinters } from "@/modules/stores/repository";
 import { DeviceCenter } from "./DeviceCenter";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/devices");
 
 export const dynamic = "force-dynamic";
 

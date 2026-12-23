@@ -62,4 +62,6 @@ export interface DashboardData {
   pendingOrderCount: number;
   paymentMethodsToday: PaymentMethodSummary[];
   topProductsToday: TopProduct[];
+  /** บิลที่จ่ายแล้วของวัน — ใช้วาดยอดขายจริงรายชั่วโมง */
+  paidOrdersToday: { paid_at?: string | null; total: number | string | null }[];
 }

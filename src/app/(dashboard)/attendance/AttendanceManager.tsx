@@ -1,10 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { connectionErrorText } from "@/shared/utils/connection-error";
 import { useActionState, useEffect, useState, useTransition, type ReactNode } from "react";
 import type { AttendanceRecord, AttendanceSettings, PayrollSummary } from "@/modules/attendance/types";
 import { formatStoreTime, toStoreDateTimeLocal } from "@/modules/attendance/date";
-import { ModalDialog, MapPicker, Button } from "@/shared/components/ui";
+import { ModalDialog, MapPicker, Button, useConfirm } from "@/shared/components/ui";
 import {
   clockInAction,
   clockOutAction,
@@ -31,6 +32,10 @@ import type { BackdateRequest } from "@/modules/attendance/backdate-requests";
 import type { PayrollAdjustment } from "@/modules/hr/types";
 import type { CalendarOtDay } from "@/modules/hr/ot-days";
 import { getNativePosition, isNativeApp } from "@/shared/native/geolocation";
+
+/** ปุ่มแก้ไข/ลบท้ายแถว — พื้นที่กด 44px กดผิดยากบนแท็บเล็ต */
+const ROW_ACTION =
+  "inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 text-sm transition-colors disabled:opacity-40";
 
 interface Props {
   todayRecord: AttendanceRecord | null;
@@ -78,6 +83,8 @@ interface Props {
   teamSwapDays?: { date: string; userId: string; kind: "off" | "work" }[];
   /** แผงสลับวันหยุด (เฉพาะผู้จัดการ) */
   swapPanel?: SwapPanelData | null;
+  /** ถูกพามาจากหน้าอื่นเพราะยังไม่ลงเวลา — บอกเหตุผลให้ชัด */
+  clockInRequired?: boolean;
 }
 
 function fmtDuration(inIso: string, outIso: string | null): string {
@@ -206,6 +213,7 @@ export function AttendanceManager({
   mySwapDays,
   teamSwapDays,
   swapPanel,
+  clockInRequired = false,
 }: Props) {
   const router = useRouter();
   /** Clock timestamps are UTC; render them as "HH:MM" in the store's timezone. */
@@ -266,6 +274,7 @@ export function AttendanceManager({
     });
   }
 
+  const { confirm, confirmDialog } = useConfirm();
   const isClockedIn = !!todayRecord && !todayRecord.clockOutAt;
   const isClockedOut = !!todayRecord && !!todayRecord.clockOutAt;
 
@@ -279,14 +288,31 @@ export function AttendanceManager({
     if (gps.lng !== undefined) fd.append("lng", String(gps.lng));
     if (gps.accuracy !== undefined) fd.append("accuracy", String(gps.accuracy));
     if (gps.label) fd.append("locationLabel", gps.label);
-    const result = await clockInAction(fd);
-    setClocking(false);
+    let result: Awaited<ReturnType<typeof clockInAction>>;
+    try {
+      result = await clockInAction(fd);
+    } catch (e) {
+      setClockError(connectionErrorText(e, "เชื่อมต่อไม่ได้ ยังไม่ยืนยันว่าลงชื่อเข้างานแล้ว ตรวจอินเทอร์เน็ตแล้วกดอีกครั้ง ระบบไม่บันทึกซ้ำ"));
+      return;
+    } finally {
+      setClocking(false);
+    }
     if (result.error) {
       setClockError(result.error);
       return;
     }
     setActionNotice("ลงชื่อเข้างานแล้ว");
     router.refresh();
+  }
+
+  async function handleSecondShift() {
+    const ok = await confirm({
+      title: "เข้างานอีกกะ?",
+      message: "วันนี้ลงเวลาออกงานแล้ว ต้องการเริ่มกะใหม่ของวันนี้ใช่ไหม ระบบจะเริ่มนับเวลาทันที",
+      confirmLabel: "เข้างานอีกกะ",
+      cancelLabel: "ไม่ใช่",
+    });
+    if (ok) await handleClockIn();
   }
 
   async function handleClockOut() {
@@ -299,8 +325,15 @@ export function AttendanceManager({
     if (gps.lng !== undefined) fd.append("lng", String(gps.lng));
     if (gps.accuracy !== undefined) fd.append("accuracy", String(gps.accuracy));
     if (gps.label) fd.append("locationLabel", gps.label);
-    const result = await clockOutAction(fd);
-    setClocking(false);
+    let result: Awaited<ReturnType<typeof clockOutAction>>;
+    try {
+      result = await clockOutAction(fd);
+    } catch (e) {
+      setClockError(connectionErrorText(e, "เชื่อมต่อไม่ได้ ยังไม่ยืนยันว่าลงชื่อออกงานแล้ว ตรวจอินเทอร์เน็ตแล้วกดอีกครั้ง ระบบไม่บันทึกซ้ำ"));
+      return;
+    } finally {
+      setClocking(false);
+    }
     if (result.error) {
       setClockError(result.error);
       return;
@@ -323,6 +356,7 @@ export function AttendanceManager({
 
   return (
     <div className="page-shell">
+      {confirmDialog}
       <div className="page-header">
         <div>
           <h1 className="page-title">การเข้างาน</h1>
@@ -347,7 +381,11 @@ export function AttendanceManager({
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-amber-100 text-2xl">⏰</span>
           <div className="min-w-0 flex-1">
             <p className="font-extrabold text-amber-900">คุณยังไม่ได้ลงชื่อเข้างานวันนี้</p>
-            <p className="text-sm text-amber-800">กดปุ่มด้านขวาเพื่อเริ่มบันทึกเวลาทำงานของวันนี้</p>
+            <p className="text-sm text-amber-800">
+              {clockInRequired
+                ? "ต้องลงเวลาเข้างานก่อน จึงจะเปิดหน้าอื่นได้"
+                : "กดปุ่มด้านขวาเพื่อเริ่มบันทึกเวลาทำงานของวันนี้"}
+            </p>
           </div>
           <Button onClick={handleClockIn} loading={clocking} loadingText="กำลังบันทึก..." variant="primary" className="shrink-0 disabled:opacity-40">
             ลงชื่อเข้างาน
@@ -396,9 +434,14 @@ export function AttendanceManager({
           </Button>
         )}
         {isClockedOut && (
-          <p className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-center text-sm text-[var(--muted)]">
-            ลงเวลาครบแล้วสำหรับวันนี้ ขอบคุณค่ะ
-          </p>
+          <>
+            <p className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-center text-sm text-[var(--muted)]">
+              ลงเวลาครบแล้วสำหรับวันนี้ ขอบคุณค่ะ
+            </p>
+            <Button onClick={() => void handleSecondShift()} loading={clocking} loadingText="กำลังบันทึก..." variant="secondary" className="mt-2 w-full">
+              เข้างานอีกกะ
+            </Button>
+          </>
         )}
 
         <p className="mt-3 text-xs text-[var(--muted)]">
@@ -502,7 +545,8 @@ export function AttendanceManager({
                   <button
                     onClick={() => runEdit(() => deleteHolidayAction(h.id), () => {}, "ลบวันหยุดร้านแล้ว")}
                     disabled={isEditing}
-                    className="text-xs text-red-500 hover:underline"
+                    aria-label={`ลบวันหยุด ${h.date}`}
+                    className={`${ROW_ACTION} text-red-600 hover:bg-red-50`}
                   >
                     ลบ
                   </button>
@@ -591,7 +635,8 @@ export function AttendanceManager({
                     <button
                       onClick={() => runEdit(() => deleteEmployeeLeaveAction(leave.id), () => {}, "ลบวันลาพนักงานแล้ว")}
                       disabled={isEditing}
-                      className="text-xs text-red-500 hover:underline disabled:opacity-40"
+                      aria-label={`ลบวันลา ${leave.date} ของ ${leave.employeeName}`}
+                      className={`${ROW_ACTION} text-red-600 hover:bg-red-50`}
                     >
                       ลบ
                     </button>
@@ -725,6 +770,7 @@ export function AttendanceManager({
             <label className="text-xs text-gray-500">ช่วงวันที่:</label>
             <input
               type="date"
+              aria-label="ตั้งแต่วันที่"
               value={filterFrom}
               onChange={(e) => setFilterFrom(e.target.value)}
               className="border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -732,6 +778,7 @@ export function AttendanceManager({
             <span className="text-gray-400 text-sm">–</span>
             <input
               type="date"
+              aria-label="ถึงวันที่"
               value={filterTo}
               onChange={(e) => setFilterTo(e.target.value)}
               className="border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
@@ -753,7 +800,7 @@ export function AttendanceManager({
             )}
             <button
               onClick={handleFilter}
-              className="px-3 py-1 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
+              className="btn-primary"
             >
               กรอง
             </button>
@@ -793,12 +840,13 @@ export function AttendanceManager({
                           <td className="px-3 py-2 text-right tabular-nums text-gray-600">
                             {fmtHours(s.regularHours)}
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums text-orange-600">
+                          <td className="px-3 py-2 text-right tabular-nums text-orange-700">
                             {fmtHours(s.overtimeHours)}
                           </td>
                           <td className="px-3 py-2 text-right">
                             <input
                               type="number"
+                              aria-label={`อัตราค่าแรงต่อชั่วโมงของ ${s.employeeName}`}
                               min="0"
                               step="1"
                               placeholder="0"
@@ -928,14 +976,16 @@ export function AttendanceManager({
                               setActionNotice("เปิดฟอร์มแก้ไขรายการเข้า-ออกงานแล้ว");
                               setEditTarget(r);
                             }}
-                            className="text-xs text-blue-600 hover:underline"
+                            aria-label={`แก้ไขเวลาของ ${r.employeeName}`}
+                            className={`${ROW_ACTION} text-[var(--tenant-primary-strong)] hover:bg-[var(--surface-muted)]`}
                           >
                             แก้ไข
                           </button>
                           <button
                             onClick={() => runEdit(() => deleteAttendanceAction(r.id), () => {}, "ลบรายการเข้า-ออกงานแล้ว")}
                             disabled={isEditing}
-                            className="ml-2 text-xs text-red-500 hover:underline disabled:opacity-40"
+                            aria-label={`ลบรายการเวลาของ ${r.employeeName}`}
+                            className={`${ROW_ACTION} ml-2 text-red-600 hover:bg-red-50`}
                           >
                             ลบ
                           </button>

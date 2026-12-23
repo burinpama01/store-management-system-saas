@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { OrderingClosedActions } from "@/app/s/[slug]/order/OrderingClosedActions";
 import { redirect } from "next/navigation";
 import { getMemberSessionByStoreId } from "@/modules/customers/member-repository";
 import { getMemberOrderLines, listMemberOnlineOrders, type MemberOrderSummary } from "@/modules/online-orders/member-history";
@@ -43,9 +43,7 @@ export default async function MemberOnlineOrderPage({
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-lg font-semibold">{resolved.reason}</p>
-        <Link href={memberHref} className="text-sm text-orange-700 underline">
-          กลับหน้าสมาชิก
-        </Link>
+        <OrderingClosedActions phone={resolved.phone} backHref={memberHref} backLabel="กลับหน้าสมาชิก" />
       </main>
     );
   }

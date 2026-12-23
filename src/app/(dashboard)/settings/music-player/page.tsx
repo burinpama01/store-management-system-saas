@@ -7,6 +7,9 @@ import { getStore } from "@/modules/stores/repository";
 import { getMusicPlayerSettings } from "@/modules/music-requests/repository";
 import { MusicPlayerSettingsForm } from "./MusicPlayerSettingsForm";
 import { StoreMusicQrCard } from "../../music-requests/StoreMusicQrCard";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/music-player");
 
 export const dynamic = "force-dynamic";
 

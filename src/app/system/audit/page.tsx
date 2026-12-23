@@ -1,5 +1,8 @@
 import { requireSystemAccess } from "@/modules/auth/guards";
 import { listRecentAuditLogs } from "@/modules/system/repository";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/audit");
 
 export const dynamic = "force-dynamic";
 

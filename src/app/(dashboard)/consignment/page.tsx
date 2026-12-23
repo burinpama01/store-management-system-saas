@@ -14,6 +14,9 @@ import { ConsignmentToggle } from "./ConsignmentToggle";
 import { LotsPanel } from "./LotsPanel";
 import { NeedsFlavorPanel } from "./NeedsFlavorPanel";
 import { OutstandingPanel } from "./OutstandingPanel";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/consignment");
 
 export const dynamic = "force-dynamic";
 

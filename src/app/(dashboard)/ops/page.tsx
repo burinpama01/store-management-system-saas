@@ -6,6 +6,9 @@ import { computeAreaReadiness, isChecklistOverdue, templateAppliesOn } from "@/m
 import { CHECKLIST_PHASE_LABELS, READINESS_LABELS } from "@/modules/operations/types";
 import { loadOpsPageContext, READINESS_TONE } from "./shared";
 import { StartRunButton } from "./StartRunButton";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/ops");
 
 export const dynamic = "force-dynamic";
 

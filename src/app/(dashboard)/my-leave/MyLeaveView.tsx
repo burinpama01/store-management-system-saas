@@ -24,7 +24,7 @@ function cancelRequest(item: ApprovalItem) {
   return cancelSalaryAdvanceAction(item.id);
 }
 
-export function MyLeaveView(props: { today: string; storeName: string; requests: ApprovalItem[] }) {
+export function MyLeaveView(props: { today: string; /** เวลาเข้างานวันนี้ เมื่อยังไม่ได้กดออกงาน */ workingSince: string | null; storeName: string; requests: ApprovalItem[] }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const { confirm, confirmDialog } = useConfirm();
@@ -137,6 +137,12 @@ export function MyLeaveView(props: { today: string; storeName: string; requests:
           </label>
         </div>
         {days !== null && <p className="text-sm font-semibold text-[var(--ink)]">รวม {days} วัน</p>}
+        {props.workingSince && days !== null && from <= props.today && to >= props.today && (
+          <p role="status" className="rounded-lg bg-[var(--color-warning-soft)] px-3 py-2 text-sm text-[#5e3d00]">
+            วันนี้คุณเข้างานแล้ว {props.workingSince} น. และยังไม่ได้ออกงาน — ถ้าป่วยกลางวันส่งคำขอได้ แต่กดออกงานก่อนกลับ
+            เวลาที่ทำไปแล้วจึงจะถูกนับ ถ้าตั้งใจลาวันอื่น ให้เปลี่ยนวันที่
+          </p>
+        )}
         <label className="block text-sm text-[var(--ink-2)]">
           เหตุผล (ไม่บังคับ)
           <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className={input} style={{ fontSize: 16 }} />

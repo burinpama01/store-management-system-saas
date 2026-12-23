@@ -4,6 +4,9 @@ import { listChecklistTemplates } from "@/modules/operations/repository";
 import { CHECKLIST_PHASE_LABELS, DAY_LABELS } from "@/modules/operations/types";
 import { loadMemberNames, loadOpsPageContext } from "../shared";
 import { OperationsToggle } from "../OperationsToggle";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/ops/templates");
 
 export const dynamic = "force-dynamic";
 

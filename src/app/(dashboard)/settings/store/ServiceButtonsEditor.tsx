@@ -63,6 +63,7 @@ export function ServiceButtonsEditor({ serviceButtons, canEdit }: Props) {
             </span>
             <input
               type="text"
+              aria-label={`ข้อความปุ่ม ${btn.label}`}
               value={btn.label}
               maxLength={40}
               disabled={!canEdit}
@@ -84,7 +85,7 @@ export function ServiceButtonsEditor({ serviceButtons, canEdit }: Props) {
       </div>
 
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
-      {message && <p className="mt-3 text-sm text-emerald-600" aria-live="polite">{message}</p>}
+      {message && <p className="mt-3 text-sm text-emerald-700" aria-live="polite">{message}</p>}
 
       {canEdit && (
         <div className="mt-4">

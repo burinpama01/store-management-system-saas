@@ -22,7 +22,7 @@ export function SettingsNav({ tabs }: { tabs: SettingsTab[] }) {
             href={tab.href}
             className={`min-h-11 rounded-md px-3 py-2 text-sm font-bold transition-colors ${
               pathname.startsWith(tab.href)
-                ? "bg-white text-[var(--color-brand)] shadow-xs"
+                ? "bg-white text-[var(--tenant-primary-strong)] shadow-xs"
                 : "text-[var(--color-text-secondary)] hover:bg-white/70 hover:text-[var(--color-text-primary)]"
             }`}
           >

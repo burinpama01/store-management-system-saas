@@ -5,6 +5,9 @@ import { suggestPacks } from "@/modules/operations/starter-packs";
 import { getStore } from "@/modules/stores/repository";
 import { loadOpsPageContext } from "../../shared";
 import { StarterPackPicker } from "./StarterPackPicker";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/ops/templates/library");
 
 export const dynamic = "force-dynamic";
 

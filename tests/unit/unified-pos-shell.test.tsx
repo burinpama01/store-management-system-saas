@@ -155,7 +155,7 @@ describe("UnifiedPosWorkspace (flag true surface)", () => {
 
     expect(screen.getByRole("dialog", { name: "โต๊ะ ครัว และบิล" })).toBeVisible();
     expect(screen.getByRole("tab", { name: "โต๊ะ" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("โต๊ะ 1")).toBeVisible();
+    expect(screen.getByText("โต๊ะ 1 (Window seat)")).toBeVisible();
     // งานโต๊ะที่เดิมเป็นปุ่มแยกบนแถบหัว ย้ายมาอยู่ที่เดียวกับผังโต๊ะ
     expect(screen.getByRole("button", { name: /เปิดโต๊ะ/ })).toBeVisible();
     expect(screen.getByRole("button", { name: /เช็คบิลโต๊ะ/ })).toBeVisible();
@@ -245,13 +245,13 @@ describe("UnifiedPosWorkspace (flag true surface)", () => {
     render(<UnifiedPosWorkspace {...makeProps()} />);
     fireEvent.click(screen.getByRole("button", { name: /โต๊ะ \/ ครัว \/ บิล/ }));
     fireEvent.click(screen.getAllByRole("button", { name: "รายละเอียด" })[0]);
-    expect(screen.getByRole("dialog", { name: "รายละเอียดโต๊ะ 1" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "รายละเอียดโต๊ะ 1 (Window seat)" })).toBeVisible();
 
     openSection("ครัว");
-    expect(screen.getByRole("dialog", { name: "รายละเอียดโต๊ะ 1", hidden: true })).not.toBeVisible();
+    expect(screen.getByRole("dialog", { name: "รายละเอียดโต๊ะ 1 (Window seat)", hidden: true })).not.toBeVisible();
 
     openSection("โต๊ะ");
-    expect(screen.getByRole("dialog", { name: "รายละเอียดโต๊ะ 1" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "รายละเอียดโต๊ะ 1 (Window seat)" })).toBeVisible();
   });
 
   it("typed immutable props guard: deep-freeze props แล้ว render ได้ และ mutate ไม่เปลี่ยนค่า", () => {
@@ -261,7 +261,7 @@ describe("UnifiedPosWorkspace (flag true surface)", () => {
     const props: UnifiedPosWorkspaceProps = deepFreeze(makeProps({ tables }));
     render(<UnifiedPosWorkspace {...props} />);
     fireEvent.click(screen.getByRole("button", { name: /โต๊ะ \/ ครัว \/ บิล/ }));
-    expect(screen.getByText("โต๊ะ 1")).toBeVisible();
+    expect(screen.getByText("โต๊ะ 1 (Window seat)")).toBeVisible();
 
     const summary = tables[0] as unknown as { number: string };
     try {

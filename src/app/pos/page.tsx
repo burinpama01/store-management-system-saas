@@ -25,6 +25,9 @@ import { readAssistantConfig } from "@/modules/ai-assistant/config";
 import { StoreAlertNotifiers } from "@/shared/notifications/StoreAlertNotifiers";
 import { isOnlineOrderingEnabled } from "@/modules/online-orders/repository";
 import { PushTokenRegistrar } from "@/app/(dashboard)/PushTokenRegistrar";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/pos");
 
 export const dynamic = "force-dynamic";
 

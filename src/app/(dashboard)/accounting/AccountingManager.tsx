@@ -119,12 +119,12 @@ export function AccountingManager({
       <div className={`grid gap-3 ${canViewTotals ? "grid-cols-2 lg:grid-cols-4" : "grid-cols-1"}`}>
         {canViewTotals && (
           <>
-            <SummaryCard label="รายรับ (เลือก)" value={summary.totalIncome} color="text-green-600" />
+            <SummaryCard label="รายรับ (เลือก)" value={summary.totalIncome} color="text-green-700" />
             <SummaryCard label="รายจ่าย (เลือก)" value={summary.totalExpense} color="text-red-600" />
             <SummaryCard
               label="กำไร/ขาดทุน"
               value={summary.netCashflow}
-              color={summary.netCashflow >= 0 ? "text-green-600" : "text-red-600"}
+              color={summary.netCashflow >= 0 ? "text-green-700" : "text-red-600"}
             />
           </>
         )}
@@ -144,7 +144,7 @@ export function AccountingManager({
                   <button
                     type="button"
                     onClick={() => setEntryDialogOpen(true)}
-                    className="w-full rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+                    className="btn-primary w-full"
                   >
                     เพิ่มรายการ
                   </button>
@@ -208,8 +208,9 @@ export function AccountingManager({
           {/* Filter bar */}
           <div className="bg-white rounded-lg border border-gray-200 p-3 flex flex-wrap gap-2 items-end">
             <div>
-              <label className="block text-xs text-gray-500 mb-1">ตั้งแต่</label>
+              <label htmlFor="acc-from" className="block text-xs text-gray-500 mb-1">ตั้งแต่</label>
               <input
+                id="acc-from"
                 type="date"
                 value={localDateFrom}
                 onChange={(e) => setLocalDateFrom(e.target.value)}
@@ -217,8 +218,9 @@ export function AccountingManager({
               />
             </div>
             <div>
-              <label className="block text-xs text-gray-500 mb-1">ถึง</label>
+              <label htmlFor="acc-to" className="block text-xs text-gray-500 mb-1">ถึง</label>
               <input
+                id="acc-to"
                 type="date"
                 value={localDateTo}
                 onChange={(e) => setLocalDateTo(e.target.value)}
@@ -226,8 +228,9 @@ export function AccountingManager({
               />
             </div>
             <div>
-              <label className="block text-xs text-gray-500 mb-1">ประเภท</label>
+              <label htmlFor="acc-type" className="block text-xs text-gray-500 mb-1">ประเภท</label>
               <select
+                id="acc-type"
                 value={localType}
                 onChange={(e) => setLocalType(e.target.value)}
                 className="border border-gray-300 rounded px-2 py-1 text-sm"
@@ -241,7 +244,7 @@ export function AccountingManager({
             <button
               onClick={applyFilters}
               disabled={isPending}
-              className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50 transition-colors"
+              className="btn-primary"
             >
               {isPending ? "กำลังโหลด..." : "ค้นหา"}
             </button>
@@ -318,7 +321,8 @@ export function AccountingManager({
                               setDeleteTarget(tx);
                             }}
                             disabled={deletingId === tx.id}
-                            className="text-xs text-gray-400 hover:text-red-600 disabled:opacity-40 transition-colors"
+                            aria-label={`ลบรายการ ${tx.type === "income" ? "+" : "-"}${fmt(tx.amount)}`}
+                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md px-2 text-sm text-red-600 transition-colors hover:bg-red-50 disabled:opacity-40"
                           >
                             {deletingId === tx.id ? "กำลังลบ..." : "ลบ"}
                           </button>
@@ -469,7 +473,7 @@ function AccountingEntryDialog({
             className={`flex-1 py-1.5 text-sm font-medium transition-colors ${
               addType === t
                 ? t === "income"
-                  ? "bg-green-600 text-white"
+                  ? "bg-green-700 text-white"
                   : "bg-red-600 text-white"
                 : "text-gray-600 hover:bg-gray-50"
             }`}
@@ -555,7 +559,7 @@ function AccountingEntryDialog({
           loading={isPending}
           className={`w-full py-2 text-sm font-medium text-white rounded transition-colors ${
             addType === "income"
-              ? "bg-green-600 hover:bg-green-700"
+              ? "bg-green-700 hover:bg-green-800"
               : "bg-red-600 hover:bg-red-700"
           }`}
         >
@@ -599,7 +603,7 @@ function AccountingCategoryDialog({
             className={`flex-1 py-1.5 text-sm font-medium transition-colors ${
               categoryType === type
                 ? type === "income"
-                  ? "bg-green-600 text-white"
+                  ? "bg-green-700 text-white"
                   : "bg-red-600 text-white"
                 : "text-gray-600 hover:bg-gray-50"
             }`}
@@ -633,7 +637,7 @@ function AccountingCategoryDialog({
           loading={isPending}
           className={`w-full py-2 text-sm font-medium text-white rounded transition-colors ${
             categoryType === "income"
-              ? "bg-green-600 hover:bg-green-700"
+              ? "bg-green-700 hover:bg-green-800"
               : "bg-red-600 hover:bg-red-700"
           }`}
         >

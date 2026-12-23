@@ -187,6 +187,11 @@ function weekdayOfStoreDate(date: string): number {
   return new Date(`${date}T12:00:00Z`).getUTCDay();
 }
 
+/** คำขอนี้เป็น server action (ไม่ใช่การเปิดหน้า) — ใช้ตัดสินลำดับหน้าจอเท่านั้น ห้ามใช้เป็นด่านสิทธิ์ */
+export async function isServerActionRequest(): Promise<boolean> {
+  return (await headers()).has("next-action");
+}
+
 export async function shouldStartAtAttendance({
   user,
   ctx,

@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { CashSession } from "@/modules/cashflow/types";
+import { CASH_VARIANCE_NOTE_THRESHOLD, checkCashClose } from "@/modules/pos/cash-close";
 import { openCashSessionAction, closeCashSessionAction } from "./cash-actions";
 import { Button } from "@/shared/components/ui";
 import { signOut } from "../(dashboard)/actions";
@@ -40,6 +41,8 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
   const [result, setResult] = useState<CashSession | null>(null);
   /** มีเงินสดค้างที่คนส่ง + ร้านตั้ง "บล็อก" → ปุ่มปิดรอบใช้ไม่ได้ (server ตรวจซ้ำ) */
   const [codBlocked, setCodBlocked] = useState(false);
+  /** ยอดไม่ตรง → ขั้นยืนยันตัวเลขก่อนปิดรอบจริง */
+  const [confirmingClose, setConfirmingClose] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   // เงินที่ควรมี = เงินเปิดร้าน + เงินสดเข้า-ออกจริง (รวมรายรับ/จ่ายเงินสดมือ ไม่ใช่แค่ยอดขาย POS)
@@ -47,7 +50,9 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
   // ส่วนที่ไม่ใช่ยอดขาย POS (รายรับ-จ่ายเงินสดที่บันทึกมือ) — โชว์แยกบรรทัดเมื่อมีค่า
   const otherCashMovement = Math.round((cashMovementPreview - cashSalesPreview) * 100) / 100;
   const countNum = parseFloat(countInput);
-  const variancePreview = !isNaN(countNum) ? countNum - expectedCash : null;
+  const closeCheck = !isNaN(countNum) ? checkCashClose(countNum, expectedCash) : null;
+  const variancePreview = closeCheck ? closeCheck.variance : null;
+  const noteMissing = Boolean(closeCheck?.needsNote) && note.trim() === "";
   const forcedOpen = forceOpenPrompt && !session;
 
   function close(force = false) {
@@ -59,6 +64,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
     setNote("");
     setResult(null);
     setCodBlocked(false);
+    setConfirmingClose(false);
   }
 
   function handleOpen() {
@@ -95,6 +101,15 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
     const amount = parseFloat(countInput);
     if (isNaN(amount) || amount < 0) {
       setError("กรุณากรอกยอดเงินที่นับได้");
+      return;
+    }
+    const check = checkCashClose(amount, expectedCash);
+    if (check.needsConfirm && !confirmingClose) {
+      setConfirmingClose(true);
+      return;
+    }
+    if (check.needsNote && note.trim() === "") {
+      setError(`ยอดต่างตั้งแต่ ${formatMoney(CASH_VARIANCE_NOTE_THRESHOLD, currency)} ต้องเขียนหมายเหตุก่อนปิดรอบ`);
       return;
     }
     startTransition(async () => {
@@ -201,7 +216,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
                     className="mt-1 w-full min-h-11 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none"
                   />
                 </label>
-                {error && <p className="mt-3 text-xs text-red-500">{error}</p>}
+                {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
                 <div className="mt-5 flex gap-2">
                   {forcedOpen ? (
                     <button type="button" onClick={handleExit} disabled={isPending} className="btn-secondary min-h-11 flex-1 text-sm">
@@ -214,6 +229,59 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
                   )}
                   <Button variant="primary" loading={isPending} loadingText="กำลังเปิด..." onClick={handleOpen} className="min-h-11 flex-1 text-sm">
                     เปิดรอบ
+                  </Button>
+                </div>
+              </>
+            ) : confirmingClose && closeCheck ? (
+              <>
+                <h2 className="text-lg font-bold text-gray-900">ยอดเงินไม่ตรง ยืนยันปิดรอบ?</h2>
+                <p className="mt-1 text-sm text-gray-600">
+                  ปิดรอบแล้วแก้ยอดที่นับไม่ได้ ตรวจตัวเลขอีกครั้งก่อนยืนยัน
+                </p>
+                <div className={`mt-4 rounded-xl px-4 py-3 text-center ${closeCheck.variance > 0 ? "bg-blue-50 text-blue-700" : "bg-red-50 text-red-700"}`}>
+                  <p className="text-sm font-semibold">{closeCheck.variance > 0 ? "เงินเกิน" : "เงินขาด"}</p>
+                  <p className="text-3xl font-bold tabular-nums">{formatMoney(Math.abs(closeCheck.variance), currency)}</p>
+                </div>
+                <dl className="mt-4 space-y-2 text-base">
+                  <Row label="เงินที่นับได้" value={formatMoney(countNum, currency)} />
+                  <Row label="เงินที่ควรมี" value={formatMoney(expectedCash, currency)} />
+                </dl>
+                <label className="mt-4 block text-sm font-medium text-gray-700">
+                  {closeCheck.needsNote ? "หมายเหตุ (ต้องกรอก)" : "หมายเหตุ (ไม่บังคับ)"}
+                  <input
+                    type="text"
+                    value={note}
+                    maxLength={200}
+                    required={closeCheck.needsNote}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="เช่น ทอนเงินผิด"
+                    className="mt-1 w-full min-h-11 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none"
+                  />
+                </label>
+                {noteMissing && (
+                  <p className="mt-2 text-sm text-gray-600">
+                    ต่างตั้งแต่ {formatMoney(CASH_VARIANCE_NOTE_THRESHOLD, currency)} ขึ้นไป ต้องบอกสาเหตุก่อนปิดรอบ
+                  </p>
+                )}
+                {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+                <div className="mt-5 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setConfirmingClose(false); setError(null); }}
+                    disabled={isPending}
+                    className="btn-secondary min-h-11 flex-1 text-sm"
+                  >
+                    กลับไปนับใหม่
+                  </button>
+                  <Button
+                    variant="primary"
+                    loading={isPending}
+                    loadingText="กำลังปิด..."
+                    onClick={handleClose}
+                    disabled={codBlocked || noteMissing}
+                    className="min-h-11 flex-1 text-sm"
+                  >
+                    ยืนยันปิดรอบ
                   </Button>
                 </div>
               </>
@@ -249,7 +317,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
                   <p
                     className={`mt-2 text-sm font-medium ${
                       variancePreview === 0
-                        ? "text-green-600"
+                        ? "text-green-700"
                         : variancePreview > 0
                           ? "text-blue-600"
                           : "text-red-600"
@@ -269,7 +337,7 @@ export function CashSessionPanel({ session, cashSalesPreview, cashMovementPrevie
                     className="mt-1 w-full min-h-11 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-orange-400 focus:outline-none"
                   />
                 </label>
-                {error && <p className="mt-3 text-xs text-red-500">{error}</p>}
+                {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
                 <div className="mt-5 flex gap-2">
                   <button onClick={() => close()} disabled={isPending} className="btn-secondary min-h-11 flex-1 text-sm">
                     ยกเลิก
@@ -307,7 +375,7 @@ function Row({
 }) {
   const color =
     highlight === "ok"
-      ? "text-green-600"
+      ? "text-green-700"
       : highlight === "over"
         ? "text-blue-600"
         : highlight === "short"

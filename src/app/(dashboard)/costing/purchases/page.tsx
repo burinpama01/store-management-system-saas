@@ -3,6 +3,9 @@ import { listInventoryItems, listSuppliers } from "@/modules/inventory/repositor
 import { listExpenseCategories, listPurchaseBills } from "@/modules/purchasing/repository";
 import { CostingHeader, CostingLocked } from "../CostingChrome";
 import { PurchaseBillsManager } from "./PurchaseBillsManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/costing/purchases");
 
 export const dynamic = "force-dynamic";
 

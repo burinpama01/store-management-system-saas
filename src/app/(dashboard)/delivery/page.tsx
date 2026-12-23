@@ -6,6 +6,9 @@ import { getReceiptSettings } from "@/modules/settings/repository";
 import { listPrinters } from "@/modules/stores/repository";
 import type { InboundOrderItem, InboundOrderPayload } from "@/modules/connect/types";
 import { DeliveryBoard, type DeliveryOrderVM } from "./DeliveryBoard";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/delivery");
 
 export const dynamic = "force-dynamic";
 

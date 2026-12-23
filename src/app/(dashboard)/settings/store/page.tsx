@@ -8,6 +8,9 @@ import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getStore } from "@/modules/stores/repository";
 import { StoreSettingsForm } from "./StoreSettingsForm";
 import { ServiceButtonsEditor } from "./ServiceButtonsEditor";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/store");
 
 export const dynamic = "force-dynamic";
 

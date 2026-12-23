@@ -70,7 +70,7 @@ export function InsightsView({ preset, from, to, today, data, error, breakEven =
               aria-pressed={preset === p.key}
               className={`rounded-full border px-3 py-1.5 text-sm font-bold transition ${
                 preset === p.key
-                  ? "border-[var(--color-brand)] bg-[var(--color-brand)] text-white"
+                  ? "border-[var(--color-brand)] bg-[var(--color-brand)] text-[var(--tenant-on-primary)]"
                   : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-muted)]"
               }`}
             >

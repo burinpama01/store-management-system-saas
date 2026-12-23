@@ -4,6 +4,9 @@ import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { DEFAULT_BILLING_STATE, getPlanFeatures } from "@/modules/billing/types";
 import { listBuffetPackages } from "@/modules/buffet/repository";
 import { BuffetPackageSettings } from "./BuffetPackageSettings";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/buffet");
 
 export const dynamic = "force-dynamic";
 

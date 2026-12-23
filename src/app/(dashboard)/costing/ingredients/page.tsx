@@ -2,6 +2,9 @@ import { getCostingAccess } from "@/modules/costing/access";
 import { loadCostingWorkspace } from "@/modules/costing/repository";
 import { CostingHeader, CostingLocked } from "../CostingChrome";
 import { IngredientsManager } from "./IngredientsManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/costing/ingredients");
 
 export const dynamic = "force-dynamic";
 

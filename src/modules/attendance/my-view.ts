@@ -86,7 +86,11 @@ export async function loadMyAttendanceView(input: {
     employedTo: window.to,
   });
   const days: NativeAttendanceView["days"] = {};
-  for (const [date, status] of statuses) if (status !== "off") days[date] = status;
+  // working/not_yet เป็นสถานะของวันนี้ที่แอปรุ่นที่แจกไปแล้วไม่รู้จัก — ไม่ส่ง (การ์ดด้านบนของแอปบอกสถานะวันนี้อยู่แล้ว)
+  for (const [date, status] of statuses) {
+    if (status === "off" || status === "working" || status === "not_yet") continue;
+    days[date] = status;
+  }
 
   return {
     today,

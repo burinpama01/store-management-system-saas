@@ -34,7 +34,7 @@ export function ConsignmentCloseStep({ onSettled }: { onSettled: () => void }) {
 
   useEffect(load, []);
 
-  if (!rows || rows.length === 0) return message ? <p className="mt-3 text-xs text-red-500">{message.text}</p> : null;
+  if (!rows || rows.length === 0) return message ? <p className="mt-3 text-xs text-red-600">{message.text}</p> : null;
 
   function pay(row: Row) {
     setMessage(null);

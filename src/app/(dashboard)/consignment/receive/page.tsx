@@ -3,6 +3,9 @@ import { listOpenLots, listResaleProducts } from "@/modules/consignment/reposito
 import { listSuppliers } from "@/modules/inventory/repository";
 import { ConsignmentHeader, ConsignmentLocked, NotEnabledNotice } from "../ConsignmentChrome";
 import { ReceiveWizard } from "./ReceiveWizard";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/consignment/receive");
 
 export const dynamic = "force-dynamic";
 

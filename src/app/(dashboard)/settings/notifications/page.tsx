@@ -34,6 +34,9 @@ import { LineAccountLinkPanel } from "./LineAccountLinkPanel";
 import { VoiceAnnouncementPanel } from "./VoiceAnnouncementPanel";
 import { LauncherSpeakerPanel } from "./LauncherSpeakerPanel";
 import { DailySummaryEmailPanel } from "./DailySummaryEmailPanel";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/notifications");
 
 export const dynamic = "force-dynamic";
 

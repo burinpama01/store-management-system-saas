@@ -7,6 +7,9 @@ import { addDays, computeAreaReadiness } from "@/modules/operations/rules";
 import { describeChecklistEvent } from "@/modules/operations/history";
 import { CHECKLIST_PHASE_LABELS, READINESS_LABELS } from "@/modules/operations/types";
 import { loadMemberNames, loadOpsPageContext, READINESS_TONE } from "../shared";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/ops/history");
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +48,7 @@ export default async function ChecklistHistoryPage({ searchParams }: { searchPar
 
       <form className="mb-4 flex flex-wrap items-center gap-2" action="/ops/history">
         <Link className="btn-secondary" href={`/ops/history?date=${addDays(date, -1)}`}>‹</Link>
-        <input type="date" name="date" defaultValue={date} max={today} className="rounded-md border border-gray-300 px-2 py-2 text-sm" />
+        <input type="date" name="date" aria-label="วันที่ของเช็กลิสต์" defaultValue={date} max={today} className="rounded-md border border-gray-300 px-2 py-2 text-sm" />
         <button className="btn-secondary" type="submit">ดู</button>
         {date < today && <Link className="btn-secondary" href={`/ops/history?date=${addDays(date, 1)}`}>›</Link>}
       </form>

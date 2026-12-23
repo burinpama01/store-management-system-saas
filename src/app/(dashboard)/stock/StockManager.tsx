@@ -167,7 +167,7 @@ export function StockManager({
 function quantityTone(qty: number | null): string {
   if (qty == null) return "text-[var(--muted)]";
   if (qty <= 0) return "text-red-600";
-  if (qty <= LOW) return "text-amber-600";
+  if (qty <= LOW) return "text-amber-700";
   return "text-[var(--ink)]";
 }
 
@@ -202,7 +202,7 @@ function StockRowItem({
         <div className={`text-right font-mono text-lg sm:w-24 ${quantityTone(row.quantity)}`}>
           {row.quantity ?? "—"}
           {row.kind === "shared" && <span className="block text-[11px] font-normal text-[var(--muted)]">ชุด</span>}
-          {reserved > 0 && <span className="block text-[11px] font-normal text-amber-600">จอง {reserved} · พร้อมขาย {(row.quantity ?? 0) - reserved}</span>}
+          {reserved > 0 && <span className="block text-[11px] font-normal text-amber-700">จอง {reserved} · พร้อมขาย {(row.quantity ?? 0) - reserved}</span>}
         </div>
         {canManageStock && (
           <div className="flex flex-wrap items-center gap-2 sm:justify-end">

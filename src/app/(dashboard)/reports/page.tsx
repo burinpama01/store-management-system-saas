@@ -4,6 +4,9 @@ import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock } from "@/modules/billing/types";
 import { getBranchReportData, getReportData } from "@/modules/reports/repository";
 import { ReportsManager } from "./ReportsManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/reports");
 
 export const dynamic = "force-dynamic";
 

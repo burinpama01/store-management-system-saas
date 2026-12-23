@@ -99,8 +99,9 @@ export function ReportsManager({
 
       <div className="panel flex flex-wrap items-end gap-3 p-4">
         <div>
-          <label className="field-label">ตั้งแต่</label>
+          <label className="field-label" htmlFor="report-from">ตั้งแต่</label>
           <input
+            id="report-from"
             type="date"
             value={localFrom}
             onChange={(e) => setLocalFrom(e.target.value)}
@@ -108,8 +109,9 @@ export function ReportsManager({
           />
         </div>
         <div>
-          <label className="field-label">ถึง</label>
+          <label className="field-label" htmlFor="report-to">ถึง</label>
           <input
+            id="report-to"
             type="date"
             value={localTo}
             onChange={(e) => setLocalTo(e.target.value)}
@@ -133,7 +135,7 @@ export function ReportsManager({
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <SummaryCard label="ยอดขายรวม" value={`฿${fmt(salesSummary.revenue)}`} sub={`${salesSummary.orderCount} ออร์เดอร์`} color="text-green-600" />
+        <SummaryCard label="ยอดขายรวม" value={`฿${fmt(salesSummary.revenue)}`} sub={`${salesSummary.orderCount} ออร์เดอร์`} color="text-green-700" />
         {advancedReportsEnabled && (
           <>
             <SummaryCard label="ค่าเฉลี่ย/ออร์เดอร์" value={`฿${fmt(salesSummary.avgOrderValue)}`} color="text-gray-700" />
@@ -148,7 +150,7 @@ export function ReportsManager({
               }
               color="text-purple-600"
             />
-            <SummaryCard label="เดลิเวอรี (JDC)" value={String(salesSummary.deliveryOrderCount)} sub={`฿${fmt(salesSummary.deliveryRevenue)}`} color="text-orange-600" />
+            <SummaryCard label="เดลิเวอรี (JDC)" value={String(salesSummary.deliveryOrderCount)} sub={`฿${fmt(salesSummary.deliveryRevenue)}`} color="text-orange-700" />
           </>
         )}
       </div>

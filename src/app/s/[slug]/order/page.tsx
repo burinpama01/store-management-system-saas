@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { loadOnlineMenu } from "@/modules/online-orders/menu";
 import { resolveOrderingStore } from "@/modules/online-orders/public";
 import { OrderApp } from "./OrderApp";
+import { OrderingClosedActions } from "./OrderingClosedActions";
 import { orderAppStoreProps } from "./order-props";
 
 export const dynamic = "force-dynamic";
@@ -23,9 +23,11 @@ export default async function OnlineOrderPage({ params }: { params: Promise<{ sl
     return (
       <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-lg font-semibold">{resolved.reason}</p>
-        <Link href={`/s/${encodeURIComponent(slug)}`} className="text-sm text-orange-700 underline">
-          กลับหน้าร้าน
-        </Link>
+        <OrderingClosedActions
+          phone={resolved.phone}
+          backHref={resolved.siteOpen ? `/s/${encodeURIComponent(slug)}` : null}
+          backLabel="ดูเมนูและข้อมูลร้าน"
+        />
       </main>
     );
   }

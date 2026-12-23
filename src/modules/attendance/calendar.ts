@@ -5,7 +5,9 @@ export type DayStatus =
   | "completed" // ครบ (เข้า-ออก ตรงเวลา)
   | "late" // มาสาย
   | "half_day" // ทำงานครึ่งวัน (จ่ายครึ่งเดียว)
-  | "in_no_out" // ลงเข้าแต่ไม่ลงออก
+  | "in_no_out" // ลงเข้าแต่ไม่ลงออก (วันที่ผ่านไปแล้ว)
+  | "working" // วันนี้: ลงเข้าแล้ว ยังไม่ออก
+  | "not_yet" // วันนี้: ถึงวันทำงานแต่ยังไม่ลงเข้า (ยังไม่ตัดสินว่าขาด)
   | "leave" // ลา
   | "absent" // ขาดงาน
   | "holiday" // วันหยุด
@@ -127,7 +129,10 @@ export function computeDayStatuses(input: DayStatusInput): Map<string, DayStatus
         return ms > 0 ? sum + ms / 3_600_000 : sum;
       }, 0);
       const hasOpen = dayRecs.some((r) => !r.clockOutAt);
-      if (hasOpen && closedHours <= 0) {
+      if (hasOpen && date === today) {
+        // วันยังไม่จบ — ยังกดออกงานได้ จึงยังไม่ตัดสินว่าลืมออก/ครึ่งวัน
+        out.set(date, "working");
+      } else if (hasOpen && closedHours <= 0) {
         // วันหยุดที่เข้างานแต่ไม่ออกงาน = ไม่คิดเงิน แต่ไม่ใช่ขาดงาน
         out.set(date, holidays.has(date) ? "holiday_open" : "in_no_out");
       } else if (isHalfDay(closedHours, halfDayMaxHours)) {
@@ -156,7 +161,7 @@ export function computeDayStatuses(input: DayStatusInput): Map<string, DayStatus
     }
     // Absent only on scheduled working days that have already passed and are inside the scanned range.
     if (date <= today && date <= scanTo && isWorkDate(date)) {
-      out.set(date, "absent");
+      out.set(date, date === today ? "not_yet" : "absent");
       continue;
     }
     out.set(date, "off");

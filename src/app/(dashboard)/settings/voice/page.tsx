@@ -6,6 +6,9 @@ import { listVoiceAliases } from "@/modules/voice-pos/alias-repository";
 import { listProducts } from "@/modules/catalog/repository";
 import { suggestVoiceAliases } from "@/modules/voice-pos/alias-suggest";
 import { VoiceAliasManager } from "./VoiceAliasManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/voice");
 
 export const dynamic = "force-dynamic";
 

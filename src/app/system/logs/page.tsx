@@ -7,6 +7,9 @@ import {
 } from "@/modules/system/event-log-repository";
 import type { SystemLogLevel } from "@/modules/system/event-log";
 import { SystemLogView } from "./SystemLogView";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/logs");
 
 export const dynamic = "force-dynamic";
 

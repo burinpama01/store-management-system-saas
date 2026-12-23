@@ -6,6 +6,9 @@ import { buildThemeStyle } from "@/modules/theme/presets";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock } from "@/modules/billing/types";
 import { GroceryPosTerminal } from "./GroceryPosTerminal";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/pos/grocery");
 
 export const dynamic = "force-dynamic";
 

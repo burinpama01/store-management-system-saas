@@ -9,6 +9,9 @@ import {
 import { listStoreMemberships } from "@/modules/settings/repository";
 import { listPrinters } from "@/modules/stores/repository";
 import { KitchenStationsManager } from "./KitchenStationsManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/kitchen");
 
 export const dynamic = "force-dynamic";
 

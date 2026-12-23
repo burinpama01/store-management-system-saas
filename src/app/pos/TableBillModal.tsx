@@ -9,6 +9,8 @@ import { printReceiptWithFallback } from "@/modules/printing/receipt-printer";
 import { DIRECT_PRINT_SEE_ALERT_MESSAGE, isDirectPrintFailedError } from "@/modules/printing/launcher-direct-print";
 import type { ReceiptData } from "@/modules/printing/types";
 import type { Printer, ReceiptSettings } from "@/modules/stores/types";
+import { updatePrepStatusAction } from "../(dashboard)/qr-orders/actions";
+import { connectionErrorText } from "@/shared/utils/connection-error";
 import { listTableBillsAction, settleWholeTableAction, type TableBill } from "./actions";
 
 interface Props {
@@ -131,6 +133,8 @@ export function TableBillModal({
   hidePromptPayQr = false,
 }: Props) {
   const [bills, setBills] = useState<TableBill[]>([]);
+  const [canAcceptOrders, setCanAcceptOrders] = useState(false);
+  const [isAccepting, setIsAccepting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -147,7 +151,10 @@ export function TableBillModal({
       setLoading(true);
       const res = await listTableBillsAction();
       if (res.error) setError(res.error);
-      else setBills(res.bills);
+      else {
+        setBills(res.bills);
+        setCanAcceptOrders(res.canAcceptOrders === true);
+      }
       setLoading(false);
     });
   }, []);
@@ -158,6 +165,30 @@ export function TableBillModal({
 
   // Derive the selected table's bill from the latest list (stays fresh after reloads).
   const selected = selectedTableId ? bills.find((b) => b.tableId === selectedTableId) ?? null : null;
+
+  // ครัวยังไม่รับ = เก็บเงินไม่ได้ — บอกตั้งแต่เปิดบิล ไม่ใช่หลังกดชำระ
+  const waitingOrders = selected?.qrOrders.filter((order) => order.prepStatus === "new") ?? [];
+  const waitingForKitchen = waitingOrders.length > 0;
+
+  /** รับออเดอร์ที่ค้างทีละใบ — ใบไหนไม่ผ่าน (เช่น ของไม่พอ) หยุดและบอกเหตุผล */
+  async function acceptWaitingOrders() {
+    setError(null);
+    setIsAccepting(true);
+    try {
+      for (const order of waitingOrders) {
+        const res = await updatePrepStatusAction(order.id, "preparing");
+        if (res.error) {
+          setError(`รับออเดอร์ #${order.orderNumber} ไม่สำเร็จ: ${res.error}`);
+          break;
+        }
+      }
+    } catch (e) {
+      setError(connectionErrorText(e, "เชื่อมต่อไม่ได้ ยังไม่ยืนยันว่ารับออเดอร์แล้ว ลองอีกครั้ง"));
+    } finally {
+      setIsAccepting(false);
+      load();
+    }
+  }
 
   const receivedNum = parseFloat(received) || 0;
   const grandTotal = selected?.grandTotal ?? 0;
@@ -290,6 +321,33 @@ export function TableBillModal({
                 </div>
               )}
 
+              {waitingForKitchen && (
+                <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3" role="status">
+                  <p className="text-sm font-semibold text-amber-900">
+                    ครัวยังไม่รับ {waitingOrders.length} ออเดอร์ ({waitingOrders.map((o) => `#${o.orderNumber}`).join(", ")}) จึงยังเก็บเงินไม่ได้
+                  </p>
+                  {canAcceptOrders ? (
+                    <Button
+                      variant="secondary"
+                      onClick={() => void acceptWaitingOrders()}
+                      loading={isAccepting}
+                      loadingText="กำลังรับออเดอร์..."
+                      disabled={isPending}
+                      className="min-h-11 w-full text-sm"
+                    >
+                      รับออเดอร์ที่ค้าง ({waitingOrders.length})
+                    </Button>
+                  ) : (
+                    <p className="text-sm text-amber-900">ให้ครัวหรือผู้จัดการกดรับ แล้วกด “ตรวจอีกครั้ง”</p>
+                  )}
+                  {!canAcceptOrders && (
+                    <button type="button" onClick={load} disabled={isPending} className="btn-secondary min-h-11 w-full text-sm">
+                      ตรวจอีกครั้ง
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div className="flex justify-between border-t border-gray-100 pt-2 text-base font-bold text-gray-900">
                 <span>ยอดรวมทั้งโต๊ะ</span>
                 <span>{fmt(grandTotal, currency)}</span>
@@ -325,7 +383,7 @@ export function TableBillModal({
                   <Button
                     variant="primary"
                     onClick={() => onCheckout(selected.tableId, selected.tableNumber)}
-                    disabled={isPending}
+                    disabled={isPending || isAccepting || waitingForKitchen}
                     className="min-h-11 flex-1 text-sm"
                   >
                     ชำระเงินทั้งโต๊ะ
@@ -362,8 +420,11 @@ export function TableBillModal({
                     placeholder={String(grandTotal)}
                     className="mt-1 w-full min-h-11 rounded-lg border border-gray-300 px-3 text-sm"
                   />
-                  {receivedNum > 0 && (
-                    <p className="mt-1 text-xs text-gray-500">เงินทอน {fmt(Math.max(0, change), currency)}</p>
+                  {receivedNum > 0 && change >= 0 && (
+                    <p className="mt-1 text-xs text-gray-500">เงินทอน {fmt(change, currency)}</p>
+                  )}
+                  {receivedNum > 0 && change < 0 && (
+                    <p className="mt-1 text-xs font-semibold text-red-600">รับเงินไม่พอ ขาด {fmt(-change, currency)}</p>
                   )}
                 </div>
               ) : payload ? (
@@ -399,7 +460,7 @@ export function TableBillModal({
                   loading={isPending}
                   loadingText="กำลังชำระ..."
                   onClick={settleTable}
-                  disabled={!cashReady || !qrReady || (method === "qr_promptpay" && !payload)}
+                  disabled={isAccepting || waitingForKitchen || !cashReady || !qrReady || (method === "qr_promptpay" && !payload)}
                   className="min-h-11 flex-1 text-sm disabled:opacity-40"
                 >
                   ชำระรวมทั้งโต๊ะ

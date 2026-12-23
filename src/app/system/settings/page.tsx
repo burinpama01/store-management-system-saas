@@ -5,6 +5,9 @@ import { isSlip2goConfigured } from "@/modules/billing/slip2go";
 import { SystemSettingsForm } from "./SystemSettingsForm";
 import { BeamBillingSettings } from "./BeamBillingSettings";
 import { getPlatformBeamPublicSettings } from "@/modules/billing/beam-settings";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/settings");
 
 export const dynamic = "force-dynamic";
 

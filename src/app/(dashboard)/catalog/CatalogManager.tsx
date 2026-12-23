@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState, useTransition, useState } from "react";
+import { connectionErrorText } from "@/shared/utils/connection-error";
+import { saveStationAction } from "../settings/kitchen/actions";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type {
   Category,
@@ -18,6 +20,7 @@ import {
   deleteCategoryAction,
   createProductAction,
   updateProductAction,
+  type ProductFormResult,
   deleteProductAction,
   createVariantTemplateAction,
   deleteVariantTemplateAction,
@@ -220,7 +223,7 @@ function InputField({
     <div className="space-y-1">
       <label className="block text-xs font-medium text-gray-700">
         {label}
-        {required && <span className="text-red-500 ml-0.5">*</span>}
+        {required && <span className="text-red-600 ml-0.5">*</span>}
       </label>
       <input
         name={name}
@@ -241,14 +244,21 @@ function InputField({
 function AddCategoryForm({
   onDone,
   onCancel,
+  savedText,
 }: {
   onDone: () => void;
   onCancel: () => void;
+  /** ฟอร์มยังเปิดค้างหลังบันทึก (รอรายการหมวดใหม่) → ล็อกปุ่มกันสร้างซ้ำ และบอกว่าบันทึกแล้ว */
+  savedText?: string;
 }) {
+  const [saved, setSaved] = useState(false);
   const [state, formAction, isPending] = useActionState(
     async (prev: { error: string | null }, fd: FormData) => {
       const res = await createCategoryAction(prev, fd);
-      if (!res.error) onDone();
+      if (!res.error) {
+        if (savedText) setSaved(true);
+        onDone();
+      }
       return res;
     },
     { error: null },
@@ -257,12 +267,14 @@ function AddCategoryForm({
   return (
     <form action={formAction} className="space-y-3">
       <ErrorBanner message={state.error} />
+      {saved && <p role="status" className="text-sm text-green-700">{savedText}</p>}
       <InputField label="ชื่อหมวดหมู่" name="name" required />
       <InputField label="คำอธิบาย" name="description" placeholder="ไม่บังคับ" />
       <div className="flex gap-2 pt-1">
         <Button
           type="submit"
           loading={isPending}
+          disabled={saved}
           loadingText="กำลังบันทึก..."
           className="flex-1 py-1.5 text-sm font-medium text-white bg-gray-900 rounded hover:bg-gray-700 disabled:opacity-50 transition-colors"
         >
@@ -331,6 +343,86 @@ function EditCategoryForm({
 
 // ─── Product panel form ───────────────────────────────────────────
 
+const productSaveLost = (e: unknown): ProductFormResult => ({
+  error: connectionErrorText(e, "เชื่อมต่อไม่ได้ ข้อมูลที่กรอกยังอยู่ ตรวจในรายการสินค้าก่อนบันทึกอีกครั้ง"),
+});
+
+/** เพิ่มครัว/บาร์จากในฟอร์มสินค้า — ไม่ต้องออกไปหน้าตั้งค่าแล้วกรอกสินค้าใหม่ */
+function QuickAddStation({
+  empty,
+  onAdded,
+}: {
+  empty: boolean;
+  onAdded: (station: { id: string; name: string }) => void;
+}) {
+  const [open, setOpen] = useState(empty);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startAdding] = useTransition();
+
+  function add() {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError("กรุณาใส่ชื่อครัว/บาร์");
+      return;
+    }
+    setError(null);
+    startAdding(async () => {
+      const fd = new FormData();
+      fd.append("name", trimmed);
+      const res: Awaited<ReturnType<typeof saveStationAction>> = await saveStationAction(fd).catch((e: unknown) => ({
+        error: connectionErrorText(e),
+      }));
+      if (res.error || !res.id) {
+        setError(
+          res.error?.startsWith("Missing permission")
+            ? "คุณไม่มีสิทธิ์เพิ่มครัว/บาร์ ให้เจ้าของร้านเพิ่มที่ ตั้งค่า → ครัว"
+            : (res.error ?? "เพิ่มครัว/บาร์ไม่สำเร็จ"),
+        );
+        return;
+      }
+      onAdded({ id: res.id, name: trimmed });
+      setName("");
+      setOpen(false);
+    });
+  }
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="min-h-11 text-sm font-semibold text-gray-700 underline">
+        + เพิ่มครัว/บาร์ใหม่
+      </button>
+    );
+  }
+  return (
+    <div className="space-y-2 rounded border border-amber-200 bg-amber-50 p-2.5">
+      {empty && (
+        <p className="text-xs text-amber-900">ยังไม่มีครัว/บาร์ สินค้า QR ต้องผูกครัว/บาร์ก่อนจึงจะขึ้นในเมนูลูกค้า</p>
+      )}
+      <div className="flex gap-2">
+        <input
+          aria-label="ชื่อครัว/บาร์ใหม่"
+          value={name}
+          maxLength={80}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            // Enter ในช่องนี้ = เพิ่มครัว ไม่ใช่บันทึกสินค้า
+            e.preventDefault();
+            if (!pending) add();
+          }}
+          placeholder="เช่น ครัวร้อน, บาร์น้ำ"
+          className="min-h-11 min-w-0 flex-1 rounded border border-gray-300 bg-white px-2.5 text-sm"
+        />
+        <Button type="button" variant="secondary" loading={pending} loadingText="กำลังเพิ่ม..." onClick={add} className="min-h-11 shrink-0">
+          เพิ่ม
+        </Button>
+      </div>
+      {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
+    </div>
+  );
+}
+
 function ProductForm({
   product,
   categories,
@@ -342,7 +434,7 @@ function ProductForm({
   onSubmit,
   onCancel,
   isPending,
-  error,
+  result,
 }: {
   product?: Product;
   categories: Category[];
@@ -354,8 +446,24 @@ function ProductForm({
   onSubmit: (fd: FormData) => void;
   onCancel: () => void;
   isPending: boolean;
-  error: string | null;
+  result: ProductFormResult;
 }) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [, startSubmit] = useTransition();
+  const [stationId, setStationId] = useState(product?.kitchenStationId ?? "");
+  const [addedStations, setAddedStations] = useState<{ id: string; name: string }[]>([]);
+  const stations = [
+    ...kitchenStations,
+    ...addedStations.filter((added) => !kitchenStations.some((station) => station.id === added.id)),
+  ];
+  // บันทึกไม่ผ่าน → พาไปช่องที่ผิดทันที (ข้อความติดอยู่บนสุดของฟอร์มเสมอ เห็นได้บนมือถือ)
+  useEffect(() => {
+    if (!result.error) return;
+    const field = result.field ? formRef.current?.querySelector<HTMLElement>(`[name="${result.field}"]`) : null;
+    if (!field) return;
+    field.scrollIntoView({ block: "center" });
+    field.focus({ preventScroll: true });
+  }, [result]);
   const [qrOn, setQrOn] = useState(
     canUseQrOrdering ? (product?.availableForQr ?? false) : false,
   );
@@ -389,7 +497,13 @@ function ProductForm({
 
   return (
     <form
-      action={onSubmit}
+      ref={formRef}
+      // ใช้ onSubmit แทน action: React ล้างช่องกรอกทั้งฟอร์มหลัง action จบ แม้บันทึกไม่ผ่าน
+      onSubmit={(event) => {
+        event.preventDefault();
+        const formData = new FormData(event.currentTarget);
+        startSubmit(() => onSubmit(formData));
+      }}
       className="relative space-y-3"
       aria-busy={isPending}
     >
@@ -400,7 +514,14 @@ function ProductForm({
           detail="บันทึกเฉพาะฟอร์มสินค้า ไม่โหลดหน้าเมนูใหม่"
         />
       )}
-      <ErrorBanner message={error} />
+      {result.error && (
+        <p
+          role="alert"
+          className="sticky -top-4 z-20 rounded border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700 shadow-sm"
+        >
+          {result.error}
+        </p>
+      )}
       <InputField
         label="ชื่อสินค้า"
         name="name"
@@ -410,7 +531,7 @@ function ProductForm({
       />
       <div className="space-y-1">
         <label className="block text-xs font-medium text-gray-700">
-          หมวดหมู่<span className="text-red-500 ml-0.5">*</span>
+          หมวดหมู่<span className="text-red-600 ml-0.5">*</span>
         </label>
         <select
           name="categoryId"
@@ -661,23 +782,26 @@ function ProductForm({
           <label className="block text-xs font-medium text-gray-700">
             ครัว/บาร์ที่พิมพ์ออเดอร์ <span className="text-amber-700">(จำเป็นสำหรับ QR)</span>
           </label>
-          {kitchenStations.length === 0 ? (
-            <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
-              ยังไม่มีครัว/บาร์ — สินค้า QR ต้องผูกครัว/บาร์ก่อนถึงจะแสดงในเมนูลูกค้า{" "}
-              <a href="/settings/kitchen" className="font-semibold underline">เพิ่มที่ ตั้งค่า → Kitchen</a>
-            </p>
-          ) : (
+          {stations.length > 0 && (
             <select
               name="kitchenStationId"
-              defaultValue={product?.kitchenStationId ?? ""}
+              value={stationId}
+              onChange={(e) => setStationId(e.target.value)}
               className="w-full rounded border border-gray-300 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-gray-400"
             >
               <option value="">— เลือกครัว/บาร์ —</option>
-              {kitchenStations.map((s) => (
+              {stations.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
           )}
+          <QuickAddStation
+            empty={stations.length === 0}
+            onAdded={(station) => {
+              setAddedStations((prev) => [...prev, station]);
+              setStationId(station.id);
+            }}
+          />
         </div>
       )}
       <div className="flex gap-2 pt-1">
@@ -756,7 +880,7 @@ function VariantTemplatesPanel({
                   type="button"
                   onClick={() => { void handleDeleteVariantTemplate(template); }}
                   disabled={deletingTemplateId === template.id}
-                  className="text-red-500 hover:text-red-700"
+                  className="text-red-600 hover:text-red-700"
                   aria-label={`ลบตัวเลือก ${template.name}`}
                 >
                   {deletingTemplateId === template.id ? "..." : "ลบ"}
@@ -893,7 +1017,7 @@ function ModifierGroupTemplateCard({
                     type="button"
                     onClick={() => { void handleDeleteOption(option); }}
                     disabled={deletingOptionId === option.id}
-                    className="font-semibold text-red-500 hover:text-red-700 disabled:opacity-50"
+                    className="font-semibold text-red-600 hover:text-red-700 disabled:opacity-50"
                     aria-label={`ลบตัวเลือก ${option.name}`}
                   >
                     {deletingOptionId === option.id ? "..." : "ลบ"}
@@ -1088,7 +1212,7 @@ function VariantsSection({
                 <button
                   type="button"
                   onClick={() => startDelete(() => { deleteVariantAction(v.id); })}
-                  className="text-xs text-red-500 hover:text-red-700"
+                  className="text-xs text-red-600 hover:text-red-700"
                 >
                   ลบ
                 </button>
@@ -1183,7 +1307,7 @@ function ModifierGroupSection({ group }: { group: ModifierGroup }) {
         <button
           type="button"
           onClick={() => startDelete(() => { deleteModifierGroupAction(group.id); })}
-          className="text-xs text-red-500 hover:text-red-700"
+          className="text-xs text-red-600 hover:text-red-700"
         >
           ลบกลุ่ม
         </button>
@@ -1424,22 +1548,22 @@ function CatalogDialog({
   onClose: () => void;
 }) {
   const [addProductState, addProductAction, addProductPending] = useActionState(
-    async (prev: { error: string | null }, fd: FormData) => {
-      const res = await createProductAction(prev, fd);
+    async (prev: ProductFormResult, fd: FormData): Promise<ProductFormResult> => {
+      const res = await createProductAction(prev, fd).catch(productSaveLost);
       if (!res.error) onClose();
       return res;
     },
-    { error: null },
+    { error: null } as ProductFormResult,
   );
 
   const [editProductState, editProductAction, editProductPending] = useActionState(
-    async (prev: { error: string | null }, fd: FormData) => {
+    async (prev: ProductFormResult, fd: FormData): Promise<ProductFormResult> => {
       if (!selectedProduct) return prev;
-      const res = await updateProductAction(selectedProduct.id, prev, fd);
+      const res = await updateProductAction(selectedProduct.id, prev, fd).catch(productSaveLost);
       if (!res.error) onClose();
       return res;
     },
-    { error: null },
+    { error: null } as ProductFormResult,
   );
 
   const titles: Record<PanelMode, string> = {
@@ -1450,12 +1574,14 @@ function CatalogDialog({
     "edit-product": "แก้ไขสินค้า",
   };
 
-  const isProductDialog = mode === "add-product" || mode === "edit-product";
+  // ร้านใหม่ยังไม่มีหมวด แต่สินค้าต้องมีหมวด — ให้ตั้งหมวดแรกก่อน แล้วฟอร์มสินค้าขึ้นต่อเองเมื่อรายการหมวดมาถึง
+  const needsFirstCategory = mode === "add-product" && categories.length === 0;
+  const isProductDialog = (mode === "add-product" && !needsFirstCategory) || mode === "edit-product";
 
   return (
     <ModalDialog
       open={mode !== "closed"}
-      title={titles[mode]}
+      title={needsFirstCategory ? "ตั้งหมวดหมู่ก่อนเพิ่มสินค้า" : titles[mode]}
       onClose={onClose}
       size={isProductDialog ? "lg" : "sm"}
     >
@@ -1465,10 +1591,16 @@ function CatalogDialog({
       {mode === "edit-category" && selectedCategory && (
         <EditCategoryForm category={selectedCategory} onDone={onClose} onCancel={onClose} />
       )}
-      {mode === "add-product" && (
+      {needsFirstCategory && (
+        <div className="space-y-3">
+          <p className="text-sm text-gray-700">สินค้าทุกชิ้นต้องอยู่ในหมวด เช่น อาหารจานเดียว เครื่องดื่ม บันทึกแล้วไปกรอกสินค้าต่อได้เลย</p>
+          <AddCategoryForm onDone={() => undefined} onCancel={onClose} savedText="บันทึกหมวดแล้ว กำลังเปิดฟอร์มสินค้า…" />
+        </div>
+      )}
+      {mode === "add-product" && !needsFirstCategory && (
         <ProductForm
           categories={categories}
-          defaultCategoryId={selectedCategory?.id}
+          defaultCategoryId={selectedCategory?.id ?? (categories.length === 1 ? categories[0].id : undefined)}
           canUseQrOrdering={canUseQrOrdering}
           kitchenStations={kitchenStations}
           storeId={storeId}
@@ -1476,7 +1608,7 @@ function CatalogDialog({
           onSubmit={addProductAction}
           onCancel={onClose}
           isPending={addProductPending}
-          error={addProductState.error}
+          result={addProductState}
         />
       )}
       {mode === "edit-product" && selectedProduct && (
@@ -1491,7 +1623,7 @@ function CatalogDialog({
             onSubmit={editProductAction}
             onCancel={onClose}
             isPending={editProductPending}
-            error={editProductState.error}
+            result={editProductState}
           />
           <hr className="border-gray-100" />
           <VariantsSection product={selectedProduct} variantTemplates={variantTemplates} />
@@ -1979,7 +2111,7 @@ export function CatalogManager({
                     <button
                       type="button"
                       onClick={() => handleDeleteCategory(cat.id)}
-                      className="rounded px-1.5 py-1 text-xs text-red-500 hover:bg-red-50"
+                      className="rounded px-1.5 py-1 text-xs text-red-600 hover:bg-red-50"
                     >
                       ลบ
                     </button>

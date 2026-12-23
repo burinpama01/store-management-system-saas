@@ -460,8 +460,8 @@ export function MusicTab({ storeId, tableId, querySessionId, eligibility }: Prop
             placeholder="ชื่อผู้ขอ / โต๊ะ (ไม่บังคับ)"
             className="w-full min-h-11 rounded-lg border border-gray-200 px-3 text-sm"
           />
-          {errMsg && <p className="text-xs text-red-500">{errMsg}</p>}
-          {okMsg && <p className="text-xs text-green-600">{okMsg}</p>}
+          {errMsg && <p className="text-xs text-red-600">{errMsg}</p>}
+          {okMsg && <p className="text-xs text-green-700">{okMsg}</p>}
 
           {beamPay ? (
             <div className="space-y-3 rounded-lg border border-violet-200 bg-violet-50 p-3 text-center">

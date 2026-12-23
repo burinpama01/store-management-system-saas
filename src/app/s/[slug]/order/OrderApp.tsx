@@ -278,7 +278,7 @@ export function OrderApp(props: {
                       {p.description && <p className="line-clamp-2 text-xs text-stone-500">{p.description}</p>}
                       <p className="text-sm font-semibold text-orange-700">{baht(p.price)}</p>
                     </div>
-                    <span className="rounded-full bg-orange-600 px-3 py-1 text-sm text-white">+</span>
+                    <span className="rounded-full bg-orange-700 px-3 py-1 text-sm text-white">+</span>
                   </button>
                 ))}
               </div>
@@ -489,13 +489,13 @@ export function OrderApp(props: {
       {count > 0 && view === "order" && (
         <div className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-md border-t bg-white p-3">
           {step === "menu" ? (
-            <button type="button" onClick={() => { setStep("checkout"); refreshQuote(); }} className="w-full rounded-xl bg-orange-600 py-3 font-semibold text-white">
+            <button type="button" onClick={() => { setStep("checkout"); refreshQuote(); }} className="w-full rounded-xl bg-orange-700 py-3 font-semibold text-white">
               ดูตะกร้า {count} รายการ · {baht(itemsTotal)}
             </button>
           ) : (
             <div className="flex gap-2">
               <button type="button" onClick={() => setStep("menu")} className="rounded-xl border px-4">เพิ่มเมนู</button>
-              <button type="button" onClick={submit} disabled={pending || Boolean(props.closedNotice)} className="flex-1 rounded-xl bg-orange-600 py-3 font-semibold text-white disabled:opacity-60">
+              <button type="button" onClick={submit} disabled={pending || Boolean(props.closedNotice)} className="flex-1 rounded-xl bg-orange-700 py-3 font-semibold text-white disabled:opacity-60">
                 {props.closedNotice ? "ร้านปิดรับออเดอร์" : pending ? "กำลังดำเนินการ..." : useCod ? "ยืนยันสั่ง (เก็บเงินปลายทาง)" : "ไปชำระเงิน"}
               </button>
             </div>
@@ -566,7 +566,7 @@ function MemberHistoryList({ history, backHref }: { history: MemberHistoryProp; 
                   else setLoadingId(o.id);
                 }}
                 aria-busy={loadingId === o.id}
-                className={`rounded-lg bg-orange-600 px-3 py-1.5 font-semibold text-white ${loadingId ? "opacity-60" : ""}`}
+                className={`rounded-lg bg-orange-700 px-3 py-1.5 font-semibold text-white ${loadingId ? "opacity-60" : ""}`}
               >
                 {loadingId === o.id ? "กำลังเปิด…" : "สั่งอีกครั้ง"}
               </a>
@@ -667,7 +667,7 @@ function ProductSheet({ product, onClose, onAdd }: { product: OnlineMenuProduct;
             <span className="w-6 text-center">{quantity}</span>
             <button type="button" className="h-9 w-9 rounded-full border" onClick={() => setQuantity((q) => Math.min(50, q + 1))} aria-label="เพิ่ม">+</button>
           </div>
-          <button type="button" disabled={Boolean(missing)} onClick={add} className="flex-1 rounded-xl bg-orange-600 py-3 font-semibold text-white disabled:opacity-50">
+          <button type="button" disabled={Boolean(missing)} onClick={add} className="flex-1 rounded-xl bg-orange-700 py-3 font-semibold text-white disabled:opacity-50">
             {missing ? `เลือก ${missing.name}` : `ใส่ตะกร้า · ${baht(unitPrice * quantity)}`}
           </button>
         </div>

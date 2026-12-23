@@ -177,7 +177,7 @@ export function OnlineOrdersBoard(props: {
           เสร็จแล้ว
         </button>
         <button type="button" onClick={() => void reload()} className="btn-secondary">โหลดใหม่</button>
-        {waiting > 0 && <span className="rounded-full bg-orange-600 px-3 py-1 text-sm font-semibold text-white">รอรับ {waiting}</span>}
+        {waiting > 0 && <span className="rounded-full bg-orange-700 px-3 py-1 text-sm font-semibold text-white">รอรับ {waiting}</span>}
       </div>
       {message && <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-900">{message}</p>}
       {shown.length === 0 && <div className="panel p-6 text-center text-sm text-[var(--muted)]">ยังไม่มีออเดอร์ออนไลน์</div>}

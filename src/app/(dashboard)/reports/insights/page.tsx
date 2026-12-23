@@ -7,6 +7,9 @@ import { bangkokToday, resolveInsightsRange } from "@/modules/reports/insights";
 import { getSalesInsights } from "@/modules/reports/insights-repository";
 import { loadBreakEvenBasis } from "@/modules/costing/break-even-repository";
 import { InsightsView } from "./InsightsView";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/reports/insights");
 
 export const dynamic = "force-dynamic";
 

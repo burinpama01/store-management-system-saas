@@ -402,7 +402,7 @@ export function DriveMode({
               แอป Google Maps
             </a>
           )}
-          <button type="button" onClick={() => setArrived(true)} className="min-h-11 flex-1 rounded-lg bg-orange-600 text-sm font-semibold text-white">
+          <button type="button" onClick={() => setArrived(true)} className="min-h-11 flex-1 rounded-lg bg-orange-700 text-sm font-semibold text-white">
             ถึงแล้ว
           </button>
         </div>
@@ -414,7 +414,7 @@ export function DriveMode({
           <p className="text-sm">{job.address}</p>
           {job.paymentMethod === "cod" && <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">เก็บเงิน ฿{job.total.toLocaleString("th-TH")}</p>}
           <div className="flex gap-2">
-            <button type="button" onClick={onComplete} className="min-h-12 flex-1 rounded-lg bg-orange-600 font-semibold text-white">
+            <button type="button" onClick={onComplete} className="min-h-12 flex-1 rounded-lg bg-orange-700 font-semibold text-white">
               ส่งสำเร็จ
             </button>
             <button

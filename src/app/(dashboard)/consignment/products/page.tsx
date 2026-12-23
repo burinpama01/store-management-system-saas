@@ -3,6 +3,9 @@ import { getStockLevels, listResaleProducts } from "@/modules/consignment/reposi
 import { listSuppliers } from "@/modules/inventory/repository";
 import { ConsignmentHeader, ConsignmentLocked, NotEnabledNotice } from "../ConsignmentChrome";
 import { ProductSourcingManager } from "./ProductSourcingManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/consignment/products");
 
 export const dynamic = "force-dynamic";
 

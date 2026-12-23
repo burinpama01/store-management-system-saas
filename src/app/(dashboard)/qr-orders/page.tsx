@@ -9,6 +9,9 @@ import {
 import { resolveKitchenStationScope } from "@/modules/qr-ordering/kitchen-stations";
 import { getStore } from "@/modules/stores/repository";
 import { QrOrdersBoard } from "./QrOrdersBoard";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/qr-orders");
 
 export const dynamic = "force-dynamic";
 

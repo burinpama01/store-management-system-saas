@@ -47,6 +47,22 @@ export const CUSTOMER_STAGE_LABEL: Readonly<Record<CustomerStage, string>> = Obj
   closed: "เสร็จสิ้น",
 });
 
+/**
+ * ออเดอร์ที่ปิดโดยไม่ได้เสิร์ฟ/ชำระตามปกติ — stage ยังเป็น closed แต่ป้ายต้องไม่บอกว่า "เสร็จสิ้น"
+ *   cancelled = ถูกยกเลิกจริง · merged = ย้ายรายการไปรวมในบิลโต๊ะ (DB ใช้ status cancelled + merged_into_order_id)
+ */
+export type CustomerOrderOutcome = "cancelled" | "merged";
+
+export const CUSTOMER_OUTCOME_LABEL: Readonly<Record<CustomerOrderOutcome, string>> = Object.freeze({
+  cancelled: "ยกเลิกแล้ว",
+  merged: "รวมในบิลโต๊ะแล้ว",
+});
+
+/** ป้ายสถานะระดับออเดอร์ที่ลูกค้าเห็น */
+export function customerOrderLabel(order: { stage: CustomerStage; outcome?: CustomerOrderOutcome }): string {
+  return order.outcome ? CUSTOMER_OUTCOME_LABEL[order.outcome] : CUSTOMER_STAGE_LABEL[order.stage];
+}
+
 /** ลำดับความก้าวหน้าของ stage — ใช้เลือก "สถานะที่เดินหน้าที่สุด" ของสองแหล่งข้อมูล */
 const STAGE_RANK: Readonly<Record<CustomerStage, number>> = Object.freeze({
   received: 0,
@@ -102,6 +118,8 @@ export interface CustomerTimelineOrderInput {
   readonly paidAt?: string | null;
   /** orders.prep_status ดิบ — รูปแบบเก่าไม่มี 'ready' ก็ map ได้ (null ได้ถ้ายังไม่มีคอลัมน์) */
   readonly prepStatus?: string | null;
+  /** orders.merged_into_order_id มีค่า = ถูกรวมเป็นบิลโต๊ะ ไม่ใช่ลูกค้ายกเลิก */
+  readonly mergedIntoTableBill?: boolean;
   readonly items: ReadonlyArray<CustomerTimelineItemInput>;
 }
 
@@ -124,6 +142,8 @@ export type CustomerTimelineItem = CustomerTimelineActiveItem | CustomerTimeline
 export interface CustomerOrderTimeline {
   /** stage ระดับออเดอร์ที่ลูกค้าเห็น (badge ของหน้าติดตาม) */
   readonly stage: CustomerStage;
+  /** มีเฉพาะออเดอร์ที่ถูกยกเลิก/ถูกรวมบิล */
+  readonly outcome?: CustomerOrderOutcome;
   /** server ตัดสินปุ่มยกเลิกแล้ว — true เฉพาะ "ก่อนครัวรับ" ในทั้งสองรูปแบบข้อมูล */
   readonly canCancel: boolean;
   /** สถานะรายการ ตรงตำแหน่ง (index) กับ items ที่ส่งเข้ามา */
@@ -136,6 +156,14 @@ function isKnownFulfillmentStatus(value: string | null | undefined): value is Fu
 
 function isClosedOrder(status: OrderStatus, paidAt?: string | null): boolean {
   return TERMINAL_ORDER_STATUSES.includes(status) || (paidAt ?? null) !== null;
+}
+
+function orderOutcome(input: CustomerTimelineOrderInput): CustomerOrderOutcome | undefined {
+  if (input.mergedIntoTableBill) return "merged";
+  if (input.status === "cancelled" || input.status === "voided") return "cancelled";
+  // ร้านยกเลิกครบทุกรายการ (เช่น ของหมด) ตัวออเดอร์ยังเปิดอยู่ แต่ไม่มีอะไรให้เสิร์ฟหรือจ่ายแล้ว
+  const allVoided = input.items.length > 0 && input.items.every((item) => item.voided);
+  return allVoided && !isClosedOrder(input.status, input.paidAt) ? "cancelled" : undefined;
 }
 
 /** map orders.prep_status ดิบ → stage (ค่าไม่รู้จัก → null) */
@@ -217,7 +245,8 @@ export function mapOrderToCustomerTimeline(input: CustomerTimelineOrderInput): C
       })),
     });
 
-  return { stage, canCancel, items };
+  const outcome = orderOutcome(input);
+  return outcome ? { stage, outcome, canCancel, items } : { stage, canCancel, items };
 }
 
 // --- View ของหน้าลูกค้า (typed immutable props) ---
@@ -231,6 +260,7 @@ export type CustomerOrderLine = QrOrderLine & { readonly stage?: CustomerStage }
  */
 export type CustomerOrderView = Omit<QrOrderView, "items"> & {
   readonly stage: CustomerStage;
+  readonly outcome?: CustomerOrderOutcome;
   readonly canCancel: boolean;
   readonly items: readonly CustomerOrderLine[];
 };
