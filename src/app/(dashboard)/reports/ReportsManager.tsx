@@ -75,6 +75,7 @@ export function ReportsManager({
     rows.push(`ช่องทางขาย,เดลิเวอรี (JDC),${salesSummary.deliveryOrderCount},${salesSummary.deliveryRevenue}`);
     for (const g of deliveryGp) {
       const name = g.appName.replace(/,/g, " ");
+      rows.push(`แอปเดลิเวอรี,${name} — ส่วนลดรายสินค้า (ลดก่อนคิด GP),,${g.itemDiscountAmount}`);
       rows.push(`แอปเดลิเวอรี,${name} — ยอดก่อนหัก GP,${g.orderCount},${g.grossAmount}`);
       rows.push(`แอปเดลิเวอรี,${name} — ค่า GP,${g.orderCount},${g.gpAmount}`);
       rows.push(`แอปเดลิเวอรี,${name} — ร้านได้รับ,${g.orderCount},${g.netAmount}`);
@@ -235,12 +236,13 @@ export function ReportsManager({
       {deliveryGp.length > 0 && (
         <Section title="แอปเดลิเวอรี (หักค่า GP)">
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="ตารางแอปเดลิเวอรี">
-            <table className="min-w-[820px] w-full text-sm">
+            <table className="min-w-[940px] w-full text-sm">
               <thead className="bg-[var(--color-surface-muted)] text-xs font-bold text-[var(--color-text-secondary)]">
                 <tr>
                   <th className="px-3 py-2 text-left">แอป</th>
                   <th className="px-3 py-2 text-right">บิล</th>
-                  <th className="px-3 py-2 text-right">ยอดก่อนหัก</th>
+                  <th className="px-3 py-2 text-right">ส่วนลดรายสินค้า</th>
+                  <th className="px-3 py-2 text-right">ยอดก่อนหัก GP</th>
                   <th className="px-3 py-2 text-right">ค่า GP</th>
                   <th className="px-3 py-2 text-right">ร้านได้รับ</th>
                   <th className="px-3 py-2 text-right">ไรเดอร์จ่ายสดจริง</th>
@@ -253,6 +255,7 @@ export function ReportsManager({
                   <tr key={`${g.appId}:${g.appName}`}>
                     <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">{g.appName}</td>
                     <td className="px-3 py-2 text-right">{g.orderCount}</td>
+                    <td className="px-3 py-2 text-right">{g.itemDiscountAmount > 0 ? "-" : ""}฿{fmt(g.itemDiscountAmount)}</td>
                     <td className="px-3 py-2 text-right">฿{fmt(g.grossAmount)}</td>
                     <td className="px-3 py-2 text-right text-red-700">-฿{fmt(g.gpAmount)}</td>
                     <td className="px-3 py-2 text-right font-semibold">฿{fmt(g.netAmount)}</td>
@@ -265,7 +268,7 @@ export function ReportsManager({
             </table>
           </div>
           <p className="px-3 py-2 text-xs text-[var(--color-text-muted)]">
-            ยอดขายรวมด้านบนนับเฉพาะ “ร้านได้รับ” (หลังหัก GP แล้ว) · “ส่วนต่างเศษ” คือเงินสดที่ไรเดอร์ปัดขึ้น (+) หรือปัดลง (-) ไม่นับเป็นยอดขาย · ช่อง “แอปโอนให้ร้าน” ใช้เทียบกับยอดที่แอปโอนเข้าบัญชีจริง
+            ยอดขายรวมด้านบนนับเฉพาะ “ร้านได้รับ” (หลังหัก GP แล้ว) · “ยอดก่อนหัก GP” หักส่วนลดรายสินค้าออกแล้ว · “ส่วนต่างเศษ” คือเงินสดที่ไรเดอร์ปัดขึ้น (+) หรือปัดลง (-) ไม่นับเป็นยอดขาย · ช่อง “แอปโอนให้ร้าน” ใช้เทียบกับยอดที่แอปโอนเข้าบัญชีจริง
           </p>
         </Section>
       )}
