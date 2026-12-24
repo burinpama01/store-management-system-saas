@@ -4,7 +4,7 @@ import { connectionErrorText } from "@/shared/utils/connection-error";
 import { decidePosLeave, POS_LEAVE_EVENT, type PosLeaveDetail } from "@/shared/pos/leave-pos";
 import { PrintQueueAlert } from "@/modules/printing/PrintQueueAlert";
 import { posPaymentLabel } from "@/modules/pos/payment-label";
-import { cashRoundingBaht, DELIVERY_PAYMENT_PREFIX, percentOfBaht, type DeliveryApp } from "@/modules/delivery-apps/gp";
+import { cashRoundingBaht, DELIVERY_PAYMENT_PREFIX, percentOfBaht, riderCashHint, type DeliveryApp } from "@/modules/delivery-apps/gp";
 import { addCashNote, CASH_NOTES, cashShortfall } from "@/modules/pos/cash-received";
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, type KeyboardEvent, type ReactNode, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -3297,6 +3297,9 @@ function PaymentPanel({
   const receivedNum = parseFloat(received) || 0;
   // บิลแอปที่ไรเดอร์จ่ายสด: เศษต่างไม่ถึง 1 บาทรับตามจริง ไม่ทอน/ไม่เตือนขาด
   const riderRounding = method === "cash" && cart.deliveryGp ? cashRoundingBaht(receivedNum, cart.total) : 0;
+  const riderHint = method === "cash" && cart.deliveryGp
+    ? riderCashHint(received.trim() === "" ? null : Math.round(receivedNum * 100), Math.round(cart.total * 100))
+    : null;
   const change = method === "cash" && received.trim() !== "" && !riderRounding ? receivedNum - cart.total : null;
   const shortfall = method === "cash" && !riderRounding ? cashShortfall(received, cart.total) : null;
   const zeroTotalPass = cart.total === 0 && cartHasPassItems(cart);
@@ -3580,6 +3583,11 @@ function PaymentPanel({
             {change !== null && change >= 0 && (
               <p className="text-sm font-semibold text-green-700 text-center">
                 {changeStr(receivedNum, cart.total)}
+              </p>
+            )}
+            {riderHint && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800" role="status">
+                {riderHint}
               </p>
             )}
             {riderRounding !== 0 && (

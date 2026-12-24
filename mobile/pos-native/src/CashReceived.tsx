@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CASH_NOTES, addCashNote, bahtText, cashShortfall } from './domain/cash-received';
-import { cashRoundingSatang } from './domain/delivery-gp';
+import { cashRoundingSatang, riderCashHint } from './domain/delivery-gp';
 import { parseBaht } from './domain/parity';
 import { money, ui } from './ParityUi';
 import { theme } from './theme';
@@ -15,6 +15,7 @@ export function CashReceived({ label, value, totalSatang, disabled = false, allo
   const set = (next: string, isExact = false) => { setExact(isExact); onChange(next); };
   const amount = parseBaht(value);
   const rounding = allowRounding && amount !== null ? cashRoundingSatang(amount, totalSatang) : 0;
+  const hint = allowRounding ? riderCashHint(amount, totalSatang) : null;
   const short = rounding ? null : cashShortfall(value, totalSatang);
   const key = (text: string, accessibilityLabel: string, onPress: () => void, off = false) => <Pressable key={text} accessibilityRole="button" accessibilityLabel={accessibilityLabel} disabled={disabled || off} onPress={onPress} style={({ pressed }) => [st.key, (disabled || off) && { opacity: .4 }, pressed && { opacity: .7 }]}><Text style={st.keyText}>{text}</Text></Pressable>;
   return <View style={{ gap: 10 }}>
@@ -25,6 +26,7 @@ export function CashReceived({ label, value, totalSatang, disabled = false, allo
       {key('พอดี', 'รับเงินพอดียอด', () => set(bahtText(totalSatang), true))}
       {key('ล้าง', 'ล้างเงินที่รับมา', () => set(''), value === '')}
     </View>
+    {hint && <Text accessibilityRole="alert" style={st.hint}>{hint}</Text>}
     {rounding
       ? <Text accessibilityRole="alert" style={ui.section}>รับจริง {money(amount!)} {rounding > 0 ? 'เกิน' : 'ขาด'}เศษ {money(Math.abs(rounding))} · ไม่ต้องทอน</Text>
       : short !== null
@@ -35,6 +37,7 @@ export function CashReceived({ label, value, totalSatang, disabled = false, allo
 
 const st = StyleSheet.create({
   label: { color: theme.text, fontWeight: '600' },
+  hint: { color: theme.warning, fontWeight: '600', lineHeight: 21 },
   keys: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   key: { minHeight: 48, minWidth: 72, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.surface, alignItems: 'center', justifyContent: 'center' },
   keyText: { color: theme.text, fontSize: 15, fontWeight: '600' },

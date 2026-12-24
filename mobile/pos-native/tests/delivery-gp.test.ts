@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { cashRoundingSatang as webRounding, percentOfSatang } from '../../../src/modules/delivery-apps/gp';
-import { cashRoundingSatang, gpSatang } from '../src/domain/delivery-gp';
+import { cashRoundingSatang as webRounding, percentOfSatang, riderCashHint as webHint } from '../../../src/modules/delivery-apps/gp';
+import { cashRoundingSatang, gpSatang, riderCashHint } from '../src/domain/delivery-gp';
 import { confirmedSale, salesFingerprint } from '../src/domain/sales';
 import { emptyDraft } from '../src/domain/cart';
 
@@ -12,6 +12,15 @@ it('ค่า GP ในแอปตรงกับเว็บทุกสตา
 it('เศษเงินสดของไรเดอร์: ต่างไม่ถึง 1 บาทรับตามจริง กติกาเดียวกับเว็บ', () => {
   expect([4600, 4500, 4659, 4660, 4460, 0].map(received => cashRoundingSatang(received, 4560))).toEqual([40, -60, 99, 0, 0, 0]);
   for (let received = 0; received < 9000; received += 7) expect(cashRoundingSatang(received, 4560)).toBe(webRounding(received, 4560));
+});
+
+it('คำเตือนเศษสตางค์ที่ช่องรับเงินตรงกับเว็บทุกตัวอักษร', () => {
+  expect(riderCashHint(10000, 4560)).toBe('ถ้าทอน ฿54 ถ้วน ให้ใส่ ฿46 ไม่ใช่ ฿100 (ใส่ ฿100 ระบบจะคิดเงินทอน ฿54.40)');
+  expect(riderCashHint(4600, 4560)).toBeNull();
+  for (const total of [4500, 4560, 23940, 123940]) {
+    expect(riderCashHint(null, total)).toBe(webHint(null, total));
+    for (let received = 0; received < 200000; received += 170) expect(riderCashHint(received, total)).toBe(webHint(received, total));
+  }
 });
 
 it('รับเงินได้เมื่อเซิร์ฟเวอร์ยืนยันแอปเดียวกับที่เลือกเท่านั้น', () => {

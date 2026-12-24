@@ -1,8 +1,9 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { addToCart, applyDeliveryGp, applyDiscount, emptyCart, updateQuantity } from "@/modules/pos/cart";
 import { buildTrustedCartFromCatalog } from "@/modules/pos/server-cart";
 import { posPaymentLabel } from "@/modules/pos/payment-label";
-import { deliveryGpNote, parseDeliveryAppInput, percentOfBaht } from "@/modules/delivery-apps/gp";
+import { cashRoundingSatang, deliveryGpNote, parseDeliveryAppInput, percentOfBaht, riderCashHint } from "@/modules/delivery-apps/gp";
 import { deliveryCartConflict } from "@/modules/delivery-apps/repository";
 import type { Product } from "@/modules/catalog/types";
 
@@ -65,5 +66,42 @@ describe("ปุ่มหักค่า GP แอปเดลิเวอรี
     expect(deliveryGpNote({ name: "LINE MAN", gpPercent: 32.1 })).toBe("GP LINE MAN 32.1%");
     expect(posPaymentLabel({ method: "other", reference: "DELIVERY:Foodman" })).toBe("Foodman โอนให้ร้าน");
     expect(posPaymentLabel({ method: "cash", reference: null })).toBe("เงินสด");
+  });
+});
+
+describe("คำเตือนช่องรับเงินเมื่อบิลไรเดอร์จ่ายสดมีเศษสตางค์", () => {
+  it("ยังไม่กรอก ใส่พอดียอด หรือใส่ขาด: บอกยอดที่ต้องใส่พร้อมตัวอย่าง", () => {
+    const hint = "บิลมีเศษสตางค์ ให้ใส่เงินที่ร้านได้จริงหลังทอน: ไรเดอร์ให้ ฿46 ใส่ ฿46 · ให้ ฿100 แล้วทอน ฿54 ถ้วน ใส่ ฿46 ไม่ใช่ ฿100";
+    for (const received of [null, 4560, 4000]) expect(riderCashHint(received, 4560)).toBe(hint);
+    expect(riderCashHint(null, 123940)).toContain("ให้ ฿1,300 แล้วทอน ฿60 ถ้วน ใส่ ฿1,240");
+  });
+
+  it("ใส่ 100 บนบิล 45.60: บอกให้ใส่ 46 ถ้าทอน 54 ถ้วน", () => {
+    expect(riderCashHint(10000, 4560)).toBe("ถ้าทอน ฿54 ถ้วน ให้ใส่ ฿46 ไม่ใช่ ฿100 (ใส่ ฿100 ระบบจะคิดเงินทอน ฿54.40)");
+  });
+
+  it("ไม่เตือนเมื่อบิลลงตัว ใส่ 46/45 แล้ว หรือเงินทอนเป็นบาทถ้วน", () => {
+    expect(riderCashHint(null, 4500)).toBeNull();
+    expect(riderCashHint(10000, 4500)).toBeNull();
+    for (const received of [4600, 4500, 10060]) expect(riderCashHint(received, 4560)).toBeNull();
+  });
+
+  it("ยอดที่แนะนำต้องเข้ากติการับตามจริงเสมอ", () => {
+    for (let total = 101; total < 30000; total += 37) {
+      for (const received of [10000, 50000, 100000]) {
+        const advised = riderCashHint(received, total)?.match(/^ถ้าทอน .* ให้ใส่ ฿([\d,.]+) ไม่ใช่/)?.[1];
+        if (advised) expect(cashRoundingSatang(Math.round(Number(advised.replace(/,/g, "")) * 100), total)).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("หน้าจอเว็บและแอปแสดงคำเตือนเฉพาะบิลแอปที่ไรเดอร์จ่ายสด", () => {
+    const web = readFileSync("src/app/pos/PosTerminal.tsx", "utf8");
+    expect(web).toMatch(/const riderHint = method === "cash" && cart\.deliveryGp\s+\? riderCashHint\(/);
+    expect(web).toMatch(/\{riderHint && \(\s+<p[^>]+role="status">\s+\{riderHint\}/);
+    const field = readFileSync("mobile/pos-native/src/CashReceived.tsx", "utf8");
+    expect(field).toContain("const hint = allowRounding ? riderCashHint(amount, totalSatang) : null;");
+    expect(field).toMatch(/\{hint && <Text[^>]+>\{hint\}<\/Text>\}/);
+    expect(readFileSync("mobile/pos-native/App.tsx", "utf8")).toContain("allowRounding={!!gpApp}");
   });
 });
