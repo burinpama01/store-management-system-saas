@@ -199,6 +199,7 @@ describe("reports repository dashboard behavior", () => {
     );
     const itemsQuery = chainResult({ data: [], error: null }, ["range"]);
     const client = {
+      rpc: vi.fn(async () => ({ data: [], error: null })),
       from: vi.fn((table: string) => {
         if (table === "orders") return paidOrdersQuery;
         if (table === "payments") return paymentsQuery;
@@ -239,6 +240,7 @@ describe("reports repository dashboard behavior", () => {
     paymentsQuery.eq = vi.fn(() => (paymentsQuery.eq.mock.calls.length % 2 === 0 ? Promise.resolve({ data: [], error: null }) : paymentsQuery));
     const itemsQuery = chainResult({ data: [], error: null }, ["range"]);
     const client = {
+      rpc: vi.fn(async () => ({ data: [], error: null })),
       from: vi.fn((table: string) => {
         if (table === "orders") return ordersQuery;
         if (table === "payments") return paymentsQuery;

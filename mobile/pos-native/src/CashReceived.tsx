@@ -1,19 +1,21 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CASH_NOTES, addCashNote, bahtText, cashShortfall } from './domain/cash-received';
+import { cashRoundingSatang } from './domain/delivery-gp';
 import { parseBaht } from './domain/parity';
 import { money, ui } from './ParityUi';
 import { theme } from './theme';
 
-type Props = { label: string; value: string; totalSatang: number; disabled?: boolean; onChange: (value: string) => void };
+type Props = { label: string; value: string; totalSatang: number; disabled?: boolean; /** บิลแอปเดลิเวอรี: เศษต่างไม่ถึง 1 บาทรับตามจริง */ allowRounding?: boolean; onChange: (value: string) => void };
 
 /** ช่องรับเงินสด: พิมพ์เอง หรือกดธนบัตรทีละใบ / พอดี / ล้าง พร้อมบอกเงินทอนหรือยอดที่ยังขาด */
-export function CashReceived({ label, value, totalSatang, disabled = false, onChange }: Props) {
+export function CashReceived({ label, value, totalSatang, disabled = false, allowRounding = false, onChange }: Props) {
   // หน้ารับชำระเติมยอดพอดีไว้ให้ก่อน — กดธนบัตรใบแรกต้องเริ่มนับใหม่ ไม่ใช่บวกทับยอดพอดี
   const [exact, setExact] = useState(() => parseBaht(value) === totalSatang);
   const set = (next: string, isExact = false) => { setExact(isExact); onChange(next); };
   const amount = parseBaht(value);
-  const short = cashShortfall(value, totalSatang);
+  const rounding = allowRounding && amount !== null ? cashRoundingSatang(amount, totalSatang) : 0;
+  const short = rounding ? null : cashShortfall(value, totalSatang);
   const key = (text: string, accessibilityLabel: string, onPress: () => void, off = false) => <Pressable key={text} accessibilityRole="button" accessibilityLabel={accessibilityLabel} disabled={disabled || off} onPress={onPress} style={({ pressed }) => [st.key, (disabled || off) && { opacity: .4 }, pressed && { opacity: .7 }]}><Text style={st.keyText}>{text}</Text></Pressable>;
   return <View style={{ gap: 10 }}>
     <Text style={st.label}>เงินที่รับมา</Text>
@@ -23,7 +25,9 @@ export function CashReceived({ label, value, totalSatang, disabled = false, onCh
       {key('พอดี', 'รับเงินพอดียอด', () => set(bahtText(totalSatang), true))}
       {key('ล้าง', 'ล้างเงินที่รับมา', () => set(''), value === '')}
     </View>
-    {short !== null
+    {rounding
+      ? <Text accessibilityRole="alert" style={ui.section}>รับจริง {money(amount!)} {rounding > 0 ? 'เกิน' : 'ขาด'}เศษ {money(Math.abs(rounding))} · ไม่ต้องทอน</Text>
+      : short !== null
       ? <Text accessibilityRole="alert" style={[ui.section, { color: theme.danger }]}>รับเงินไม่พอ ขาด {money(short)}</Text>
       : <Text style={ui.section}>เงินทอน {amount === null ? '—' : money(amount - totalSatang)}</Text>}
   </View>;

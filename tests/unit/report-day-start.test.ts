@@ -47,7 +47,7 @@ function client(tables: Record<string, unknown[]>) {
     }
     return builder;
   };
-  vi.doMock("@/server/integrations/supabase/server", () => ({ createSupabaseServerClient: async () => ({ from }) }));
+  vi.doMock("@/server/integrations/supabase/server", () => ({ createSupabaseServerClient: async () => ({ from, rpc: async () => ({ data: [], error: null }) }) }));
   return calls;
 }
 

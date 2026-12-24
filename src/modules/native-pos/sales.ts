@@ -1,13 +1,36 @@
 import { evaluatePosCouponAction } from '@/app/pos/actions';
 import { requireFeature } from '@/modules/auth/guards';
 import { getCustomerById } from '@/modules/customers/repository';
+import { applyDeliveryGp } from '@/modules/pos/cart';
+import { deliveryCartConflict, listDeliveryApps } from '@/modules/delivery-apps/repository';
 import type { Cart } from '@/modules/pos/types';
 import type { NativeSalesInput, NativeSaleQuote } from './contracts';
 import { satang } from './catalog';
 import { cartHasPassItems } from '@/modules/prepaid-passes/rules';
 
+/** บิลที่กดปุ่มแอปเดลิเวอรี: ค่า GP คิดที่เซิร์ฟเวอร์จาก % ที่ร้านตั้ง ใช้ร่วมกับส่วนลดอื่น/คูปอง/แพ็กไม่ได้ */
+async function quoteDeliverySale(original: Cart, input: NativeSalesInput, canDiscount: boolean): Promise<{ cart: Cart; quote: NativeSaleQuote }> {
+  if (!canDiscount) throw new Error('ไม่มีสิทธิ์ลดราคา');
+  if (input.manualDiscountSatang) throw new Error('บิลแอปเดลิเวอรีใช้ส่วนลดท้ายบิลร่วมไม่ได้');
+  const conflict = deliveryCartConflict(original, { couponCode: input.couponCode });
+  if (conflict) throw new Error(conflict);
+  if (input.customerId) {
+    await requireFeature('loyaltyPoints');
+    const customer = await getCustomerById(original.storeId, input.customerId);
+    if (customer.error || !customer.data || customer.data.storeId !== original.storeId || !customer.data.isActive) throw new Error('ลูกค้าไม่พร้อมใช้งานในร้านนี้');
+  }
+  const apps = await listDeliveryApps(original.storeId);
+  if (apps.error) throw new Error(apps.error);
+  const app = apps.data.find(item => item.id === input.deliveryAppId);
+  if (!app) throw new Error('แอปเดลิเวอรีนี้ถูกปิดใช้แล้ว กรุณาเลือกใหม่');
+  const cart = applyDeliveryGp(original, app);
+  if (!cart.deliveryGp) throw new Error('ยอดบิลน้อยเกินกว่าจะหักค่า GP ได้');
+  return { cart, quote: { subtotalSatang: satang(cart.subtotal), manualDiscountSatang: satang(cart.discount), couponDiscountSatang: 0, totalSatang: satang(cart.total), couponCode: null, deliveryAppId: app.id } };
+}
+
 /** Preview only: checkout and its SQL transaction independently revalidate. */
 export async function quoteNativeSale(original: Cart, input: NativeSalesInput, canDiscount: boolean): Promise<{ cart: Cart; quote: NativeSaleQuote }> {
+  if (input.deliveryAppId) return quoteDeliverySale(original, input, canDiscount);
   const manual = input.manualDiscountSatang ?? 0;
   if (!Number.isSafeInteger(manual) || manual < 0 || manual > satang(original.subtotal)) throw new Error('ส่วนลดไม่ถูกต้อง');
   if (manual > 0 && !canDiscount) throw new Error('ไม่มีสิทธิ์ลดราคา');

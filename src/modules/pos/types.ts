@@ -75,6 +75,8 @@ export interface Cart {
   discountType?: DiscountType;
   discountValue?: number;
   discountNote?: string;
+  /** กดปุ่มแอปเดลิเวอรี: ส่วนลดท้ายบิลใบนี้คือค่า GP ของแอป (เซิร์ฟเวอร์ตรวจ % กับที่ร้านตั้งอีกครั้ง) */
+  deliveryGp?: { appId: string; name: string };
   total: number;
 }
 

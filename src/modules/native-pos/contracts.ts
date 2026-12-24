@@ -36,19 +36,22 @@ export interface NativeCheckoutInput {
   operationId: string;
   expectedTotalSatang: number;
   lines: Pick<NativeLine, 'productId' | 'variantId' | 'optionIds' | 'quantity' | 'note' | 'passId'>[];
-  method: 'cash' | 'bank_transfer' | 'beam' | 'qr_promptpay';
+  /** delivery_app = แอปเดลิเวอรีโอนให้ร้านทีหลัง (ต้องมี deliveryAppId) */
+  method: 'cash' | 'bank_transfer' | 'beam' | 'qr_promptpay' | 'delivery_app';
   gatewayPaymentId?: string;
   receivedSatang: number;
   customerId?: string | null;
   couponCode?: string | null;
   manualDiscountSatang?: number;
   memberVerificationId?: string | null;
+  deliveryAppId?: string | null;
 }
 export interface NativeCustomer { id: string; name: string; phoneHint: string }
 export type NativeBeamStatus = 'CREATED' | 'PENDING' | 'REQUIRES_ACTION' | 'PROCESSING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'CANCELLED' | 'REFUND_PENDING' | 'REFUND_SUCCEEDED' | 'REFUND_FAILED' | 'LATE_PAID' | 'REVIEW_REQUIRED';
 export interface NativeBeamQr { gatewayPaymentId: string; totalSatang: number; status: NativeBeamStatus; imageUri: string | null; expiresAt: string | null }
-export interface NativeSalesInput { customerId?: string | null; couponCode?: string | null; manualDiscountSatang?: number; memberVerificationId?: string | null }
-export interface NativeSaleQuote { subtotalSatang: number; manualDiscountSatang: number; couponDiscountSatang: number; totalSatang: number; couponCode: string | null }
+export interface NativeSalesInput { customerId?: string | null; couponCode?: string | null; manualDiscountSatang?: number; memberVerificationId?: string | null; /** ปุ่มแอปเดลิเวอรี — ใช้แทนส่วนลดท้ายบิล เซิร์ฟเวอร์คิดค่า GP เอง */ deliveryAppId?: string | null }
+export interface NativeDeliveryApp { id: string; name: string; gpPercent: number }
+export interface NativeSaleQuote { subtotalSatang: number; manualDiscountSatang: number; couponDiscountSatang: number; totalSatang: number; couponCode: string | null; /** บิลแอปเดลิเวอรี: manualDiscountSatang คือค่า GP */ deliveryAppId?: string | null }
 export interface NativeCheckoutResult {
   outcome?: 'paid' | 'closed';
   closedStatus?: 'cancelled' | 'voided' | 'refunded';

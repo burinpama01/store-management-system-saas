@@ -56,7 +56,7 @@ export function ReportsManager({
   const [localFrom, setLocalFrom] = useState(dateFrom);
   const [localTo, setLocalTo] = useState(dateTo);
 
-  const { salesSummary, paymentMethods, topProducts, dailySales } = reportData;
+  const { salesSummary, paymentMethods, topProducts, dailySales, deliveryGp } = reportData;
 
   function applyFilters() {
     const params = new URLSearchParams({ dateFrom: localFrom, dateTo: localTo });
@@ -73,6 +73,15 @@ export function ReportsManager({
       rows.push(`ช่องทางขาย,QR — ในนั้นเป็นบิลรวมโต๊ะ,${salesSummary.tableBillCount},${salesSummary.tableBillRevenue}`);
     }
     rows.push(`ช่องทางขาย,เดลิเวอรี (JDC),${salesSummary.deliveryOrderCount},${salesSummary.deliveryRevenue}`);
+    for (const g of deliveryGp) {
+      const name = g.appName.replace(/,/g, " ");
+      rows.push(`แอปเดลิเวอรี,${name} — ยอดก่อนหัก GP,${g.orderCount},${g.grossAmount}`);
+      rows.push(`แอปเดลิเวอรี,${name} — ค่า GP,${g.orderCount},${g.gpAmount}`);
+      rows.push(`แอปเดลิเวอรี,${name} — ร้านได้รับ,${g.orderCount},${g.netAmount}`);
+      rows.push(`แอปเดลิเวอรี,${name} — ไรเดอร์จ่ายสดจริง,,${g.cashAmount}`);
+      rows.push(`แอปเดลิเวอรี,${name} — ส่วนต่างเศษเงินสด,,${g.cashRounding}`);
+      rows.push(`แอปเดลิเวอรี,${name} — แอปโอนให้ร้าน,,${g.appTransferAmount}`);
+    }
     for (const m of paymentMethods) rows.push(`ช่องทางชำระเงิน,${m.method},${m.count},${m.totalAmount}`);
     for (const d of dailySales) rows.push(`รายวัน,${d.date},${d.orderCount},${d.revenue}`);
     for (const p of topProducts) rows.push(`สินค้าขายดี,${p.productName.replace(/,/g, " ")},${p.quantitySold},${p.revenue}`);
@@ -222,6 +231,44 @@ export function ReportsManager({
           )}
         </Section>
       </div>
+
+      {deliveryGp.length > 0 && (
+        <Section title="แอปเดลิเวอรี (หักค่า GP)">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="ตารางแอปเดลิเวอรี">
+            <table className="min-w-[820px] w-full text-sm">
+              <thead className="bg-[var(--color-surface-muted)] text-xs font-bold text-[var(--color-text-secondary)]">
+                <tr>
+                  <th className="px-3 py-2 text-left">แอป</th>
+                  <th className="px-3 py-2 text-right">บิล</th>
+                  <th className="px-3 py-2 text-right">ยอดก่อนหัก</th>
+                  <th className="px-3 py-2 text-right">ค่า GP</th>
+                  <th className="px-3 py-2 text-right">ร้านได้รับ</th>
+                  <th className="px-3 py-2 text-right">ไรเดอร์จ่ายสดจริง</th>
+                  <th className="px-3 py-2 text-right">ส่วนต่างเศษ</th>
+                  <th className="px-3 py-2 text-right">แอปโอนให้ร้าน</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--color-border)] tabular-nums">
+                {deliveryGp.map((g) => (
+                  <tr key={`${g.appId}:${g.appName}`}>
+                    <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">{g.appName}</td>
+                    <td className="px-3 py-2 text-right">{g.orderCount}</td>
+                    <td className="px-3 py-2 text-right">฿{fmt(g.grossAmount)}</td>
+                    <td className="px-3 py-2 text-right text-red-700">-฿{fmt(g.gpAmount)}</td>
+                    <td className="px-3 py-2 text-right font-semibold">฿{fmt(g.netAmount)}</td>
+                    <td className="px-3 py-2 text-right">฿{fmt(g.cashAmount)}</td>
+                    <td className="px-3 py-2 text-right">{g.cashRounding > 0 ? "+" : g.cashRounding < 0 ? "-" : ""}฿{fmt(Math.abs(g.cashRounding))}</td>
+                    <td className="px-3 py-2 text-right">฿{fmt(g.appTransferAmount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="px-3 py-2 text-xs text-[var(--color-text-muted)]">
+            ยอดขายรวมด้านบนนับเฉพาะ “ร้านได้รับ” (หลังหัก GP แล้ว) · “ส่วนต่างเศษ” คือเงินสดที่ไรเดอร์ปัดขึ้น (+) หรือปัดลง (-) ไม่นับเป็นยอดขาย · ช่อง “แอปโอนให้ร้าน” ใช้เทียบกับยอดที่แอปโอนเข้าบัญชีจริง
+          </p>
+        </Section>
+      )}
 
       {branchReportingEnabled ? (
         <Section title="รายงานแยกสาขา">

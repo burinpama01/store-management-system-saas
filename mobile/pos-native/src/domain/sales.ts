@@ -2,7 +2,7 @@ import type { NativeSalesInput, NativeSaleQuote } from '../../../../src/modules/
 import type { Draft } from './cart';
 export type ConfirmedSale = { fingerprint: string; quote: NativeSaleQuote };
 export function salesFingerprint(cart: Draft, selection: NativeSalesInput) {
-  return JSON.stringify([cart.storeId, cart.userId, cart.revision, cart.lines, selection.customerId ?? null, selection.couponCode?.trim() || null, selection.manualDiscountSatang ?? 0]);
+  return JSON.stringify([cart.storeId, cart.userId, cart.revision, cart.lines, selection.customerId ?? null, selection.couponCode?.trim() || null, selection.manualDiscountSatang ?? 0, selection.deliveryAppId ?? null]);
 }
 export function salesAmount(value: string): number {
   if (!/^\d+(\.\d{1,2})?$/.test(value)) throw new Error('กรอกจำนวนเงินทศนิยมไม่เกิน 2 ตำแหน่ง');
@@ -15,6 +15,8 @@ export function confirmedSale(cart: Draft, selection: NativeSalesInput, snapshot
   const q = snapshot.quote;
   if (![q.subtotalSatang,q.manualDiscountSatang,q.couponDiscountSatang,q.totalSatang].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 10000000000)
     || q.subtotalSatang - q.manualDiscountSatang - q.couponDiscountSatang !== q.totalSatang || q.totalSatang <= 0
-    || q.manualDiscountSatang !== (selection.manualDiscountSatang ?? 0)) throw new Error('ผลตรวจยอดไม่ถูกต้อง กรุณาตรวจยอดใหม่');
+    // บิลแอปเดลิเวอรี: ส่วนลดคือค่า GP ที่เซิร์ฟเวอร์คิด จึงเทียบว่าเป็นแอปเดียวกันแทนเทียบยอด
+    || (q.deliveryAppId ?? null) !== (selection.deliveryAppId ?? null)
+    || (!selection.deliveryAppId && q.manualDiscountSatang !== (selection.manualDiscountSatang ?? 0))) throw new Error('ผลตรวจยอดไม่ถูกต้อง กรุณาตรวจยอดใหม่');
   return q;
 }
