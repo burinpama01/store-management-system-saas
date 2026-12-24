@@ -88,13 +88,15 @@ export function VoiceStandbyControl({ state, onToggle, className }: VoiceStandby
         // live region แยกจาก transcript — อ่านเฉพาะ "สถานะ" ไม่ใช่คำพูดของผู้ใช้
         role="status"
         aria-live="polite"
-        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-sm font-bold"
+        title={status.hint}
+        className="inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-sm font-bold"
         style={{ color: status.color, backgroundColor: status.background, borderColor: status.border }}
       >
         {/* ไอคอนเป็นการตกแต่ง — ข้อความคือสิ่งที่ screen reader ต้องได้ยิน */}
         <span aria-hidden="true">{status.icon}</span>
         <span>{status.label}</span>
-        <span className="hidden font-normal opacity-80 lg:inline">· {status.hint}</span>
+        {/* คำใบ้ยาวราว 275px — โชว์เฉพาะจอกว้างจริง ไม่งั้นเบียดปุ่มปิดรอบเงินสดบนโน้ตบุ๊ก */}
+        <span className="hidden font-normal opacity-80 min-[1920px]:inline">· {status.hint}</span>
       </span>
 
       {onToggle ? (

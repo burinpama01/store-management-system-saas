@@ -1041,11 +1041,12 @@ function CartPanel({
         <div className="flex items-center gap-1">
           <span className="shrink-0 text-sm font-semibold text-gray-800">ออร์เดอร์</span>
           {activeTicket && (
-            <span className="min-w-0 truncate text-[11px] text-amber-700">
+            <span className="min-w-0 shrink-[999] truncate text-[11px] text-amber-700">
               · แก้ {activeTicket.ticketNumber}
             </span>
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-1">
+          {/* ปกติแถวเดียว — ตัวเลขตั๋ว/บิลหลายหลักจนไม่พอ 320px ให้ขึ้นแถวใหม่ ไม่ใช่ล้นขอบจอ */}
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
             <button
               type="button"
               onClick={onOpenTickets}
@@ -6346,8 +6347,9 @@ export function PosTerminal({
   const posActionButtons = (
     <>
       {/* มือถือ: ซ่อนป้าย "เชื่อมต่อปกติ" ให้หัวจอเหลือแถวเดียว — ตอนออฟไลน์ ConnectionBadge
-          ไม่ใช้ className นี้ จึงโชว์ "ออฟไลน์ — บันทึกไม่ได้" เสมอทุกขนาดจอ */}
-      <ConnectionBadge className="hidden sm:inline-flex" />
+          ไม่ใช้ className นี้ จึงโชว์ "ออฟไลน์ — บันทึกไม่ได้" เสมอทุกขนาดจอ
+          ใน shell รวม จอโน้ตบุ๊กก็ซ่อนด้วย เพราะที่บนแถบหัวต้องเหลือให้ปุ่มปิดรอบเงินสด */}
+      <ConnectionBadge className={topbarHost ? "hidden 2xl:inline-flex" : "hidden sm:inline-flex"} />
       {/* ใน POS รวม ปุ่มโต๊ะอยู่บนแถบหัวของ shell แล้ว (คุมทั้งผังโต๊ะ/ครัว/บิล)
           ที่นี่จึงแสดงเฉพาะตอนเปิด POS เดี่ยวที่ไม่มี shell */}
       {topbarHost ? null : (
@@ -6378,8 +6380,9 @@ export function PosTerminal({
         aria-label="เชื่อมต่อเครื่องพิมพ์"
         title="เชื่อมต่อเครื่องพิมพ์"
       >
-        <span className="sm:hidden" aria-hidden="true">🖨️</span>
-        <span className="hidden sm:inline">เชื่อมต่อเครื่องพิมพ์</span>
+        {/* จอโน้ตบุ๊กเหลือแค่ไอคอน (ชื่อเต็มอยู่ใน title/aria-label) — ปุ่มนี้ไม่ได้กดทุกรอบ */}
+        <span className={topbarHost ? "2xl:hidden" : "sm:hidden"} aria-hidden="true">🖨️</span>
+        <span className={topbarHost ? "hidden 2xl:inline" : "hidden sm:inline"}>เชื่อมต่อเครื่องพิมพ์</span>
       </button>
       {exitHref ? (
         <a href={exitHref} className="btn-secondary min-h-11 shrink-0 px-3 text-xs" aria-label="กลับ">
@@ -6400,7 +6403,7 @@ export function PosTerminal({
   const posActions = topbarHost
     ? createPortal(posActionButtons, topbarHost)
     : (
-      <header className="topbar h-auto min-h-16 flex-nowrap justify-end overflow-x-auto">
+      <header className="topbar h-auto min-h-16 flex-nowrap justify-end-safe overflow-x-auto">
         {posActionButtons}
       </header>
     );
