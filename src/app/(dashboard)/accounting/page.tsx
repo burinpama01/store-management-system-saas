@@ -7,6 +7,7 @@ import {
 } from "@/modules/accounting/repository";
 import { listCashSessions, getCurrentCashDrawer } from "@/modules/cashflow/repository";
 import { getStore } from "@/modules/stores/repository";
+import { getPurchaseSubmitAccess } from "@/modules/purchasing/access";
 import { AccountingManager } from "./AccountingManager";
 import { CashSessionsHistory } from "./CashSessionsHistory";
 import { pageMetadata } from "@/shared/navigation/page-titles";
@@ -37,7 +38,7 @@ export default async function AccountingPage({
   const typeFilter = validTypes.includes(params.type ?? "") ? params.type : "all";
   const page = Math.max(1, parseInt(params.page ?? "1") || 1);
 
-  const [txRes, catsRes, summary, cashBalance, cashSessionsRes, storeRes] = await Promise.all([
+  const [txRes, catsRes, summary, cashBalance, cashSessionsRes, storeRes, billAccess] = await Promise.all([
     listTransactions(ctx.storeId, {
       dateFrom,
       dateTo,
@@ -50,6 +51,7 @@ export default async function AccountingPage({
     getCurrentCashDrawer(ctx.storeId),
     listCashSessions(ctx.storeId, { limit: 30 }),
     getStore(ctx.storeId),
+    getPurchaseSubmitAccess(),
   ]);
 
   const currency = storeRes.data?.currencyCode ?? "THB";
@@ -58,6 +60,8 @@ export default async function AccountingPage({
     <>
       <AccountingManager
         storeId={ctx.storeId}
+        canAttachBill={billAccess.decision.allowed}
+        billsRequired={billAccess.decision.allowed && billAccess.decision.expenseMode}
         canManage={canManageCashflow}
         canRecord={resolved.can("cashflow.record")}
         canViewTotals={resolved.can("reports.view")}

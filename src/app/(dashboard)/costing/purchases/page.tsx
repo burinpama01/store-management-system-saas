@@ -1,7 +1,9 @@
 import { getInventoryAccess } from "@/modules/inventory/access";
 import { listInventoryItems, listSuppliers } from "@/modules/inventory/repository";
-import { listExpenseCategories, listPurchaseBills } from "@/modules/purchasing/repository";
+import { isExpenseBillsEnabled, listExpenseCategories, listPurchaseBills, loadRememberedLines } from "@/modules/purchasing/repository";
 import { CostingHeader, CostingLocked } from "../CostingChrome";
+import { getStoreTaxProfile } from "@/modules/tax/repository";
+import { ExpenseBillsSwitch } from "./ExpenseBillsSwitch";
 import { PurchaseBillsManager } from "./PurchaseBillsManager";
 import { pageMetadata } from "@/shared/navigation/page-titles";
 
@@ -13,13 +15,16 @@ export default async function CostingPurchasesPage() {
   const { user, ctx, decision } = await getInventoryAccess();
   if (!decision.allowed) return <CostingLocked message={decision.message} />;
 
-  const [billsRes, itemsRes, suppliersRes, categoriesRes] = await Promise.all([
+  const [billsRes, itemsRes, suppliersRes, categoriesRes, rememberedRes, taxRes, expenseMode] = await Promise.all([
     listPurchaseBills(ctx.storeId),
     listInventoryItems(ctx.storeId),
     listSuppliers(ctx.storeId),
     listExpenseCategories(ctx.storeId),
+    loadRememberedLines(ctx.storeId),
+    getStoreTaxProfile(ctx.storeId),
+    isExpenseBillsEnabled(ctx.storeId),
   ]);
-  const error = billsRes.error ?? itemsRes.error ?? suppliersRes.error ?? categoriesRes.error;
+  const error = billsRes.error ?? itemsRes.error ?? suppliersRes.error ?? categoriesRes.error ?? rememberedRes.error ?? taxRes.error;
   if (error) return <CostingLocked message={error} />;
 
   return (
@@ -27,14 +32,19 @@ export default async function CostingPurchasesPage() {
       <CostingHeader
         active="/costing/purchases"
         title="บิลซื้อ"
-        description="บันทึกบิลซื้อ → รับเข้าคลัง + อัปเดตราคาซื้อ/ต้นทุนเฉลี่ย + ลงรายจ่าย · บิลเขียนมือ/บิลจากพนักงานต้องอนุมัติ · รูปบิลเก็บเป็นหลักฐานยื่นภาษี"
+        description="บันทึกบิลซื้อ → อัปเดตราคาซื้อ + ลงรายจ่าย (และรับเข้าคลังถ้าสาขานับสต็อก) · บิลเขียนมือ/บิลจากพนักงานต้องอนุมัติ · รูปบิลเก็บเป็นหลักฐานยื่นภาษี"
       />
+      <ExpenseBillsSwitch enabled={expenseMode} stockOn={decision.enabled} canToggle={decision.canToggle} />
       <PurchaseBillsManager
         bills={billsRes.data ?? []}
         items={(itemsRes.data ?? []).filter((i) => i.isActive)}
         suppliers={(suppliersRes.data ?? []).filter((s) => s.isActive)}
         categories={categoriesRes.data ?? []}
-        enabled={decision.enabled}
+        remembered={rememberedRes.data ?? []}
+        vatRegistered={taxRes.data?.vatRegistered === true}
+        enabled={decision.enabled || expenseMode}
+        stockOn={decision.enabled}
+        expenseMode={expenseMode}
         canEdit={decision.canEdit}
         role={ctx.role}
         userId={user.id}

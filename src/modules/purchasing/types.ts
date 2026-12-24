@@ -21,6 +21,12 @@ export const BILL_STATUS_LABELS: Record<BillStatus, string> = {
 
 export const MAX_BILL_IMAGES = 10;
 
+/** โหมดแนบบิลจากรายจ่าย: ไม่เกินยอดนี้ไม่บังคับรูป (ยังต้องเลือกวัตถุดิบ+จำนวน) */
+export const NO_PHOTO_LIMIT = 100;
+
+/** หมวดรายจ่ายที่ต้องลงผ่านบิลเมื่อเปิดโหมดแนบบิล — เงินออกทางเดียว ไม่ลงซ้ำ */
+export const INGREDIENT_EXPENSE_CATEGORIES: readonly string[] = ["วัตถุดิบ", "ซื้อวัตถุดิบ"];
+
 export interface PurchaseLineInput {
   ingredientId: string | null;
   expenseCategoryId: string | null;
@@ -29,6 +35,10 @@ export interface PurchaseLineInput {
   unitLabel: string | null;
   unitPrice: number;
   lineTotal: number;
+  /** จำนวน/หน่วยตามบิล + ขนาดบรรจุ (qty = billQty × packSize) · ไม่ส่ง = หน่วยบนบิลตรงกับหน่วยซื้อ */
+  billQty?: number;
+  billUnit?: string | null;
+  packSize?: number;
 }
 
 export interface PurchaseBillInput {
@@ -50,6 +60,7 @@ export interface PurchaseBillInput {
 }
 
 export interface PurchaseBillLine {
+  id: string;
   lineNo: number;
   ingredientId: string | null;
   expenseCategoryId: string | null;
@@ -58,6 +69,9 @@ export interface PurchaseBillLine {
   unitLabel: string | null;
   unitPrice: number;
   lineTotal: number;
+  billQty: number;
+  billUnit: string | null;
+  packSize: number;
 }
 
 export interface PurchaseBillImage {

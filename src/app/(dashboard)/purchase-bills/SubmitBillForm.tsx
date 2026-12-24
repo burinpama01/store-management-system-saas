@@ -1,8 +1,23 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { needsApproval } from "@/modules/purchasing/access-policy";
+import {
+  changeBillUnit,
+  checkBillLines,
+  chooseTarget,
+  countRepeatedLines,
+  emptyBillLine,
+  isBlankLine,
+  linesFromScan,
+  mergeScannedLines,
+  suggestLine,
+  toPurchaseLine,
+  type BillLineDraft,
+  type FormIngredient,
+} from "@/modules/purchasing/bill-draft";
+import { buildBillMemory, type RememberedLine } from "@/modules/purchasing/bill-match";
 import {
   BILL_STATUS_LABELS,
   EVIDENCE_KINDS,
@@ -12,25 +27,16 @@ import {
   type PayMethod,
   type PurchaseBill,
 } from "@/modules/purchasing/types";
-import { billTotals } from "@/modules/purchasing/validate";
+import { billTotals, photoRequired } from "@/modules/purchasing/validate";
 import { postPurchaseBillAction } from "../costing/purchase-actions";
+import { BillLineExtras, BillWarnings } from "../costing/purchases/BillLineExtras";
 import { BillPhotoPicker, type PickedPhoto } from "../costing/purchases/BillPhotoPicker";
-import { ScanBillButton, scanSummary } from "../costing/purchases/ScanBillButton";
+import { ScanBillButton, mergedScanNote } from "../costing/purchases/ScanBillButton";
 import type { ScannedBillDraft } from "@/modules/purchasing/bill-scan";
 
 const inputClass = "min-h-11 w-full rounded-lg border border-[var(--border)] bg-white px-3 text-[16px] text-[var(--ink)]";
 const money = (v: number) => v.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const n = (v: string) => (v.trim() === "" ? NaN : Number(v));
-
-interface LineDraft {
-  key: string;
-  target: string; // "i:<id>" | "c:<id>" | ""
-  rawName: string;
-  qty: string;
-  lineTotal: string;
-  issue?: boolean;
-}
-const emptyLine = (): LineDraft => ({ key: `l-${Math.random().toString(36).slice(2)}`, target: "", rawName: "", qty: "1", lineTotal: "" });
+const emptyLine = () => ({ ...emptyBillLine(), qty: "1" });
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
 const PAY_OPTIONS = [
   ["cash", "จ่ายเงินสดจากลิ้นชัก"],
@@ -41,20 +47,28 @@ const PAY_OPTIONS = [
 export function SubmitBillForm({
   ingredients,
   categories,
+  remembered,
+  stockOn,
+  expenseMode,
   myBills,
   role,
 }: {
-  ingredients: Array<{ id: string; name: string; purchaseUnit: string }>;
+  ingredients: FormIngredient[];
   categories: ExpenseCategory[];
+  remembered: RememberedLine[];
+  stockOn: boolean;
+  expenseMode: boolean;
   myBills: PurchaseBill[];
   role: string;
 }) {
   const router = useRouter();
   const [kind, setKind] = useState<EvidenceKind>("handwritten");
   const [supplierName, setSupplierName] = useState("");
+  const [matchedSupplier, setMatchedSupplier] = useState<{ id: string; name: string } | null>(null);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [billNo, setBillNo] = useState("");
   const [billDate, setBillDate] = useState(today());
-  const [lines, setLines] = useState<LineDraft[]>([emptyLine()]);
+  const [lines, setLines] = useState<BillLineDraft[]>([emptyLine()]);
   const [pay, setPay] = useState<"cash" | "transfer" | "unpaid">("cash");
   const [note, setNote] = useState("");
   const [photos, setPhotos] = useState<PickedPhoto[]>([]);
@@ -65,19 +79,15 @@ export function SubmitBillForm({
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
   const totals = billTotals(lines.map((l) => ({ lineTotal: Number(l.lineTotal) || 0 })), Number(discount) || 0, Number(vat) || 0);
-  const ingById = new Map(ingredients.map((i) => [i.id, i]));
+  const ingById = useMemo(() => new Map(ingredients.map((i) => [i.id, i])), [ingredients]);
+  const categoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
+  const memory = useMemo(() => buildBillMemory(remembered), [remembered]);
+  const needsPhoto = photoRequired({ expenseMode, kind, total: totals.total });
   const pendingApproval = needsApproval(role, kind);
 
-  function setLine(i: number, patch: Partial<LineDraft>) {
-    setLines((ls) =>
-      ls.map((l, j) => {
-        if (j !== i) return l;
-        const next = { ...l, ...patch, issue: false };
-        if ("target" in patch && next.target.startsWith("i:") && !next.rawName) next.rawName = ingById.get(next.target.slice(2))?.name ?? "";
-        return next;
-      }),
-    );
-  }
+  const supplier = supplierName.trim() || null;
+  const updateLine = (i: number, change: (l: BillLineDraft) => BillLineDraft) =>
+    setLines((ls) => ls.map((l, j) => (j === i ? { ...change(l), issue: false } : l)));
 
   function applyScan({ photo, draft, error }: { photo: PickedPhoto; draft: ScannedBillDraft | null; error: string | null }) {
     if (photo.id) setPhotos((ps) => (ps.some((p) => p.id === photo.id) ? ps : [...ps, photo]));
@@ -89,39 +99,39 @@ export function SubmitBillForm({
       setScanNote({ tone: "error", text: `AI: รูปนี้ไม่ใช่บิลซื้อ (${draft.notBillReason ?? "ไม่พบยอดเงิน"}) — รูปแนบไว้แล้ว กรอกเองได้` });
       return;
     }
+    const scanned = linesFromScan(draft, ingById, memory);
+    const merging = lines.some((l) => !isBlankLine(l));
+    const nextDiscount = merging ? Math.max(Number(discount) || 0, draft.discount) : draft.discount;
+    const nextVat = merging ? Math.max(Number(vat) || 0, draft.vatAmount) : draft.vatAmount;
     setSource("ai");
-    setKind(draft.evidenceKind);
-    setSupplierName(draft.supplierLabel ?? "");
-    setBillNo(draft.billNo ?? "");
-    if (draft.billDate) setBillDate(draft.billDate);
-    setDiscount(String(draft.discount));
-    setVat(String(draft.vatAmount));
+    setWarnings([]);
+    if (!merging) {
+      setKind(draft.evidenceKind);
+      setBillNo(draft.billNo ?? "");
+      if (draft.billDate) setBillDate(draft.billDate);
+    } else if (!billNo) setBillNo(draft.billNo ?? "");
+    if ((!merging || !supplierName.trim()) && draft.supplierLabel) {
+      setSupplierName(draft.supplierLabel);
+      setMatchedSupplier(draft.supplierId ? { id: draft.supplierId, name: draft.supplierLabel } : null);
+    }
+    setDiscount(String(nextDiscount));
+    setVat(String(nextVat));
     if (draft.paymentHint === "credit") setPay("unpaid");
-    setLines(
-      draft.lines.map((l) => ({
-        ...emptyLine(),
-        target: l.match.kind === "ingredient" ? `i:${l.match.id}` : l.match.kind === "category" ? `c:${l.match.id}` : "",
-        rawName: l.rawName,
-        qty: l.qty === null ? "" : String(l.qty),
-        lineTotal: l.lineTotal === null ? "" : String(l.lineTotal),
-        issue: l.issue,
-      })),
-    );
-    setScanNote(scanSummary(draft));
+    const merged = mergeScannedLines(lines, scanned);
+    setLines(merged);
+    setScanNote(mergedScanNote(draft, { merging, repeated: countRepeatedLines(lines, scanned), total: billTotals(merged.map((l) => ({ lineTotal: Number(l.lineTotal) || 0 })), nextDiscount, nextVat).total }));
   }
 
-  function submit() {
-    if (kind === "handwritten" && photos.length === 0) return setMessage({ tone: "error", text: "ถ่ายรูปบิลเขียนมือแนบอย่างน้อย 1 รูป" });
-    const filled = lines.filter((l) => l.target || l.rawName.trim() || l.lineTotal.trim());
-    for (const [i, l] of filled.entries()) {
-      if (!l.target) return setMessage({ tone: "error", text: `บรรทัด ${i + 1}: เลือกวัตถุดิบ หรือหมวดค่าใช้จ่าย` });
-      if (!(n(l.qty) > 0)) return setMessage({ tone: "error", text: `บรรทัด ${i + 1}: ใส่จำนวน` });
-      if (!(n(l.lineTotal) >= 0)) return setMessage({ tone: "error", text: `บรรทัด ${i + 1}: ใส่ยอดเงิน` });
-    }
+  function submit(confirmed: string[] = []) {
+    if (needsPhoto && photos.length === 0) return setMessage({ tone: "error", text: expenseMode ? "บิลเกิน 100 บาทต้องแนบรูปอย่างน้อย 1 รูป" : "ถ่ายรูปบิลเขียนมือแนบอย่างน้อย 1 รูป" });
+    const filled = lines.filter((l) => !isBlankLine(l));
+    const problem = checkBillLines(filled);
+    if (problem) return setMessage({ tone: "error", text: problem });
     setMessage(null);
+    setWarnings([]);
     startTransition(async () => {
       const result = await postPurchaseBillAction({
-        supplierId: null,
+        supplierId: matchedSupplier && matchedSupplier.name === supplierName ? matchedSupplier.id : null,
         supplierName: supplierName || null,
         billNo: billNo || null,
         billDate,
@@ -135,25 +145,16 @@ export function SubmitBillForm({
         note: note || null,
         source,
         imageIds: photos.map((p) => p.id),
-        lines: filled.map((l) => {
-          const ingId = l.target.startsWith("i:") ? l.target.slice(2) : null;
-          return {
-            ingredientId: ingId,
-            expenseCategoryId: l.target.startsWith("c:") ? l.target.slice(2) : null,
-            rawName: l.rawName,
-            qty: n(l.qty),
-            unitLabel: ingId ? ingById.get(ingId)?.purchaseUnit || null : null,
-            unitPrice: Math.round((n(l.lineTotal) / n(l.qty)) * 10000) / 10000,
-            lineTotal: n(l.lineTotal),
-          };
-        }),
-      });
+        lines: filled.map((l) => toPurchaseLine(l, ingById)),
+      }, confirmed);
       if (result.error) return setMessage({ tone: "error", text: result.error });
+      if (result.warnings) return setWarnings(result.warnings);
       setMessage({
         tone: "ok",
-        text: result.status === "pending" ? `ส่งบิล ${money(totals.total)} บาทแล้ว — รออนุมัติ` : `บันทึกบิล ${money(totals.total)} บาท และรับเข้าคลังแล้ว`,
+        text: result.status === "pending" ? `ส่งบิล ${money(totals.total)} บาทแล้ว — รออนุมัติ` : `บันทึกบิล ${money(totals.total)} บาท${stockOn ? " และรับเข้าคลังแล้ว" : " และอัปเดตราคาแล้ว"}`,
       });
       setSupplierName("");
+      setMatchedSupplier(null);
       setBillNo("");
       setLines([emptyLine()]);
       setNote("");
@@ -212,11 +213,12 @@ export function SubmitBillForm({
             return (
               <div
                 key={l.key}
-                className={`grid gap-2 rounded-lg border p-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_80px_110px_auto] ${l.issue ? "border-amber-400 bg-amber-50" : !l.target && source === "ai" ? "border-red-300" : "border-[var(--border)]"}`}
+                className={`space-y-2 rounded-lg border p-2 ${l.issue || l.needsConfirm ? "border-amber-400 bg-amber-50" : !l.target && source === "ai" ? "border-red-300" : "border-[var(--border)]"}`}
               >
-                <select aria-label="วัตถุดิบหรือหมวด" className={inputClass} value={l.target} onChange={(e) => setLine(i, { target: e.target.value })}>
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_80px_110px_auto]">
+                <select aria-label="วัตถุดิบหรือหมวด" className={inputClass} value={l.target} onChange={(e) => updateLine(i, (x) => chooseTarget(x, e.target.value, supplier, ingById, memory))}>
                   <option value="">เลือกวัตถุดิบ / หมวดค่าใช้จ่าย</option>
-                  <optgroup label="วัตถุดิบ (เข้าคลังเมื่ออนุมัติ)">
+                  <optgroup label={stockOn ? "วัตถุดิบ (เข้าคลังเมื่ออนุมัติ)" : "วัตถุดิบ (อัปเดตราคาเมื่ออนุมัติ)"}>
                     {ingredients.map((it) => (
                       <option key={it.id} value={`i:${it.id}`}>
                         {it.name}
@@ -230,12 +232,20 @@ export function SubmitBillForm({
                     ))}
                   </optgroup>
                 </select>
-                <input aria-label="ชื่อของ" className={inputClass} placeholder="ชื่อของในบิล" maxLength={200} value={l.rawName} onChange={(e) => setLine(i, { rawName: e.target.value })} />
-                <input aria-label="จำนวน" className={inputClass} inputMode="decimal" placeholder={ing?.purchaseUnit || "จำนวน"} value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} />
-                <input aria-label="ยอดเงิน" className={inputClass} inputMode="decimal" placeholder="บาท" value={l.lineTotal} onChange={(e) => setLine(i, { lineTotal: e.target.value })} />
+                <input aria-label="ชื่อของ" className={inputClass} placeholder="ชื่อของในบิล" maxLength={200} value={l.rawName} onChange={(e) => updateLine(i, (x) => ({ ...x, rawName: e.target.value }))} onBlur={() => setLines((ls) => ls.map((x, j) => (j === i ? suggestLine(x, supplier, ingById, categoryIds, memory) : x)))} />
+                <input aria-label="จำนวน" className={inputClass} inputMode="decimal" placeholder="จำนวน" value={l.qty} onChange={(e) => updateLine(i, (x) => ({ ...x, qty: e.target.value }))} />
+                <input aria-label="ยอดเงิน" className={inputClass} inputMode="decimal" placeholder="บาท" value={l.lineTotal} onChange={(e) => updateLine(i, (x) => ({ ...x, lineTotal: e.target.value }))} />
                 <button type="button" className="btn-secondary min-h-11 text-sm" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
                   ลบ
                 </button>
+                </div>
+                <BillLineExtras
+                  line={l}
+                  ingredient={ing}
+                  onUnitChange={(unit) => updateLine(i, (x) => changeBillUnit(x, unit, supplier, ingById, memory))}
+                  onPackChange={(packSize) => updateLine(i, (x) => ({ ...x, packSize }))}
+                  onConfirm={() => updateLine(i, (x) => ({ ...x, needsConfirm: false }))}
+                />
               </div>
             );
           })}
@@ -272,13 +282,14 @@ export function SubmitBillForm({
           <span className="text-[var(--muted)]">หมายเหตุ</span>
           <input className={inputClass} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
-        <BillPhotoPicker photos={photos} onChange={setPhotos} required={kind === "handwritten"} />
+        <BillPhotoPicker photos={photos} onChange={setPhotos} required={needsPhoto} />
         {pendingApproval && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            ต้องรออนุมัติ — ของเข้าคลังเมื่ออนุมัติแล้ว{pay === "cash" ? " · เงินสดตัดจากลิ้นชักทันทีที่ส่ง" : ""}
+            ต้องรออนุมัติ — {stockOn ? "ของเข้าคลัง" : "ราคาวัตถุดิบอัปเดต"}เมื่ออนุมัติแล้ว{pay === "cash" ? " · เงินสดตัดจากลิ้นชักทันทีที่ส่ง" : ""}
           </p>
         )}
-        <button type="button" className="btn-primary min-h-11 w-full sm:w-auto" disabled={isPending} onClick={submit}>
+        <BillWarnings warnings={warnings} busy={isPending} onCancel={() => setWarnings([])} onConfirm={() => submit(warnings)} />
+        <button type="button" className="btn-primary min-h-11 w-full sm:w-auto" disabled={isPending} onClick={() => submit()}>
           {pendingApproval ? "ส่งให้อนุมัติ" : "บันทึกบิล"}
         </button>
       </div>

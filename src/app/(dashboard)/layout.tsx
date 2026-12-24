@@ -81,6 +81,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         notification_voice_enabled?: boolean;
         operations_enabled?: boolean;
         inventory_enabled?: boolean;
+        expense_bills_enabled?: boolean;
       }
     | undefined;
   const qrOrderingEnabled = Boolean(currentStoreRow?.qr_ordering_enabled);
@@ -161,8 +162,8 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     ...(can("reports.view") ? [{ href: "/reports", label: "รายงาน" }] : []),
     ...(costingVisible ? [{ href: "/costing", label: "ต้นทุน" }] : []),
     ...(consignmentVisible ? [{ href: "/consignment", label: "ฝากขาย" }] : []),
-    // ส่งบิลซื้อ (บิลตลาด/เขียนมือ รออนุมัติ) — พนักงานที่ไม่เห็นเมนูต้นทุน เมื่อสาขาเปิดคลังวัตถุดิบ (Plan v5)
-    ...(!costingVisible && currentStoreRow?.inventory_enabled ? [{ href: "/purchase-bills", label: "ส่งบิลซื้อ" }] : []),
+    // ส่งบิลซื้อ (บิลตลาด/เขียนมือ รออนุมัติ) — พนักงานที่ไม่เห็นเมนูต้นทุน เมื่อสาขาเปิดคลังวัตถุดิบหรือแนบบิลในรายจ่าย (Plan v5/v6)
+    ...(!costingVisible && (currentStoreRow?.inventory_enabled || currentStoreRow?.expense_bills_enabled) ? [{ href: "/purchase-bills", label: "ส่งบิลซื้อ" }] : []),
     ...(can("reports.view") ? [{ href: "/notifications", label: "แจ้งเตือน" }] : []),
     ...(can("attendance.clock") ? [{ href: "/attendance", label: "การเข้างาน" }] : []),
     ...(can("attendance.clock") ? [{ href: "/my-leave", label: "ขอลา" }] : []),
