@@ -5,6 +5,7 @@ import type { NativeReceiptHeader } from '../../../src/modules/native-pos/parity
 import type { NativeCashSession, NativeSavedTicket, NativeOrderDetail } from '../../../src/modules/native-pos/workflow-contracts';
 import type { Draft } from './domain/cart';
 import { cashAmount, workflowBlocked } from './domain/workflow';
+import { checkCashClose } from './domain/cash-close';
 import { theme } from './theme';
 import {Receipt} from './Receipt';
 import type {ReceiptPrintState} from './domain/receipt-job';
@@ -27,7 +28,8 @@ export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeNam
   const alive = useRef(true); const lock = useRef(false); const loadVersion = useRef(0);
   const [loading, setLoading] = useState(false); const [message, setMessage] = useState('');
   const [cash, setCash] = useState<NativeCashSession | null>(null); const [canRecord,setCanRecord] = useState(false);
-  const [amount,setAmount] = useState(''); const [note,setNote] = useState(''); const [confirmClose,setConfirmClose] = useState(false);
+  const [amount,setAmount] = useState(''); const [note,setNote] = useState(''); /** ยอดที่นับได้ซึ่งตรวจแล้วและรอยืนยันปิดกะ (null = ยังไม่ได้กดตรวจยอด) */
+  const [counted,setCounted] = useState<number | null>(null); const confirmClose = counted !== null;
   const [cashKnown,setCashKnown] = useState(false); const [cashUncertain,setCashUncertain] = useState(false);
   const [label,setLabel] = useState(''); const [tickets,setTickets] = useState<NativeSavedTicket[]>([]);
   const [confirmAbandon,setConfirmAbandon] = useState(false);
@@ -40,7 +42,7 @@ export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeNam
       setCashKnown(false);
       const result = await request<{ session: NativeCashSession | null; canRecord: boolean }>('cash-session');
       if (!alive.current || generation !== loadVersion.current) return;
-      setCash(result.session); setCanRecord(result.canRecord); setCashKnown(true); setCashUncertain(false); setConfirmClose(false);
+      setCash(result.session); setCanRecord(result.canRecord); setCashKnown(true); setCashUncertain(false); setCounted(null);
     } else if (mode === 'tickets') {
       const result = await request<{ tickets: NativeSavedTicket[] }>('tickets');
       if (alive.current && generation === loadVersion.current) setTickets(result.tickets);
@@ -58,6 +60,7 @@ export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeNam
   }
   useEffect(() => { setMessage(''); setDetail(null); setCashKnown(false); void action(refresh); }, [mode]);
   const blocked = busy || loading;
+  const closing = counted !== null && cash ? checkCashClose(counted, cash.expectedSatang ?? 0, note) : null;
   const button = (text: string, work: () => Promise<void>, disabled = false, secondary = false) => <Pressable accessibilityRole="button" accessibilityLabel={text} disabled={blocked || disabled} onPress={() => void action(work)} style={{ minHeight:48,padding:15,borderRadius:12,backgroundColor:secondary ? theme.soft : theme.primary, opacity:blocked || disabled ? .45 : 1 }}><Text style={{color:secondary ? theme.primary : '#fff',fontWeight:'600'}}>{text}</Text></Pressable>;
   const input = (title: string, value: string, update: (value:string)=>void, numeric=false) => <View style={{gap:6}}><Text style={{color:theme.text}}>{title}</Text><TextInput accessibilityLabel={title} value={value} editable={!blocked} onChangeText={update} keyboardType={numeric ? 'decimal-pad' : 'default'} maxLength={numeric ? 14 : 80} style={{minHeight:48,padding:14,borderWidth:1,borderColor:theme.border,borderRadius:12,backgroundColor:'#fff',color:theme.text}} /></View>;
   return <View style={{gap:16}}>
@@ -73,20 +76,29 @@ export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeNam
         {cash.varianceSatang !== undefined ? <Text style={{color:theme.text}}>ส่วนต่าง {money(cash.varianceSatang)}</Text> : null}
       </View> : cashKnown ? <Text style={{color:theme.muted}}>ยังไม่มีกะเงินสดที่เปิดอยู่</Text> : null}
       {cash?.status !== 'closed' && <>
-        {input(cash ? 'เงินสดที่นับได้ (บาท)' : 'เงินทอนเริ่มต้น (บาท)',amount,v=>{setAmount(v);setConfirmClose(false);},true)}
+        {input(cash ? 'เงินสดที่นับได้ (บาท)' : 'เงินทอนเริ่มต้น (บาท)',amount,v=>{setAmount(v);setCounted(null);},true)}
         {input('หมายเหตุกะ',note,setNote)}
         {!canRecord && cashKnown ? <Text style={{color:theme.muted}}>บัญชีนี้ดูข้อมูลได้ แต่ไม่มีสิทธิ์เปิด/ปิดกะ</Text> : null}
         {cashUncertain ? <Text accessibilityRole="alert" style={{color:theme.danger}}>ยังไม่ทราบผลคำขอ กรุณาโหลดข้อมูลล่าสุดก่อนทำรายการอีกครั้ง</Text> : null}
-        {confirmClose && cash ? <Text style={{color:theme.text}}>ยืนยันปิดกะด้วยเงินนับจริง {money(cashAmount(amount))} ส่วนต่างโดยประมาณ {money(cashAmount(amount)-(cash.expectedSatang ?? 0))} ยอดสุดท้ายให้ระบบหลังบ้านตรวจ</Text> : null}
+        {closing && counted !== null ? <Text style={{color:theme.text}}>ยืนยันปิดกะด้วยเงินนับจริง {money(counted)} ส่วนต่างโดยประมาณ {money(closing.varianceSatang)} ยอดสุดท้ายให้ระบบหลังบ้านตรวจ</Text> : null}
+        {closing?.noteMissing ? <Text accessibilityRole="alert" style={{color:theme.danger}}>เงินต่างตั้งแต่ ฿100 ขึ้นไป กรุณาใส่เหตุผลในช่องหมายเหตุกะก่อนยืนยันปิดกะ</Text> : null}
         {button(cash ? confirmClose ? 'ยืนยันปิดกะ' : 'ตรวจยอดก่อนปิดกะ' : 'เปิดกะเงินสด',async()=>{
           const satang=cashAmount(amount);
-          if(cash && !confirmClose){setConfirmClose(true);return;}
+          if(cash && !confirmClose){
+            // ยอดที่ควรมีอาจเปลี่ยนตั้งแต่เปิดหน้านี้ (มีบิลเงินสดเพิ่ม) — โหลดใหม่ก่อนเทียบส่วนต่าง
+            const latest = await request<{ session: NativeCashSession | null; canRecord: boolean }>('cash-session');
+            if(!alive.current)return;
+            setCash(latest.session);setCanRecord(latest.canRecord);
+            if(latest.session?.id !== cash.id)throw new Error('กะนี้เปลี่ยนไปแล้ว กรุณาตรวจข้อมูลล่าสุดก่อนทำรายการ');
+            if(latest.session.expectedSatang === null)throw new Error('ยังโหลดเงินที่ควรมีไม่ได้ กรุณาลองใหม่');
+            setCounted(satang);return;
+          }
           try {
             const result = await request<{session:NativeCashSession|null}>(cash ? 'cash-close' : 'cash-open',cash ? {sessionId:cash.id,closingSatang:satang,note} : {openingSatang:satang,note});
             if(!alive.current)return;
-            setCash(result.session);setAmount('');setNote('');setConfirmClose(false);setMessage(cash ? 'ปิดกะแล้ว ตรวจยอดและส่วนต่างด้านบน' : 'เปิดกะแล้ว');
+            setCash(result.session);setAmount('');setNote('');setCounted(null);setMessage(cash ? 'ปิดกะแล้ว ตรวจยอดและส่วนต่างด้านบน' : 'เปิดกะแล้ว');
           } catch(error){if(alive.current){setCashUncertain(true);setCashKnown(false);}throw error;}
-        },!cashKnown || !canRecord || cashUncertain || pending || workflowBlocked(cart) || !!cash && cash.expectedSatang === null)}
+        },!cashKnown || !canRecord || cashUncertain || pending || workflowBlocked(cart) || !!cash && cash.expectedSatang === null || !!closing?.noteMissing)}
       </>}
     </>}
     {mode === 'tickets' && <>
