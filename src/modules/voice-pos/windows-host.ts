@@ -81,6 +81,9 @@ function asWebView(candidate: unknown): WindowsWebViewLike | null {
 /** อ่าน chrome.webview แบบไม่พังบน server และไม่พังบนเบราว์เซอร์ที่ไม่มี */
 function detectWebView(): WindowsWebViewLike | null {
   if (typeof window === "undefined") return null;
+  // แอป StoreOS POS (PosLauncher) มี chrome.webview ไว้สั่งพิมพ์ แต่ไม่มีตัวรับคำปลุก
+  // ถ้านับว่าใช้ได้ หน้า POS จะขึ้นป้าย "พร้อมรับคำปลุก" ทั้งที่พูดแล้วไม่มีอะไรเกิดขึ้น
+  if (/\bStoreOSPos\//.test(window.navigator?.userAgent ?? "")) return null;
   return asWebView((window as unknown as { chrome?: { webview?: unknown } }).chrome?.webview);
 }
 
