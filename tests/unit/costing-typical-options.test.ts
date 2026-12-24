@@ -66,6 +66,11 @@ describe("typicalPlate", () => {
     const iced = { id: "p", basePrice: 40, modifierGroups: [group("ประเภท", [opt("เย็น", 5), opt("ปั่น", 15)])] };
     expect(typicalPlate(iced, [line("sauce", 1)], ingredients)).toMatchObject({ price: 45, labels: ["เย็น"], ingredientCost: 10, range: null });
   });
+  it("กลุ่มที่ต้องเลือก 2 อย่าง: ช่วงต้นทุนรวม 2 ตัวถูกสุด/แพงสุด ไม่นับตัวที่ปิดอยู่", () => {
+    const pick2 = { id: "p", basePrice: 50, modifierGroups: [group("หน้า", [opt("a"), opt("b"), opt("c"), opt("off", 0, true, false)], true, 2)] };
+    const toppings = [line("egg", 1, "a"), line("chicken", 1, "b"), line("pork", 1, "c"), line("pork", 9, "off")];
+    expect(typicalPlate(pick2, toppings, ingredients)).toMatchObject({ optionIds: ["a", "b"], ingredientCost: 25, range: { min: 25, max: 55 } });
+  });
   it("ไม่มีตัวเลือก = เหมือนสูตรหลักเดิม และบรรทัดของ variant ไม่ถูกนับ", () => {
     const plain = { id: "p", basePrice: 50, modifierGroups: [] };
     expect(typicalPlate(plain, [line("sauce", 1), line("pork", 1, null, "v")], ingredients)).toMatchObject({ price: 50, ingredientCost: 10, range: null });
