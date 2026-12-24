@@ -142,14 +142,15 @@ export function UnifiedPosWorkspace({
 
         {/* มือถือ: ปุ่มเสียง (ตัวใหญ่กดง่าย) + ปุ่มโต๊ะ อยู่แถวบน ปุ่มที่เหลือได้บรรทัด
             เต็มของตัวเอง — ถ้าอัดแถวเดียวช่องที่เหลือจะแคบราว 40px จนกดไม่ได้จริง
-            เดสก์ท็อปมีที่พอ จึงรวมเป็นแถวเดียว */}
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 px-2 py-1 sm:flex-nowrap">
+            เดสก์ท็อปรวมเป็นแถวเดียวเมื่อมีที่พอ ถ้าไม่พอ (โน้ตบุ๊ก/Launcher/มีข้อความเสียง)
+            ต้องขึ้นแถวใหม่ — ห้ามกลับไปใช้ nowrap เพราะปุ่มปิดรอบเงินสดเคยหลุดจอที่ 1366px */}
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 px-2 py-1">
           {/* U14 — ปุ่มสั่งงานด้วยเสียง: mount เฉพาะเมื่อ stores.voice_command_enabled = true
               (flag ปิด = ไม่ mount เลย จึงไม่มี hook ของ router/speech ทำงานในเส้นทางเดิม)
               อยู่หัวแถวแทนที่โลโก้+ชื่อร้านเดิม และบนมือถือทำให้ใหญ่กดง่าย */}
           {voiceEnabled ? (
             <VoicePosController
-              className="shrink-0"
+              className="max-w-full shrink-0"
               voiceEnabled
               aiFallbackEnabled={voiceAiFallbackEnabled}
               allowedCommands={voiceCommands}
@@ -194,11 +195,11 @@ export function UnifiedPosWorkspace({
               ทำให้แถบหัวเหลือแถวเดียวแทนที่จะเป็นสองแถวซ้อนกัน */}
           <div
             id={POS_TOPBAR_ACTIONS_ID}
-            /* justify-end + overflow-x-auto จะดันส่วนที่ล้นไปทางซ้ายซึ่งเลื่อนไปหาไม่ได้
-               จึงชิดขวาเฉพาะจอที่กว้างพอ (ไม่ล้น) ส่วนจอเล็กเรียงจากซ้ายแล้วเลื่อนได้
+            /* sm ขึ้นไป: กว้างเท่าปุ่มจริงและไม่หด (flex-none) ที่ไม่พอ = ทั้งกลุ่มลงแถวใหม่
+               ห้ามใช้ justify-end + overflow-x-auto เพราะส่วนที่ล้นหลุดไปทางซ้ายและเลื่อนไปหาไม่ได้
                มือถือ: basis 200px = ขึ้นแถวเดียวกับปุ่มโต๊ะ (ไม่บังคับเต็มแถวเหมือนเดิม)
                แต่ไม่ไปเบียดท้ายแถวปุ่มเสียงจนเหลือช่องแคบกดไม่ได้ */
-            className="flex min-w-0 flex-1 basis-[200px] items-center gap-2 overflow-x-auto sm:ml-auto sm:basis-0 sm:justify-end"
+            className="flex min-w-0 flex-1 basis-[200px] items-center gap-2 overflow-x-auto sm:ml-auto sm:max-w-full sm:flex-none"
           />
         </div>
 

@@ -1,5 +1,6 @@
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
 import { addCalendarDays, normalizeDayStartHour, storeBusinessDate, storeDayRange, storeDayStartUtc } from "@/shared/utils/datetime";
+import { getDeliveryGpReport } from "@/modules/delivery-apps/repository";
 import type {
   SalesSummary,
   PaymentMethodSummary,
@@ -343,18 +344,19 @@ export async function getReportData(
   const dailySales = groupDailySales(reportOrders, dateFrom, dateTo, timeZone, dayStartHour);
 
   if (orderIds.length === 0) {
-    return { salesSummary, paymentMethods: [], topProducts: [], dailySales };
+    return { salesSummary, paymentMethods: [], topProducts: [], dailySales, deliveryGp: [] };
   }
 
-  const [allPayments, allItems] = await Promise.all([
+  const [allPayments, allItems, deliveryGp] = await Promise.all([
     fetchPaymentsInBatches(orderIds, storeId),
     fetchOrderItemsInBatches(orderIds, storeId),
+    getDeliveryGpReport(storeId, rangeStart, rangeEnd),
   ]);
 
   const paymentMethods = aggregatePaymentMethods(allPayments);
   const topProducts = aggregateTopProducts(allItems, 20);
 
-  return { salesSummary, paymentMethods, topProducts, dailySales };
+  return { salesSummary, paymentMethods, topProducts, dailySales, deliveryGp };
 }
 
 export async function getBranchReportData(

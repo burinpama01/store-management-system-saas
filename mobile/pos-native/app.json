@@ -9,7 +9,7 @@
     "backgroundColor": "#ffffff",
     "ios": {
       "bundleIdentifier": "com.burin.storeos.pos",
-      "buildNumber": "30",
+      "buildNumber": "31",
       "supportsTablet": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -42,7 +42,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": false,
+          "microphonePermission": "StoreOS ไม่บันทึกเสียงของคุณ ระบบเล่นเสียงแจ้งเตือนและเลือกรูปแนบคำขอลารองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้",
           "recordAudioAndroid": false,
           "enableBackgroundPlayback": false
         }
@@ -94,7 +94,7 @@
         {
           "photosPermission": "StoreOS ใช้เฉพาะรูปที่คุณเลือกเพื่อแนบคำขอลา เช่น ใบรับรองแพทย์",
           "cameraPermission": "StoreOS ไม่เปิดกล้องของคุณ ระบบเลือกรูปแนบคำขอลารองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้",
-          "microphonePermission": "StoreOS ไม่บันทึกเสียงของคุณ ระบบเลือกรูปแนบคำขอลารองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้"
+          "microphonePermission": "StoreOS ไม่บันทึกเสียงของคุณ ระบบเล่นเสียงแจ้งเตือนและเลือกรูปแนบคำขอลารองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้"
         }
       ]
     ],

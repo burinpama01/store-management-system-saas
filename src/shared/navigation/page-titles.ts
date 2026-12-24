@@ -58,6 +58,7 @@ export const PAGE_TITLES = {
   "/settings/buffet": "ตั้งค่าบุฟเฟต์",
   "/settings/connect": "เดลิเวอรี (JDC)",
   "/settings/customer-display": "ตั้งค่าจอลูกค้า",
+  "/settings/delivery-apps": "แอปเดลิเวอรี (ค่า GP)",
   "/settings/devices": "อุปกรณ์นี้",
   "/settings/diagnostics": "ตรวจระบบ",
   "/settings/integrations": "การเชื่อมต่อ",

@@ -66,6 +66,7 @@ import { getStore } from '@/modules/stores/repository';
 import { registerPushTokenAction } from '@/app/(dashboard)/push-actions';
 import { deleteOwnDevicePushToken } from '@/modules/notifications/repository';
 import { nextStatuses, type OnlineOrderStatus } from '@/modules/online-orders/core';
+import { listDeliveryAppsForSale } from '@/modules/delivery-apps/repository';
 import { buildPromptPayPayload } from '@/modules/printing/promptpay-qr';
 import { buildStationTicketJobs } from '@/modules/printing/station-routing';
 import { getStorePrintMode } from '@/modules/printing/direct-print-repository';
@@ -216,12 +217,13 @@ export async function storePromptPayId(storeId: string, organizationId: string):
 
 async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
   const billing = (await getOrganizationBillingState(scope.organizationId)) ?? DEFAULT_BILLING_STATE;
-  const [promptpay, tables, settings, stations, memberSwitch] = await Promise.all([
+  const [promptpay, tables, settings, stations, memberSwitch, deliveryApps] = await Promise.all([
     storePromptPayId(scope.storeId, scope.organizationId).catch(() => null),
     listStoreTables(scope.storeId),
     getReceiptSettings(scope.storeId),
     listKitchenStations(scope.storeId),
     isMemberCodeEnabled(scope.storeId).catch(() => false),
+    scope.can('pos.discount') ? listDeliveryAppsForSale(scope) : Promise.resolve([]),
   ]);
   const passAccess = memberSwitch ? await resolveMemberPassAccess(scope.organizationId, billing) : { privileges: false, grace: false };
   const loyalty = canUseFeature(billing, 'loyaltyPoints');
@@ -250,6 +252,7 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     canManageBilling: scope.can('billing.manage'),
     appUpdate: nativeAppUpdate(),
     appUpdateAndroid: nativeAndroidAppUpdate(),
+    deliveryApps,
     ...(settings.data ? { receipt: receiptHeader(settings.data) } : {}),
   };
 }

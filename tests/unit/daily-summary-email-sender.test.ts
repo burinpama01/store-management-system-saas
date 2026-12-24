@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ from: vi.fn(), send: vi.fn() }));
 
-vi.mock("@/modules/billing/platform-settings", () => ({ getEnterpriseFromEmail: mocks.from }));
+vi.mock("@/modules/billing/platform-settings", () => ({ requireEnterpriseFromEmail: mocks.from }));
 vi.mock("@/modules/notifications/email", async (original) => ({
   ...(await original<typeof import("@/modules/notifications/email")>()),
   sendTransactionalEmail: mocks.send,

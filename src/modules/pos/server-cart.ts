@@ -1,4 +1,5 @@
 import { availablePoolUnits, availableVariantStock, type Product, type ProductUnit, type ProductVariant, type ModifierOption } from "@/modules/catalog/types";
+import { percentOfBaht } from "@/modules/delivery-apps/gp";
 import type { Cart, CartItem, DiscountType, SelectedModifier } from "./types";
 import { buildCartItemKey } from "./types";
 import { resolveTierBasePrice, resolveUnitTierPrice, type PriceTier } from "./pricing";
@@ -59,7 +60,7 @@ function buildTrustedDiscount(
     if (discountValue > 100) {
       throw new CartValidationError("เปอร์เซ็นต์ส่วนลดต้องอยู่ระหว่าง 0-100");
     }
-    const discount = assertMoney(Math.min(subtotal, subtotal * (discountValue / 100)), "ส่วนลด");
+    const discount = assertMoney(Math.min(subtotal, percentOfBaht(subtotal, discountValue)), "ส่วนลด");
     return discount > 0 ? { discount, discountType, discountValue } : { discount: 0 };
   }
 
@@ -86,7 +87,7 @@ function buildTrustedItemDiscount(
     if (discountValue > 100) {
       throw new CartValidationError("เปอร์เซ็นต์ส่วนลดรายการต้องอยู่ระหว่าง 0-100");
     }
-    const discount = assertMoney(Math.min(lineSubtotal, lineSubtotal * (discountValue / 100)), "ส่วนลดรายการ");
+    const discount = assertMoney(Math.min(lineSubtotal, percentOfBaht(lineSubtotal, discountValue)), "ส่วนลดรายการ");
     return discount > 0
       ? {
           discount,
@@ -389,6 +390,10 @@ export function buildTrustedCartFromCatalog(
     discountType: trustedDiscount.discountType,
     discountValue: trustedDiscount.discountValue,
     discountNote,
+    // แค่จำว่าเลือกแอปไหน (ตั๋วที่พักไว้) — ตอนรับเงินตรวจแอปและ % กับฐานข้อมูลอีกครั้ง
+    ...(discount > 0 && clientCart.deliveryGp
+      ? { deliveryGp: { appId: String(clientCart.deliveryGp.appId), name: String(clientCart.deliveryGp.name).slice(0, 40) } }
+      : {}),
     total: assertMoney(subtotal - discount, "ยอดสุทธิ"),
   };
 }

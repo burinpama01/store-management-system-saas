@@ -9,7 +9,7 @@
  * เจตนา: ยอมพลาดอีเมล 1 วันเมื่อผู้ให้บริการล่ม ดีกว่าส่งซ้ำหลายฉบับ — ทุกเส้นทางมี log เสมอ
  */
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
-import { getEnterpriseFromEmail } from "@/modules/billing/platform-settings";
+import { requireEnterpriseFromEmail } from "@/modules/billing/platform-settings";
 import { isEmailConfigured, sendTransactionalEmail } from "@/modules/notifications/email";
 import { logActionError, logSystemEvent } from "@/modules/system/event-log";
 import { normalizeDayStartHour } from "@/shared/utils/datetime";
@@ -131,7 +131,7 @@ export async function runDailySummaryEmails(now: Date = new Date()): Promise<Dai
   // ผู้ส่งเดียวกับอีเมลอื่นของระบบ (/system/settings) — ใช้ env ตรง ๆ จะได้ผู้ส่งทดสอบ resend.dev ที่ส่งหาร้านไม่ได้ (403)
   let from: string | undefined;
   try {
-    from = (await getEnterpriseFromEmail()) ?? undefined;
+    from = (await requireEnterpriseFromEmail()) ?? undefined;
   } catch (error) {
     // ยังไม่ได้จองสิทธิ์ส่งของใคร — หยุดพร้อมร่องรอย ดีกว่าส่งด้วยผู้ส่งที่ไม่แน่ใจ
     logActionError({ source: SOURCE, action: "resolveSender", error });

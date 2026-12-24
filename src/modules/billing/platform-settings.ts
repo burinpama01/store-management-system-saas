@@ -178,6 +178,30 @@ export async function getEnterpriseFromEmail(): Promise<string | null> {
   return settings.enterpriseFromEmail?.trim() || fromEnv;
 }
 
+const SENDER_RETRY_DELAYS_MS = [500, 1500];
+
+/**
+ * เหมือน getEnterpriseFromEmail แต่แยก "อ่านไม่ได้" ออกจาก "ยังไม่ได้ตั้ง": ลองซ้ำก่อน แล้ว throw
+ * ใช้กับงานที่ส่งได้ครั้งเดียว (cron วันละครั้ง) ซึ่งห้ามเผลอถอยไปใช้ผู้ส่งทดสอบใน env
+ */
+export async function requireEnterpriseFromEmail(retryDelaysMs: number[] = SENDER_RETRY_DELAYS_MS): Promise<string | null> {
+  const supabase = await createSupabaseServiceClient();
+  for (let attempt = 0; ; attempt += 1) {
+    const { data, error } = await supabase
+      .from("platform_settings")
+      .select("enterprise_from_email")
+      .eq("id", "singleton")
+      .maybeSingle();
+    if (!error) {
+      return data?.enterprise_from_email?.trim() || process.env.ENTERPRISE_FROM_EMAIL || process.env.EMAIL_FROM || null;
+    }
+    if (attempt >= retryDelaysMs.length) {
+      throw new Error(`อ่านผู้ส่งอีเมลจากการตั้งค่าระบบไม่ได้: ${error.message}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+  }
+}
+
 /** Updates only the Enterprise sender on the singleton row (leaves PromptPay fields intact). */
 export async function updateEnterpriseFromEmail(fromEmail: string | null, actorUserId: string) {
   const supabase = await createSupabaseServiceClient();

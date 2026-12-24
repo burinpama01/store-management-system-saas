@@ -1,31 +1,41 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Btn, money } from './ParityUi';
-import type { NativePromptPayQr, NativeTable, NativeTableBill, NativeTableOpen, NativeTableSettleResult } from '../../../src/modules/native-pos/parity-contracts';
+import { CashReceived } from './CashReceived';
+import type { NativeKitchenQueue, NativePromptPayQr, NativeTable, NativeTableBill, NativeTableOpen, NativeTableSettleResult } from '../../../src/modules/native-pos/parity-contracts';
 import { PARITY_POLL_MS, PREP_LABEL, parseBaht } from './domain/parity';
 import { theme } from './theme';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
 type Props = {
   request: Request; busy: boolean; promptpay: boolean;
+  /** มีสิทธิ์จัดการออเดอร์ QR/คิวครัว */
+  kitchen: boolean;
   perform: (work: () => Promise<void>) => Promise<void>;
   /** เข้าโหมด "สั่งเข้าโต๊ะ" ที่หน้าขาย */
   onAddItems: (table: { id: string; label: string }) => void;
 };
 
-export function Tables({ request, busy, promptpay, perform, onAddItems }: Props) {
+export function Tables({ request, busy, promptpay, kitchen, perform, onAddItems }: Props) {
   const alive = useRef(true); const version = useRef(0);
   const [tables, setTables] = useState<NativeTable[]>([]); const [bills, setBills] = useState<NativeTableBill[]>([]);
   const [selected, setSelected] = useState<string | null>(null); const [opened, setOpened] = useState<NativeTableOpen | null>(null);
   const [method, setMethod] = useState<'cash' | 'qr_promptpay'>('cash'); const [received, setReceived] = useState('');
   const [qr, setQr] = useState<NativePromptPayQr | null>(null); const [confirmVoid, setConfirmVoid] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  /** รับทั้งออเดอร์แทนครัวได้ (มีสิทธิ์ครัวและไม่ได้ผูกสถานี) — ถามเซิร์ฟเวอร์เมื่อมีออเดอร์ค้างครั้งแรก */
+  const [canAccept, setCanAccept] = useState(false); const acceptChecked = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; version.current++; }; }, []);
   async function load() {
     const generation = ++version.current;
     const [list, open] = await Promise.all([request<{ tables: NativeTable[] }>('tables'), request<{ bills: NativeTableBill[] }>('table-bills')]);
     if (!alive.current || generation !== version.current) return;
     setTables(list.tables); setBills(open.bills);
+    if (!kitchen || acceptChecked.current || !open.bills.some(b => b.waitingKitchen > 0)) return;
+    // ถามไม่สำเร็จ = ยังไม่โชว์ปุ่ม รอบโหลดถัดไปถามใหม่ (ไม่ขวางการโหลดบิลโต๊ะ)
+    const queue = await request<NativeKitchenQueue>('kitchen-orders').catch(() => null);
+    if (!queue || !alive.current || generation !== version.current) return;
+    acceptChecked.current = true; setCanAccept(queue.canChangeWholeOrder);
   }
   const act = (work: () => Promise<void>) => perform(async () => { setMessage(''); try { await work(); } catch (error) { if (alive.current) setMessage(error instanceof Error ? error.message : 'ทำรายการไม่สำเร็จ'); } });
   useEffect(() => { void act(load); }, []);
@@ -85,16 +95,19 @@ export function Tables({ request, busy, promptpay, perform, onAddItems }: Props)
         </View>)}
         {bill.ticketCount > 0 && <Text style={s.muted}>รวมตั๋ว POS ของโต๊ะ {bill.ticketCount} ใบ {money(bill.ticketSatang)} (สร้างจากหน้าเว็บ)</Text>}
         <View style={s.rowBetween}><Text style={s.section}>ยอดทั้งโต๊ะ</Text><Text style={s.total}>{money(total)}</Text></View>
-        {bill.waitingKitchen > 0 ? <Text style={s.error}>ยังมี {bill.waitingKitchen} ออเดอร์ที่ครัวยังไม่รับ — ให้ครัวรับหรือปฏิเสธก่อนเก็บเงิน</Text> : total > 0 && <>
+        {bill.waitingKitchen > 0 ? <>
+          <Text style={s.error}>ยังมี {bill.waitingKitchen} ออเดอร์ที่ครัวยังไม่รับ — {canAccept ? 'ตรวจกับครัวแล้วกดรับที่นี่ได้เลย จึงจะเก็บเงินได้' : 'ให้ครัวรับหรือปฏิเสธก่อนเก็บเงิน'}</Text>
+          {canAccept && <View style={s.actions}>{bill.orders.filter(order => order.prepStatus === 'new').map(order => <Btn key={order.id} label={`รับออเดอร์ #${order.number}`} disabled={busy} onPress={() => void act(async () => {
+            // เครื่องอื่นอาจรับไปแล้ว: โหลดบิลใหม่เสมอ แม้คำขอนี้ไม่สำเร็จ
+            try { await request('kitchen-status', { orderId: order.id, prepStatus: 'preparing' }); } catch (error) { await load().catch(() => undefined); throw error; }
+            await load();
+          })} />)}</View>}
+        </> : total > 0 && <>
           <View style={s.actions}>
             <Btn label="เงินสด" secondary={method !== 'cash'} disabled={busy} onPress={() => { setMethod('cash'); setQr(null); }} />
             {promptpay && <Btn label="QR พร้อมเพย์" secondary={method !== 'qr_promptpay'} disabled={busy} onPress={() => { setMethod('qr_promptpay'); void act(async () => { const result = await request<{ qr: NativePromptPayQr }>('promptpay-qr', { totalSatang: total }); setQr(result.qr); }); }} />}
           </View>
-          {method === 'cash' ? <>
-            <Text style={s.label}>เงินที่รับมา</Text>
-            <TextInput accessibilityLabel="เงินรับโต๊ะ" keyboardType="decimal-pad" value={received} onChangeText={setReceived} placeholder={(total / 100).toFixed(2)} style={s.input} />
-            <Text style={s.section}>เงินทอน {money(Math.max(0, (receivedSatang ?? 0) - total))}</Text>
-          </> : qr && qr.totalSatang === total ? <View style={s.qrBox}><Image accessibilityLabel="QR พร้อมเพย์" source={{ uri: qr.imageUri }} style={{ width: 240, height: 240 }} /><Text style={s.muted}>ตรวจยอด {money(total)} เข้าบัญชีร้านก่อนกดยืนยัน</Text></View> : <Text style={s.muted}>กำลังสร้าง QR…</Text>}
+          {method === 'cash' ? <CashReceived label="เงินรับโต๊ะ" value={received} totalSatang={total} disabled={busy} onChange={setReceived} /> : qr && qr.totalSatang === total ? <View style={s.qrBox}><Image accessibilityLabel="QR พร้อมเพย์" source={{ uri: qr.imageUri }} style={{ width: 240, height: 240 }} /><Text style={s.muted}>ตรวจยอด {money(total)} เข้าบัญชีร้านก่อนกดยืนยัน</Text></View> : <Text style={s.muted}>กำลังสร้าง QR…</Text>}
           <Btn label={method === 'cash' ? 'รับเงินสดและปิดโต๊ะ' : 'ได้รับเงินแล้ว ปิดโต๊ะ'} disabled={busy || (method === 'cash' ? receivedSatang === null || receivedSatang < total : !qr || qr.totalSatang !== total)} onPress={() => void act(async () => {
             const result = await request<NativeTableSettleResult>('table-settle', { tableId: table.id, method, expectedTotalSatang: total, ...(method === 'cash' ? { receivedSatang: receivedSatang ?? 0 } : {}) });
             setMessage(`เก็บเงินโต๊ะ ${table.label} แล้ว ${money(result.totalSatang)}${method === 'cash' ? ` · ทอน ${money(Math.max(0, (receivedSatang ?? 0) - result.totalSatang))}` : ''}${result.closed ? ' · ปิดโต๊ะแล้ว' : ''}`);
@@ -124,7 +137,5 @@ const s = StyleSheet.create({
   line: { color: theme.text, fontSize: 14, flexShrink: 1 }, voided: { textDecorationLine: 'line-through', color: theme.muted },
   void: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   total: { color: theme.primary, fontSize: 26, fontWeight: '700' },
-  label: { color: theme.text, fontWeight: '600' },
-  input: { borderWidth: 1, borderColor: theme.border, backgroundColor: theme.background, borderRadius: 11, padding: 14, fontSize: 16, color: theme.text, minHeight: 50 },
   error: { color: theme.danger, backgroundColor: theme.soft, padding: 12, borderRadius: 10, lineHeight: 22 },
 });

@@ -22,6 +22,12 @@ export const DAY_STATUS: Record<Exclude<NativeAttendanceDayStatus, 'off'>, { lab
 export const WEEKDAYS_TH = ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
 const MONTHS_TH = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
+/** สถานะวันนี้: ออกงานครบทุกกะแล้วต้องไม่บอกว่า "ยังไม่เข้างาน" (กติกาเดียวกับเว็บ) */
+export function todayStatus(view: Pick<NativeAttendanceView, 'active' | 'todayShifts'>): { kind: 'working' | 'finished' | 'none'; label: string } {
+  if (view.active) return { kind: 'working', label: 'กำลังทำงาน' };
+  return view.todayShifts.some(shift => shift.out) ? { kind: 'finished', label: 'ออกงานแล้ว' } : { kind: 'none', label: 'ยังไม่เข้างาน' };
+}
+
 /** "2026-12-16" → "16 ธ.ค." */
 export function dateTh(date: string): string {
   const [, m, d] = date.split('-').map(Number);

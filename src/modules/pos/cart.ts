@@ -1,6 +1,7 @@
 import type { Cart, CartItem, CartItemKey, DiscountType, SelectedModifier } from "./types";
 import { buildCartItemKey } from "./types";
 import { resolveTierBasePrice, resolveUnitTierPrice, type PriceTier } from "./pricing";
+import { deliveryGpNote, percentOfBaht, type DeliveryApp } from "@/modules/delivery-apps/gp";
 import type { Product, ProductUnit, ProductVariant, ModifierOption } from "@/modules/catalog/types";
 
 export interface AddToCartInput {
@@ -68,7 +69,7 @@ function normalizeDiscountValue(type: DiscountType, value: number, subtotal: num
 
 function computeDiscountAmount(type: DiscountType, value: number, subtotal: number): number {
   if (type === "percentage") {
-    return roundMoney(Math.min(subtotal, subtotal * (value / 100)));
+    return Math.min(subtotal, percentOfBaht(subtotal, value));
   }
   return roundMoney(Math.min(value, subtotal));
 }
@@ -124,6 +125,7 @@ function recalcTotals(cart: Cart): Cart {
       discountType: undefined,
       discountValue: undefined,
       discountNote: undefined,
+      deliveryGp: undefined,
       total,
     };
   }
@@ -224,7 +226,15 @@ export function applyOrderDiscount(cart: Cart, input: ApplyOrderDiscountInput): 
     discountType: input.type,
     discountValue: input.value,
     discountNote: input.note,
+    // ช่องส่วนลดท้ายบิลมีช่องเดียว — ใส่ส่วนลดอื่นแทน = ไม่ใช่บิลแอปเดลิเวอรีแล้ว
+    deliveryGp: undefined,
   });
+}
+
+/** ปุ่มแอปเดลิเวอรี: หักค่า GP ทั้งบิลเป็น % — แก้จำนวนสินค้าทีหลัง ยอด GP คิดใหม่ให้เอง */
+export function applyDeliveryGp(cart: Cart, app: DeliveryApp): Cart {
+  const next = applyOrderDiscount(cart, { type: "percentage", value: app.gpPercent, note: deliveryGpNote(app) });
+  return next.discount > 0 ? { ...next, deliveryGp: { appId: app.id, name: app.name } } : next;
 }
 
 export function applyItemDiscount(
@@ -334,9 +344,10 @@ export function repriceCartForTier(cart: Cart, products: Product[], tier: PriceT
 
   // Final pass always recalculates totals (voucher lines are appended without
   // going through addToCart, so their amounts must be folded in here).
-  return applyOrderDiscount(next, {
+  const repriced = applyOrderDiscount(next, {
     type: cart.discountType ?? "amount",
     value: typeof cart.discountValue === "number" ? cart.discountValue : 0,
     note: cart.discountNote,
   });
+  return cart.deliveryGp && repriced.discount > 0 ? { ...repriced, deliveryGp: cart.deliveryGp } : repriced;
 }

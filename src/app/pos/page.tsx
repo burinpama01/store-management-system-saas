@@ -27,6 +27,7 @@ import { isOnlineOrderingEnabled } from "@/modules/online-orders/repository";
 import { ClockInGate } from "@/app/(dashboard)/ClockInGate";
 import { PushTokenRegistrar } from "@/app/(dashboard)/PushTokenRegistrar";
 import { pageMetadata } from "@/shared/navigation/page-titles";
+import { listDeliveryAppsForSale } from "@/modules/delivery-apps/repository";
 
 export const metadata = pageMetadata("/pos");
 
@@ -145,9 +146,11 @@ export default async function PosPage() {
       </Suspense>
     </>
   );
+  const deliveryApps = resolved.can("pos.discount") ? await listDeliveryAppsForSale(ctx) : [];
   const terminal = (
     <PosTerminal
       storeId={ctx.storeId}
+      deliveryApps={deliveryApps}
       storeName={ctx.storeName}
       categories={categoriesResult.data ?? []}
       products={(productsResult.data ?? []).filter((p) => !p.outOfStock)}
