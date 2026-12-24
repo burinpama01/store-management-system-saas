@@ -4,6 +4,8 @@
  * รูปหลักฐานอยู่ใน bucket ส่วนตัว purchase-evidence — อ่านด้วย signed URL จาก service client หลังผ่านด่านแล้วเท่านั้น
  */
 import { createSupabaseServerClient, createSupabaseServiceClient } from "@/server/integrations/supabase/server";
+import type { FormIngredient } from "./bill-draft";
+import { dedupeRemembered, isDifferentSupplier, type RememberedLine } from "./bill-match";
 import type {
   EvidenceImageRow,
   ExpenseCategory,
@@ -12,6 +14,7 @@ import type {
   PurchaseBillImage,
   PurchaseBillInput,
 } from "./types";
+import { INGREDIENT_EXPENSE_CATEGORIES } from "./types";
 
 export const PURCHASE_EVIDENCE_BUCKET = "purchase-evidence";
 const SIGNED_URL_SECONDS = 60 * 60;
@@ -25,7 +28,11 @@ const num = (v: unknown): number => (typeof v === "number" ? v : Number(v ?? 0))
 export function purchaseErrorMessage(raw: string | undefined | null): string {
   const message = raw ?? "";
   const map: Array<[string, string]> = [
-    ["not enabled for this store", "สาขานี้ยังไม่ได้เปิดคลังวัตถุดิบ"],
+    ["not enabled for this store", "สาขานี้ยังไม่ได้เปิดแนบบิลในรายจ่ายหรือคลังวัตถุดิบ"],
+    ["only owner/admin can toggle", "เปิด/ปิดได้เฉพาะเจ้าของหรือแอดมิน"],
+    ["bill over 100 requires a photo", "บิลเกิน 100 บาทต้องแนบรูปอย่างน้อย 1 รูป"],
+    ["invalid pack size", "ขนาดบรรจุไม่ถูกต้อง"],
+    ["expense line cannot be changed", "บรรทัดค่าใช้จ่ายอื่นเปลี่ยนเป็นวัตถุดิบไม่ได้ — ไม่อนุมัติแล้วให้ส่งใหม่"],
     ["manager role", "ต้องเป็นผู้จัดการขึ้นไปและแพ็กเกจมีระบบสต็อก"],
     ["store membership", "ต้องเป็นพนักงานของสาขานี้และแพ็กเกจมีระบบสต็อก"],
     ["bill total does not match", "ยอดสุทธิไม่ตรงกับรายการ − ส่วนลด + VAT"],
@@ -87,7 +94,7 @@ async function userLabels(userIds: string[]): Promise<Map<string, string>> {
 }
 
 const BILL_SELECT =
-  "id, supplier_id, supplier_name, bill_no, bill_date, evidence_kind, subtotal, discount, vat_amount, total, payment_status, payment_method, due_date, status, source, note, posted_by, approved_by, reject_reason, recovered_amount, void_reason, posted_at, purchase_bill_lines(line_no, ingredient_id, expense_category_id, raw_name, qty, unit_label, unit_price, line_total), purchase_bill_images(id, storage_path)";
+  "id, supplier_id, supplier_name, bill_no, bill_date, evidence_kind, subtotal, discount, vat_amount, total, payment_status, payment_method, due_date, status, source, note, posted_by, approved_by, reject_reason, recovered_amount, void_reason, posted_at, purchase_bill_lines(id, line_no, ingredient_id, expense_category_id, raw_name, qty, unit_label, unit_price, line_total, bill_qty, bill_unit, pack_size), purchase_bill_images(id, storage_path)";
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- แถวดิบจาก PostgREST */
 async function mapBills(rows: any[], paymentsByBill: Map<string, number>, withNames: boolean): Promise<PurchaseBill[]> {
@@ -124,6 +131,7 @@ async function mapBills(rows: any[], paymentsByBill: Map<string, number>, withNa
     lines: [...(r.purchase_bill_lines ?? [])]
       .sort((a: any, b: any) => num(a.line_no) - num(b.line_no))
       .map((l: any) => ({
+        id: l.id,
         lineNo: num(l.line_no),
         ingredientId: l.ingredient_id ?? null,
         expenseCategoryId: l.expense_category_id ?? null,
@@ -132,6 +140,9 @@ async function mapBills(rows: any[], paymentsByBill: Map<string, number>, withNa
         unitLabel: l.unit_label ?? null,
         unitPrice: num(l.unit_price),
         lineTotal: num(l.line_total),
+        billQty: num(l.bill_qty ?? l.qty),
+        billUnit: l.bill_unit ?? null,
+        packSize: num(l.pack_size ?? 1),
       })),
     images: (r.purchase_bill_images ?? []).map(
       (i: any): PurchaseBillImage => ({ id: i.id, storagePath: i.storage_path, url: urls.get(i.storage_path) ?? null }),
@@ -200,20 +211,29 @@ export async function listExpenseCategories(storeId: string): Promise<Result<Exp
 
 /**
  * รายการตัวเลือกสำหรับหน้าพนักงาน (วัตถุดิบ/หมวดค่าใช้จ่าย) — พนักงานอ่านตารางเหล่านี้ผ่าน RLS ไม่ได้
- * จึงอ่านด้วย service client หลังผ่านด่าน getPurchaseSubmitAccess แล้ว และคืนเฉพาะชื่อ/หน่วย
+ * จึงอ่านด้วย service client หลังผ่านด่าน getPurchaseSubmitAccess แล้ว และคืนเฉพาะชื่อ/หน่วย (ไม่ส่งราคา)
  */
 export async function listSubmitOptions(storeId: string): Promise<
-  Result<{ ingredients: Array<{ id: string; name: string; purchaseUnit: string }>; categories: ExpenseCategory[] }>
+  Result<{ ingredients: FormIngredient[]; categories: ExpenseCategory[]; remembered: RememberedLine[] }>
 > {
   const service: LooseClient = await createSupabaseServiceClient();
-  const [ing, cat] = await Promise.all([
-    service.from("ingredients").select("id, name, purchase_unit").eq("store_id", storeId).eq("is_active", true).order("name").limit(500),
+  const [ing, cat, remembered] = await Promise.all([
+    service.from("ingredients").select("id, name, purchase_unit, usage_unit, usage_per_purchase").eq("store_id", storeId).eq("is_active", true).order("name").limit(500),
     service.from("accounting_categories").select("id, name").eq("store_id", storeId).eq("type", "expense").order("sort_order").limit(200),
+    loadRememberedLines(storeId),
   ]);
+  if (remembered.error !== null) return { data: null, error: remembered.error };
   if (ing.error || cat.error) return { data: null, error: purchaseErrorMessage(ing.error?.message ?? cat.error?.message) };
   return {
     data: {
-      ingredients: (ing.data ?? []).map((r: any) => ({ id: r.id, name: r.name, purchaseUnit: r.purchase_unit ?? "" })),
+      ingredients: (ing.data ?? []).map((r: any) => ({
+        id: r.id,
+        name: r.name,
+        purchaseUnit: r.purchase_unit ?? "",
+        usageUnit: r.usage_unit ?? "",
+        usagePerPurchase: num(r.usage_per_purchase),
+      })),
+      remembered: remembered.data,
       categories: (cat.data ?? []).map((r: any) => ({ id: r.id, name: r.name })),
     },
     error: null,
@@ -336,6 +356,135 @@ export async function downloadEvidenceImage(storagePath: string): Promise<Uint8A
   return new Uint8Array(await data.arrayBuffer());
 }
 
+/** สวิตช์แนบบิลในรายจ่าย (v6) — อ่านไม่ได้ = ปิด */
+export async function isExpenseBillsEnabled(storeId: string): Promise<boolean> {
+  const service: LooseClient = await createSupabaseServiceClient();
+  const { data, error } = await service.from("stores").select("expense_bills_enabled").eq("id", storeId).maybeSingle();
+  return !error && data?.expense_bills_enabled === true;
+}
+
+export async function setExpenseBillsEnabled(storeId: string, enabled: boolean): Promise<Result<boolean>> {
+  const db: LooseClient = await createSupabaseServerClient();
+  const { data, error } = await db.rpc("expense_bills_set_enabled", { p_store_id: storeId, p_enabled: enabled });
+  if (error) return { data: null, error: purchaseErrorMessage(error.message) };
+  return { data: data === true, error: null };
+}
+
+/** ผู้จัดการแก้วัตถุดิบ/ขนาดบรรจุของบิลที่รออนุมัติ */
+export async function fixPurchaseBillLine(lineId: string, ingredientId: string, packSize: number): Promise<Result<true>> {
+  const db: LooseClient = await createSupabaseServerClient();
+  const { error } = await db.rpc("purchase_bill_line_fix", { p_line_id: lineId, p_ingredient_id: ingredientId, p_pack_size: packSize });
+  if (error) return { data: null, error: purchaseErrorMessage(error.message) };
+  return { data: true, error: null };
+}
+
+/** รายการบัญชีนี้มาจากบิลซื้อไหม (ลบตรง ๆ ไม่ได้ ต้องยกเลิกที่บิล) — อ่านไม่ได้ให้ถือว่าใช่ */
+export async function isPurchaseBillTransaction(transactionId: string): Promise<boolean> {
+  const service: LooseClient = await createSupabaseServiceClient();
+  const { data, error } = await service.from("purchase_bill_payments").select("id").eq("transaction_id", transactionId).limit(1);
+  return Boolean(error) || (data ?? []).length > 0;
+}
+
+/** ราคาปัจจุบัน + สถานะจด VAT ใช้เทียบราคาใหม่ก่อนบันทึก (เซิร์ฟเวอร์เท่านั้น — ไม่ส่งราคาให้พนักงาน) */
+export async function loadPriceContext(storeId: string, ingredientIds: string[]) {
+  const service: LooseClient = await createSupabaseServiceClient();
+  const [ing, tax] = await Promise.all([
+    ingredientIds.length > 0
+      ? service.from("ingredients").select("id, name, purchase_price").eq("store_id", storeId).in("id", ingredientIds)
+      : Promise.resolve({ data: [], error: null }),
+    service.from("store_tax_profiles").select("vat_registered").eq("store_id", storeId).maybeSingle(),
+  ]);
+  return {
+    error: ing.error?.message ?? tax.error?.message ?? null,
+    vatRegistered: tax.data?.vat_registered === true,
+    prices: new Map<string, { name: string; price: number }>(
+      (ing.data ?? []).map((r: any) => [r.id as string, { name: r.name as string, price: num(r.purchase_price) }]),
+    ),
+  };
+}
+
+/**
+ * บิลที่อาจลงซ้ำ: เลขบิลเดียวกันจากผู้ขายเดียวกัน · วันที่+ยอดเดียวกัน ·
+ * หรือมีคนลงรายจ่ายวัตถุดิบยอดนี้ในบัญชีไปแล้วโดยไม่ผ่านบิล
+ */
+export async function findPossibleDuplicates(
+  storeId: string,
+  bill: Pick<PurchaseBillInput, "supplierId" | "supplierName" | "billNo" | "billDate" | "total">,
+): Promise<Result<string[]>> {
+  const service: LooseClient = await createSupabaseServiceClient();
+  const columns = "id, supplier_id, supplier_name, bill_no, bill_date, total";
+  const live = () => service.from("purchase_bills").select(columns).eq("store_id", storeId).in("status", ["pending", "posted"]).limit(20);
+  const [byNo, byAmount, manual] = await Promise.all([
+    bill.billNo ? live().eq("bill_no", bill.billNo) : Promise.resolve({ data: [], error: null }),
+    live().eq("bill_date", bill.billDate).eq("total", bill.total),
+    service
+      .from("transactions")
+      .select("id")
+      .eq("store_id", storeId)
+      .eq("type", "expense")
+      .eq("date", bill.billDate)
+      .eq("amount", bill.total)
+      .in("category_name", [...INGREDIENT_EXPENSE_CATEGORIES])
+      .limit(20),
+  ]);
+  const error = byNo.error ?? byAmount.error ?? manual.error;
+  if (error) return { data: null, error: "ตรวจบิลซ้ำไม่สำเร็จ ลองใหม่อีกครั้ง" };
+  // เทียบด้วยชื่อ: บิลหนึ่งอาจเลือกจากทะเบียน อีกใบพิมพ์ชื่อเอง แต่เป็นผู้ขายเดียวกัน
+  const supplierIds = [...new Set([bill.supplierId, ...[...(byNo.data ?? []), ...(byAmount.data ?? [])].map((r: any) => r.supplier_id)].filter(Boolean))];
+  const names = new Map<string, string>();
+  if (supplierIds.length > 0) {
+    const sup = await service.from("suppliers").select("id, name").eq("store_id", storeId).in("id", supplierIds);
+    if (sup.error) return { data: null, error: "ตรวจบิลซ้ำไม่สำเร็จ ลองใหม่อีกครั้ง" };
+    for (const r of sup.data ?? []) names.set(r.id, r.name);
+  }
+  const ownName = names.get(bill.supplierId ?? "") ?? bill.supplierName;
+  const sameSupplier = (r: any) => !isDifferentSupplier(ownName, names.get(r.supplier_id) ?? r.supplier_name);
+  const out: string[] = [];
+  if ((byNo.data ?? []).some(sameSupplier)) out.push(`มีบิลเลขที่ ${bill.billNo} ในระบบแล้ว`);
+  if ((byAmount.data ?? []).some(sameSupplier)) out.push("มีบิลวันที่และยอดเดียวกันในระบบแล้ว");
+  const manualIds = (manual.data ?? []).map((r: any) => r.id as string);
+  if (manualIds.length > 0) {
+    const { data: linked, error: linkedError } = await service.from("purchase_bill_payments").select("transaction_id").in("transaction_id", manualIds);
+    if (linkedError) return { data: null, error: "ตรวจบิลซ้ำไม่สำเร็จ ลองใหม่อีกครั้ง" };
+    const linkedIds = new Set((linked ?? []).map((r: any) => r.transaction_id));
+    if (manualIds.some((id: string) => !linkedIds.has(id))) out.push("มีรายจ่ายวัตถุดิบวันที่และยอดเดียวกันลงบัญชีไว้แล้ว — ถ้าเป็นบิลใบนี้ เงินจะถูกตัดสองครั้ง");
+  }
+  return { data: out, error: null };
+}
+
+/** ชื่อบนบิลที่ร้านเคยยืนยัน (ใหม่ → เก่า) แยกตามผู้ขาย — ทะเบียนผู้ขายกับชื่อที่พิมพ์เองนับเป็นรายเดียวกันถ้าชื่อตรง */
+export async function loadRememberedLines(storeId: string): Promise<Result<RememberedLine[]>> {
+  const service: LooseClient = await createSupabaseServiceClient();
+  const [lines, sup] = await Promise.all([
+    service
+      .from("purchase_bill_lines")
+      .select("raw_name, ingredient_id, expense_category_id, pack_size, bill_unit, purchase_bills!inner(store_id, status, posted_at, supplier_id, supplier_name)")
+      .eq("purchase_bills.store_id", storeId)
+      .in("purchase_bills.status", ["pending", "posted"])
+      .order("purchase_bills(posted_at)", { ascending: false })
+      .limit(1000),
+    service.from("suppliers").select("id, name").eq("store_id", storeId).limit(1000),
+  ]);
+  if (lines.error || sup.error) return { data: null, error: "โหลดชื่อที่เคยใช้บนบิลไม่สำเร็จ ลองใหม่อีกครั้ง" };
+  const supplierNames = new Map<string, string>((sup.data ?? []).map((r: any) => [r.id, r.name]));
+  const rows = [...(lines.data ?? [])].sort((a: any, b: any) =>
+    String(b.purchase_bills?.posted_at ?? "").localeCompare(String(a.purchase_bills?.posted_at ?? "")),
+  );
+  return {
+    data: dedupeRemembered(
+      rows.map((r: any) => ({
+        supplierName: supplierNames.get(r.purchase_bills?.supplier_id) ?? r.purchase_bills?.supplier_name ?? null,
+        rawName: r.raw_name,
+        ingredientId: r.ingredient_id ?? null,
+        categoryId: r.expense_category_id ?? null,
+        packSize: num(r.pack_size ?? 1) || 1,
+        billUnit: r.bill_unit ?? null,
+      })),
+    ),
+    error: null,
+  };
+}
+
 /**
  * ข้อมูลประกอบการจับคู่ผล AI (service client หลังผ่านด่านแล้ว · เฉพาะสาขานี้):
  * ชื่อบนบิลที่เคยยืนยัน → วัตถุดิบ/หมวด ล่าสุด, รายชื่อวัตถุดิบ/หมวด/ผู้ขายที่ใช้งาน
@@ -343,23 +492,14 @@ export async function downloadEvidenceImage(storagePath: string): Promise<Uint8A
 export async function loadScanContext(storeId: string) {
   const service: LooseClient = await createSupabaseServiceClient();
   const [lines, ing, cat, sup] = await Promise.all([
-    service
-      .from("purchase_bill_lines")
-      .select("raw_name, ingredient_id, expense_category_id, purchase_bills!inner(store_id, status, posted_at)")
-      .eq("purchase_bills.store_id", storeId)
-      .in("purchase_bills.status", ["pending", "posted"])
-      .order("posted_at", { referencedTable: "purchase_bills", ascending: false })
-      .limit(1000),
+    loadRememberedLines(storeId),
     service.from("ingredients").select("id, name").eq("store_id", storeId).eq("is_active", true).limit(1000),
     service.from("accounting_categories").select("id").eq("store_id", storeId).eq("type", "expense").limit(300),
     service.from("suppliers").select("id, name, tax_id, payment_terms_days").eq("store_id", storeId).eq("is_active", true).limit(500),
   ]);
-  const rows = [...(lines.data ?? [])].sort((a: any, b: any) =>
-    String(b.purchase_bills?.posted_at ?? "").localeCompare(String(a.purchase_bills?.posted_at ?? "")),
-  );
   return {
-    error: lines.error?.message ?? ing.error?.message ?? cat.error?.message ?? sup.error?.message ?? null,
-    lines: rows.map((r: any) => ({ rawName: r.raw_name as string, ingredientId: r.ingredient_id ?? null, categoryId: r.expense_category_id ?? null })),
+    error: lines.error ?? ing.error?.message ?? cat.error?.message ?? sup.error?.message ?? null,
+    lines: lines.data ?? [],
     ingredients: (ing.data ?? []).map((r: any) => ({ id: r.id as string, name: r.name as string })),
     categoryIds: new Set<string>((cat.data ?? []).map((r: any) => r.id as string)),
     suppliers: (sup.data ?? []).map((r: any) => ({

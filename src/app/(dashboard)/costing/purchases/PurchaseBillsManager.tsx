@@ -7,6 +7,20 @@ import { toPurchaseUnits } from "@/modules/inventory/math";
 import type { InventoryItem, Supplier } from "@/modules/inventory/types";
 import { canApproveBill, needsApproval } from "@/modules/purchasing/access-policy";
 import {
+  changeBillUnit,
+  checkBillLines,
+  chooseTarget,
+  countRepeatedLines,
+  emptyBillLine,
+  isBlankLine,
+  linesFromScan,
+  mergeScannedLines,
+  suggestLine,
+  toPurchaseLine,
+  type BillLineDraft,
+} from "@/modules/purchasing/bill-draft";
+import { buildBillMemory, type RememberedLine } from "@/modules/purchasing/bill-match";
+import {
   BILL_STATUS_LABELS,
   EVIDENCE_KINDS,
   EVIDENCE_LABELS,
@@ -15,11 +29,13 @@ import {
   type PayMethod,
   type PurchaseBill,
 } from "@/modules/purchasing/types";
-import { billTotals, onHandAfterReceive } from "@/modules/purchasing/validate";
+import { billTotals, onHandAfterReceive, photoRequired } from "@/modules/purchasing/validate";
 import { useConfirm } from "@/shared/components/ui/useConfirm";
 import { money } from "../CostingChrome";
 import {
   approvePurchaseBillAction,
+  approvePurchaseBillsAction,
+  fixPurchaseBillLineAction,
   payPurchaseBillAction,
   postPurchaseBillAction,
   recoverPurchaseBillAction,
@@ -27,26 +43,17 @@ import {
   voidPurchaseBillAction,
 } from "../purchase-actions";
 import { BillPhotoPicker, type PickedPhoto } from "./BillPhotoPicker";
-import { ScanBillButton, scanSummary } from "./ScanBillButton";
+import { BillLineExtras, BillWarnings } from "./BillLineExtras";
+import { PendingBillLines, pendingPriceChanges } from "./PendingBillLines";
+import { ScanBillButton, mergedScanNote } from "./ScanBillButton";
 import type { ScannedBillDraft } from "@/modules/purchasing/bill-scan";
 
 const inputClass = "min-h-11 w-full rounded-lg border border-[var(--border)] bg-white px-3 text-[16px] text-[var(--ink)]";
-
-interface LineDraft {
-  key: string;
-  target: string; // "i:<ingredientId>" | "c:<categoryId>" | ""
-  rawName: string;
-  qty: string;
-  unitPrice: string;
-  lineTotal: string;
-  issue?: boolean; // AI อ่านแล้วตัวเลขไม่ตรง/ไม่ครบ
-}
 
 function bangkokToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
 }
 
-const emptyLine = (): LineDraft => ({ key: `l-${Math.random().toString(36).slice(2)}`, target: "", rawName: "", qty: "", unitPrice: "", lineTotal: "" });
 const n = (v: string) => (v.trim() === "" ? NaN : Number(v));
 
 export function PurchaseBillsManager({
@@ -54,7 +61,11 @@ export function PurchaseBillsManager({
   items,
   suppliers,
   categories,
+  remembered,
+  vatRegistered,
   enabled,
+  stockOn,
+  expenseMode,
   canEdit,
   role,
   userId,
@@ -63,7 +74,12 @@ export function PurchaseBillsManager({
   items: InventoryItem[];
   suppliers: Supplier[];
   categories: ExpenseCategory[];
+  remembered: RememberedLine[];
+  vatRegistered: boolean;
+  /** บันทึกบิลได้ (เปิดคลังหรือเปิดแนบบิล) */
   enabled: boolean;
+  stockOn: boolean;
+  expenseMode: boolean;
   canEdit: boolean;
   role: string;
   userId: string;
@@ -86,7 +102,8 @@ export function PurchaseBillsManager({
   const [payMethod, setPayMethod] = useState<PayMethod>("cash");
   const [dueDate, setDueDate] = useState("");
   const [note, setNote] = useState("");
-  const [lines, setLines] = useState<LineDraft[]>([emptyLine()]);
+  const [lines, setLines] = useState<BillLineDraft[]>([emptyBillLine()]);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const [voiding, setVoiding] = useState<{ bill: PurchaseBill; reason: string } | null>(null);
   const [rejecting, setRejecting] = useState<{ bill: PurchaseBill; reason: string } | null>(null);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
@@ -95,6 +112,12 @@ export function PurchaseBillsManager({
   const itemById = useMemo(() => new Map(items.map((i) => [i.ingredientId, i])), [items]);
   const supplierById = useMemo(() => new Map(suppliers.map((s) => [s.id, s.name])), [suppliers]);
   const categoryById = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
+  const formIngredients = useMemo(
+    () => new Map(items.map((i) => [i.ingredientId, { id: i.ingredientId, name: i.name, purchaseUnit: i.purchaseUnit, usageUnit: i.usageUnit, usagePerPurchase: i.usagePerPurchase }])),
+    [items],
+  );
+  const categoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
+  const memory = useMemo(() => buildBillMemory(remembered), [remembered]);
   const totals = billTotals(lines.map((l) => ({ lineTotal: Number(l.lineTotal) || 0 })), Number(discount) || 0, Number(vat) || 0);
   const outstanding = (b: PurchaseBill) => Math.max(0, Math.round((b.paidAmount - b.recoveredAmount) * 100) / 100);
   const pendingBills = bills.filter((b) => b.status === "pending");
@@ -111,23 +134,18 @@ export function PurchaseBillsManager({
   const unpaidTotal = bills.filter((b) => b.status === "posted" && b.paymentStatus === "unpaid").reduce((s, b) => s + b.total, 0);
   const recoverTotal = recoverBills.reduce((s, b) => s + outstanding(b), 0);
   const willNeedApproval = needsApproval(role, kind);
+  const needsPhoto = photoRequired({ expenseMode, kind, total: totals.total });
+  const approvable = pendingBills.filter((b) => canApproveBill({ role, userId, postedBy: b.postedBy }));
+  const hasJump = (b: PurchaseBill) => pendingPriceChanges(b, itemById, vatRegistered).some((c) => c.jump);
+  const readyToApprove = approvable.filter((b) => !hasJump(b)).slice(0, 50);
+  const applied = stockOn ? "รับเข้าคลังและอัปเดตราคาซื้อ" : "อัปเดตราคาซื้อ (ไม่นับสต็อก)";
 
-  function setLine(i: number, patch: Partial<LineDraft>) {
-    setLines((ls) =>
-      ls.map((l, j) => {
-        if (j !== i) return l;
-        const next = { ...l, ...patch, issue: false };
-        // จำนวน × ราคา → ยอดบรรทัด (แก้ยอดเองได้ เช่นบิลที่มีแค่ยอดรวม)
-        if (("qty" in patch || "unitPrice" in patch) && Number.isFinite(n(next.qty)) && Number.isFinite(n(next.unitPrice))) {
-          next.lineTotal = String(Math.round(n(next.qty) * n(next.unitPrice) * 100) / 100);
-        }
-        if ("target" in patch && next.target.startsWith("i:") && !next.rawName) {
-          next.rawName = itemById.get(next.target.slice(2))?.name ?? "";
-        }
-        return next;
-      }),
-    );
-  }
+  const supplier = (supplierId ? supplierById.get(supplierId) : supplierName.trim()) || null;
+  const updateLine = (i: number, change: (l: BillLineDraft) => BillLineDraft) =>
+    setLines((ls) => ls.map((l, j) => (j === i ? { ...change(l), issue: false } : l)));
+  /** จำนวน × ราคา → ยอดบรรทัด (แก้ยอดเองได้ เช่นบิลที่มีแค่ยอดรวม) */
+  const withTotal = (l: BillLineDraft): BillLineDraft =>
+    Number.isFinite(n(l.qty)) && Number.isFinite(n(l.unitPrice)) ? { ...l, lineTotal: String(Math.round(n(l.qty) * n(l.unitPrice) * 100) / 100) } : l;
 
   function reset() {
     setSupplierId("");
@@ -144,20 +162,19 @@ export function PurchaseBillsManager({
     setPayMethod("cash");
     setDueDate("");
     setNote("");
-    setLines([emptyLine()]);
+    setLines([emptyBillLine()]);
+    setWarnings([]);
   }
 
-  function save() {
-    if (kind === "handwritten" && photos.length === 0) {
-      return setMessage({ tone: "error", text: "บิลเขียนมือต้องแนบรูปบิลอย่างน้อย 1 รูป" });
+  function save(confirmed: string[] = []) {
+    if (needsPhoto && photos.length === 0) {
+      return setMessage({ tone: "error", text: expenseMode ? "บิลเกิน 100 บาทต้องแนบรูปอย่างน้อย 1 รูป" : "บิลเขียนมือต้องแนบรูปบิลอย่างน้อย 1 รูป" });
     }
-    const filled = lines.filter((l) => l.target || l.rawName.trim() || l.lineTotal.trim());
-    for (const [i, l] of filled.entries()) {
-      if (!l.target) return setMessage({ tone: "error", text: `บรรทัด ${i + 1}: เลือกวัตถุดิบ หรือหมวดค่าใช้จ่าย` });
-      if (!(n(l.qty) > 0)) return setMessage({ tone: "error", text: `บรรทัด ${i + 1}: ใส่จำนวน` });
-      if (!Number.isFinite(n(l.lineTotal))) return setMessage({ tone: "error", text: `บรรทัด ${i + 1}: ใส่ยอดรวม` });
-    }
+    const filled = lines.filter((l) => !isBlankLine(l));
+    const problem = checkBillLines(filled);
+    if (problem) return setMessage({ tone: "error", text: problem });
     setMessage(null);
+    setWarnings([]);
     startTransition(async () => {
       const result = await postPurchaseBillAction({
         supplierId: supplierId || null,
@@ -174,25 +191,21 @@ export function PurchaseBillsManager({
         dueDate: payStatus === "unpaid" ? dueDate || null : null,
         note: note || null,
         source,
-        lines: filled.map((l) => ({
-          ingredientId: l.target.startsWith("i:") ? l.target.slice(2) : null,
-          expenseCategoryId: l.target.startsWith("c:") ? l.target.slice(2) : null,
-          rawName: l.rawName,
-          qty: n(l.qty),
-          unitLabel: l.target.startsWith("i:") ? itemById.get(l.target.slice(2))?.purchaseUnit ?? null : null,
-          unitPrice: Number.isFinite(n(l.unitPrice)) ? n(l.unitPrice) : Math.round((n(l.lineTotal) / n(l.qty)) * 10000) / 10000,
-          lineTotal: n(l.lineTotal),
-        })),
-      });
+        lines: filled.map((l) => toPurchaseLine(l, formIngredients)),
+      }, confirmed);
       if (result.error) {
         setMessage({ tone: "error", text: result.error });
+        return;
+      }
+      if (result.warnings) {
+        setWarnings(result.warnings);
         return;
       }
       setMessage({
         tone: "ok",
         text:
           result.status === "pending"
-            ? `ส่งบิล ${money(totals.total)} บาท รออนุมัติแล้ว — สต็อกจะเข้าเมื่อผู้จัดการคนอื่นหรือเจ้าของอนุมัติ`
+            ? `ส่งบิล ${money(totals.total)} บาท รออนุมัติแล้ว — ${stockOn ? "สต็อกจะเข้า" : "ราคาจะอัปเดต"}เมื่อผู้จัดการคนอื่นหรือเจ้าของอนุมัติ`
             : `บันทึกบิลซื้อ ${money(totals.total)} บาทแล้ว${(result.negativeResets ?? 0) > 0 ? ` · ล้างยอดติดลบ ${result.negativeResets} วัตถุดิบ (บันทึกเป็นใช้เกินก่อนรับของ)` : ""}`,
       });
       reset();
@@ -211,30 +224,30 @@ export function PurchaseBillsManager({
       setScanNote({ tone: "error", text: `AI: รูปนี้ไม่ใช่บิลซื้อ (${draft.notBillReason ?? "ไม่พบยอดเงิน"}) — รูปแนบไว้แล้ว กรอกเองได้` });
       return;
     }
+    const scanned = linesFromScan(draft, formIngredients, memory);
+    const merging = lines.some((l) => !isBlankLine(l));
+    const nextDiscount = merging ? Math.max(Number(discount) || 0, draft.discount) : draft.discount;
+    const nextVat = merging ? Math.max(Number(vat) || 0, draft.vatAmount) : draft.vatAmount;
     setSource("ai");
-    setSupplierId(draft.supplierId ?? "");
-    setSupplierName(draft.supplierId ? "" : (draft.supplierName ?? ""));
-    setBillNo(draft.billNo ?? "");
-    if (draft.billDate) setBillDate(draft.billDate);
-    setKind(draft.evidenceKind);
-    setDiscount(String(draft.discount));
-    setVat(String(draft.vatAmount));
+    setWarnings([]);
+    if (!merging) {
+      setBillNo(draft.billNo ?? "");
+      if (draft.billDate) setBillDate(draft.billDate);
+      setKind(draft.evidenceKind);
+    } else if (!billNo) setBillNo(draft.billNo ?? "");
+    if (!merging || !supplier) {
+      setSupplierId(draft.supplierId ?? "");
+      setSupplierName(draft.supplierId ? "" : (draft.supplierName ?? ""));
+    }
+    setDiscount(String(nextDiscount));
+    setVat(String(nextVat));
     if (draft.paymentHint === "credit") {
       setPayStatus("unpaid");
       setDueDate(draft.dueDate ?? "");
     }
-    setLines(
-      draft.lines.map((l) => ({
-        ...emptyLine(),
-        target: l.match.kind === "ingredient" ? `i:${l.match.id}` : l.match.kind === "category" ? `c:${l.match.id}` : "",
-        rawName: l.rawName,
-        qty: l.qty === null ? "" : String(l.qty),
-        unitPrice: l.unitPrice === null ? "" : String(l.unitPrice),
-        lineTotal: l.lineTotal === null ? "" : String(l.lineTotal),
-        issue: l.issue,
-      })),
-    );
-    setScanNote(scanSummary(draft));
+    const merged = mergeScannedLines(lines, scanned);
+    setLines(merged);
+    setScanNote(mergedScanNote(draft, { merging, repeated: countRepeatedLines(lines, scanned), total: billTotals(merged.map((l) => ({ lineTotal: Number(l.lineTotal) || 0 })), nextDiscount, nextVat).total }));
   }
 
   async function pay(bill: PurchaseBill, method: PayMethod) {
@@ -254,7 +267,7 @@ export function PurchaseBillsManager({
   async function approve(bill: PurchaseBill) {
     const ok = await confirm({
       title: "อนุมัติบิลซื้อ?",
-      message: `${bill.supplierName ?? supplierById.get(bill.supplierId ?? "") ?? "ไม่ระบุผู้ขาย"} ${money(bill.total)} บาท — รับเข้าคลังและอัปเดตราคาซื้อ`,
+      message: `${bill.supplierName ?? supplierById.get(bill.supplierId ?? "") ?? "ไม่ระบุผู้ขาย"} ${money(bill.total)} บาท — ${applied}`,
       confirmLabel: "อนุมัติ",
     });
     if (!ok) return;
@@ -263,8 +276,35 @@ export function PurchaseBillsManager({
       setMessage(
         result.error
           ? { tone: "error", text: result.error }
-          : { tone: "ok", text: `อนุมัติแล้ว — รับเข้าคลัง${(result.negativeResets ?? 0) > 0 ? ` · ล้างยอดติดลบ ${result.negativeResets} วัตถุดิบ` : ""}` },
+          : { tone: "ok", text: `อนุมัติแล้ว — ${applied}${(result.negativeResets ?? 0) > 0 ? ` · ล้างยอดติดลบ ${result.negativeResets} วัตถุดิบ` : ""}` },
       );
+      router.refresh();
+    });
+  }
+
+  async function approveAll() {
+    const ok = await confirm({
+      title: `อนุมัติ ${readyToApprove.length} บิล?`,
+      message: `รวม ${money(readyToApprove.reduce((s, b) => s + b.total, 0))} บาท — ${applied} · บิลที่ราคาต่างเกิน 30% ไม่รวม ต้องตรวจทีละใบ`,
+      confirmLabel: "อนุมัติทั้งหมด",
+    });
+    if (!ok) return;
+    startTransition(async () => {
+      const result = await approvePurchaseBillsAction(readyToApprove.map((b) => b.id));
+      const failed = result.failed ?? [];
+      setMessage(
+        result.error
+          ? { tone: "error", text: result.error }
+          : { tone: failed.length > 0 ? "error" : "ok", text: `อนุมัติแล้ว ${result.approved ?? 0} บิล${failed.length > 0 ? ` · ไม่ผ่าน ${readyToApprove.length - (result.approved ?? 0)} บิล: ${failed.join(" / ")}` : ""}` },
+      );
+      router.refresh();
+    });
+  }
+
+  function fixLine(lineId: string, ingredientId: string, packSize: number) {
+    startTransition(async () => {
+      const result = await fixPurchaseBillLineAction(lineId, ingredientId, packSize);
+      setMessage(result.error ? { tone: "error", text: result.error } : { tone: "ok", text: "แก้แล้ว — ครั้งหน้าระบบจะใช้ค่านี้กับผู้ขายรายนี้" });
       router.refresh();
     });
   }
@@ -308,7 +348,7 @@ export function PurchaseBillsManager({
         setMessage({ tone: "error", text: result.error });
         return;
       }
-      setMessage({ tone: "ok", text: "ยกเลิกบิลแล้ว — คืนจำนวนออกจากคลังและบันทึกรายรับคืนเงิน (ถ้าเคยจ่าย)" });
+      setMessage({ tone: "ok", text: "ยกเลิกบิลแล้ว — คืนจำนวนออกจากคลัง (ถ้าเคยรับเข้า) และบันทึกรายรับคืนเงิน (ถ้าเคยจ่าย)" });
       setVoiding(null);
       router.refresh();
     });
@@ -317,7 +357,7 @@ export function PurchaseBillsManager({
   return (
     <div className="space-y-4">
       {!enabled && (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">สาขานี้ยังไม่ได้เปิดคลังวัตถุดิบ — เปิดที่แท็บ คลังวัตถุดิบ ก่อนบันทึกบิลซื้อ</p>
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">เปิดแนบบิลในรายจ่ายด้านบน หรือเปิดคลังวัตถุดิบ ก่อนบันทึกบิลซื้อ</p>
       )}
       {message && (
         <p role="status" className={`rounded-lg px-3 py-2 text-sm ${message.tone === "ok" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>
@@ -344,6 +384,11 @@ export function PurchaseBillsManager({
             </button>
           ))}
         </div>
+        {canEdit && enabled && readyToApprove.length > 1 && (
+          <button type="button" className="btn-primary min-h-10 text-sm" disabled={isPending} onClick={() => void approveAll()}>
+            อนุมัติที่ราคาปกติ ({readyToApprove.length})
+          </button>
+        )}
         <Link href="/costing/purchases/evidence" className="btn-secondary min-h-10 text-sm">ส่งออกหลักฐาน</Link>
       </div>
 
@@ -388,14 +433,15 @@ export function PurchaseBillsManager({
             {lines.map((l, i) => {
               const ingId = l.target.startsWith("i:") ? l.target.slice(2) : null;
               const item = ingId ? itemById.get(ingId) : undefined;
-              const usageIn = item && n(l.qty) > 0 ? n(l.qty) * item.usagePerPurchase : 0;
+              const received = n(l.qty) * n(l.packSize);
+              const usageIn = item && received > 0 ? received * item.usagePerPurchase : 0;
               const preview = item ? onHandAfterReceive(item.onHand, usageIn) : null;
               return (
-                <div key={l.key} className={`space-y-1 rounded-lg border p-2 ${l.issue ? "border-amber-400 bg-amber-50" : !l.target && source === "ai" ? "border-red-300" : "border-[var(--border)]"}`}>
+                <div key={l.key} className={`space-y-1 rounded-lg border p-2 ${l.issue || l.needsConfirm ? "border-amber-400 bg-amber-50" : !l.target && source === "ai" ? "border-red-300" : "border-[var(--border)]"}`}>
                   <div className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_80px_100px_110px_auto]">
-                    <select aria-label="วัตถุดิบหรือหมวด" className={inputClass} value={l.target} onChange={(e) => setLine(i, { target: e.target.value })}>
+                    <select aria-label="วัตถุดิบหรือหมวด" className={inputClass} value={l.target} onChange={(e) => updateLine(i, (x) => chooseTarget(x, e.target.value, supplier, formIngredients, memory))}>
                       <option value="">เลือกวัตถุดิบ / หมวดค่าใช้จ่าย</option>
-                      <optgroup label="วัตถุดิบ (เข้าคลัง)">
+                      <optgroup label={stockOn ? "วัตถุดิบ (เข้าคลัง)" : "วัตถุดิบ (อัปเดตราคา)"}>
                         {items.map((it) => (
                           <option key={it.ingredientId} value={`i:${it.ingredientId}`}>{it.name} ({it.purchaseUnit})</option>
                         ))}
@@ -406,13 +452,20 @@ export function PurchaseBillsManager({
                         ))}
                       </optgroup>
                     </select>
-                    <input aria-label="ชื่อในบิล" className={inputClass} placeholder="ชื่อในบิล" maxLength={200} value={l.rawName} onChange={(e) => setLine(i, { rawName: e.target.value })} />
-                    <input aria-label="จำนวน" className={inputClass} inputMode="decimal" placeholder={item?.purchaseUnit ?? "จำนวน"} value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} />
-                    <input aria-label="ราคาต่อหน่วย" className={inputClass} inputMode="decimal" placeholder="ราคา/หน่วย" value={l.unitPrice} onChange={(e) => setLine(i, { unitPrice: e.target.value })} />
-                    <input aria-label="ยอดรวมบรรทัด" className={inputClass} inputMode="decimal" placeholder="รวม" value={l.lineTotal} onChange={(e) => setLine(i, { lineTotal: e.target.value })} />
+                    <input aria-label="ชื่อในบิล" className={inputClass} placeholder="ชื่อในบิล" maxLength={200} value={l.rawName} onChange={(e) => updateLine(i, (x) => ({ ...x, rawName: e.target.value }))} onBlur={() => setLines((ls) => ls.map((x, j) => (j === i ? suggestLine(x, supplier, formIngredients, categoryIds, memory) : x)))} />
+                    <input aria-label="จำนวน" className={inputClass} inputMode="decimal" placeholder="จำนวน" value={l.qty} onChange={(e) => updateLine(i, (x) => withTotal({ ...x, qty: e.target.value }))} />
+                    <input aria-label="ราคาต่อหน่วย" className={inputClass} inputMode="decimal" placeholder="ราคา/หน่วย" value={l.unitPrice} onChange={(e) => updateLine(i, (x) => withTotal({ ...x, unitPrice: e.target.value }))} />
+                    <input aria-label="ยอดรวมบรรทัด" className={inputClass} inputMode="decimal" placeholder="รวม" value={l.lineTotal} onChange={(e) => updateLine(i, (x) => ({ ...x, lineTotal: e.target.value }))} />
                     <button type="button" className="btn-secondary min-h-11 text-sm" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))}>ลบ</button>
                   </div>
-                  {item && preview && (
+                  <BillLineExtras
+                    line={l}
+                    ingredient={ingId ? formIngredients.get(ingId) : undefined}
+                    onUnitChange={(unit) => updateLine(i, (x) => changeBillUnit(x, unit, supplier, formIngredients, memory))}
+                    onPackChange={(packSize) => updateLine(i, (x) => ({ ...x, packSize }))}
+                    onConfirm={() => updateLine(i, (x) => ({ ...x, needsConfirm: false }))}
+                  />
+                  {stockOn && item && preview && (
                     <p className="text-xs text-[var(--muted)]">
                       คงเหลือ {item.onHand === null ? "ยังไม่ตั้งยอด" : `${toPurchaseUnits(item.onHand, item.usagePerPurchase)} ${item.purchaseUnit}`}
                       {usageIn > 0 && ` → หลังรับ ${toPurchaseUnits(preview.after, item.usagePerPurchase)} ${item.purchaseUnit}`}
@@ -424,7 +477,7 @@ export function PurchaseBillsManager({
                 </div>
               );
             })}
-            <button type="button" className="btn-secondary min-h-10 text-sm" onClick={() => setLines((ls) => [...ls, emptyLine()])}>+ เพิ่มบรรทัด</button>
+            <button type="button" className="btn-secondary min-h-10 text-sm" onClick={() => setLines((ls) => [...ls, emptyBillLine()])}>+ เพิ่มบรรทัด</button>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-4">
@@ -482,14 +535,15 @@ export function PurchaseBillsManager({
             <span className="text-[var(--muted)]">หมายเหตุ</span>
             <input className={inputClass} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
-          <BillPhotoPicker photos={photos} onChange={setPhotos} required={kind === "handwritten"} />
+          <BillPhotoPicker photos={photos} onChange={setPhotos} required={needsPhoto} />
           {willNeedApproval && (
             <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              บิลนี้ต้องรออนุมัติจากผู้จัดการคนอื่นหรือเจ้าของ — สต็อก/ราคาซื้อจะเข้าเมื่ออนุมัติ · ถ้าจ่ายเงินสด ตัดลิ้นชักทันที
+              บิลนี้ต้องรออนุมัติจากผู้จัดการคนอื่นหรือเจ้าของ — {stockOn ? "สต็อก/ราคาซื้อจะเข้า" : "ราคาซื้อจะอัปเดต"}เมื่ออนุมัติ · ถ้าจ่ายเงินสด ตัดลิ้นชักทันที
             </p>
           )}
+          <BillWarnings warnings={warnings} busy={isPending} onCancel={() => setWarnings([])} onConfirm={() => save(warnings)} />
           <div className="flex gap-2">
-            <button type="button" className="btn-primary min-h-11" disabled={isPending} onClick={save}>{willNeedApproval ? "ส่งให้อนุมัติ" : "บันทึกและรับเข้าคลัง"}</button>
+            <button type="button" className="btn-primary min-h-11" disabled={isPending} onClick={() => save()}>{willNeedApproval ? "ส่งให้อนุมัติ" : stockOn ? "บันทึกและรับเข้าคลัง" : "บันทึกและอัปเดตราคา"}</button>
             <button type="button" className="btn-secondary min-h-11" disabled={isPending} onClick={() => setOpen(false)}>ยกเลิก</button>
           </div>
         </div>
@@ -498,7 +552,7 @@ export function PurchaseBillsManager({
       {voiding && (
         <div className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-4">
           <p className="font-semibold text-red-900">ยกเลิกบิล {voiding.bill.billNo ?? ""} {money(voiding.bill.total)} บาท</p>
-          <p className="text-sm text-red-800">คืนจำนวนที่ซื้อออกจากคลัง (ยอดอาจติดลบ) · ถ้าเคยจ่าย บันทึกรายรับคืนเงิน · ส่วนที่เคยล้างติดลบไม่ย้อน</p>
+          <p className="text-sm text-red-800">ถ้าบิลนี้เคยรับเข้าคลัง ระบบคืนจำนวนออก (ยอดอาจติดลบ) · ราคาซื้อที่อัปเดตแล้วไม่ย้อน แก้ได้ที่แท็บวัตถุดิบ · ถ้าเคยจ่าย บันทึกรายรับคืนเงิน · ส่วนที่เคยล้างติดลบไม่ย้อน</p>
           <input className={inputClass} placeholder="เหตุผล *" maxLength={300} value={voiding.reason} onChange={(e) => setVoiding({ ...voiding, reason: e.target.value })} />
           <div className="flex gap-2">
             <button type="button" className="btn-primary min-h-11" disabled={isPending || !voiding.reason.trim()} onClick={doVoid}>ยืนยันยกเลิกบิล</button>
@@ -581,6 +635,9 @@ export function PurchaseBillsManager({
                   .join(" · ")}
                 {b.lines.length > 5 ? ` · และอีก ${b.lines.length - 5} บรรทัด` : ""}
               </p>
+              {b.status === "pending" && canEdit && (
+                <PendingBillLines bill={b} items={itemById} vatRegistered={vatRegistered} busy={isPending} onFix={fixLine} />
+              )}
               {b.images.length > 0 && (
                 <div className="flex flex-wrap gap-2 pt-1">
                   {b.images.map((img, k) =>

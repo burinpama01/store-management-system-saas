@@ -1,6 +1,6 @@
 /**
  * ใครส่งบิลซื้อ/อนุมัติได้ (pure — เทสต์ได้) · Plan v5
- * - ส่งบิล (รวมบิลเงินสดเขียนมือ): สมาชิกสาขาทุกระดับ เมื่อแพ็กเกจมี stockManagement และสาขาเปิดคลังแล้ว
+ * - ส่งบิล (รวมบิลเงินสดเขียนมือ): สมาชิกสาขาทุกระดับ เมื่อแพ็กเกจมี stockManagement และสาขาเปิดคลังหรือเปิดแนบบิลในรายจ่าย (v6)
  * - รออนุมัติเมื่อ: ไม่ใช่เจ้าของ และ (บิลเขียนมือ หรือผู้ส่งต่ำกว่าผู้จัดการ) — ตรงกับ purchase_bill_post ใน DB
  * - อนุมัติ: ผู้จัดการขึ้นไป ห้ามอนุมัติบิลที่ตัวเองส่ง ยกเว้นเจ้าของร้าน
  */
@@ -12,16 +12,26 @@ export const PURCHASE_OWNER_ROLES = ["super_admin", "owner"] as const;
 export const isPurchaseManager = (role: string) => (PURCHASE_MANAGER_ROLES as readonly string[]).includes(role);
 export const isPurchaseOwner = (role: string) => (PURCHASE_OWNER_ROLES as readonly string[]).includes(role);
 
-export type PurchaseSubmitDecision = { allowed: true; isManager: boolean; isOwner: boolean } | { allowed: false; message: string };
+export type PurchaseSubmitDecision = { allowed: true; isManager: boolean; isOwner: boolean; stockOn: boolean; expenseMode: boolean } | { allowed: false; message: string };
 
 export function decidePurchaseSubmit(input: {
   hasStockManagement: boolean;
   inventoryEnabled: boolean;
+  /** โหมดแนบบิลจากรายจ่าย (v6): อัปเดตราคาได้โดยไม่ต้องเปิดนับสต็อก */
+  expenseBillsEnabled: boolean;
   role: string;
 }): PurchaseSubmitDecision {
   if (!input.hasStockManagement) return { allowed: false, message: "การส่งบิลซื้ออยู่ในแพ็กเกจที่มีระบบสต็อก" };
-  if (!input.inventoryEnabled) return { allowed: false, message: "สาขานี้ยังไม่ได้เปิดคลังวัตถุดิบ" };
-  return { allowed: true, isManager: isPurchaseManager(input.role), isOwner: isPurchaseOwner(input.role) };
+  if (!input.inventoryEnabled && !input.expenseBillsEnabled) {
+    return { allowed: false, message: "สาขานี้ยังไม่ได้เปิดแนบบิลในรายจ่ายหรือคลังวัตถุดิบ — เจ้าของเปิดได้ที่ ต้นทุน → บิลซื้อ" };
+  }
+  return {
+    allowed: true,
+    isManager: isPurchaseManager(input.role),
+    isOwner: isPurchaseOwner(input.role),
+    stockOn: input.inventoryEnabled,
+    expenseMode: input.expenseBillsEnabled,
+  };
 }
 
 /** บิลนี้จะรออนุมัติไหม (แสดงในฟอร์มก่อนกดส่ง) */

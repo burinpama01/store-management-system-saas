@@ -13,6 +13,8 @@ import {
   addCashLedgerEntry,
 } from "@/modules/accounting/repository";
 import type { TransactionType } from "@/modules/accounting/types";
+import { ingredientExpenseBlock } from "@/modules/purchasing/access";
+import { isPurchaseBillTransaction } from "@/modules/purchasing/repository";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -127,6 +129,10 @@ export async function createTransactionAction(
     const category = catsRes.data?.find((c) => c.id === categoryId);
     if (!category) return { error: "ไม่พบหมวดหมู่นี้" };
     if (category.type !== type) return { error: "ประเภทไม่ตรงกับหมวดหมู่" };
+    if (type === "expense") {
+      const blocked = await ingredientExpenseBlock(ctx, category.name);
+      if (blocked) return { error: blocked };
+    }
 
     const txRes = await createTransaction({
       storeId: ctx.storeId,
@@ -179,6 +185,9 @@ export async function deleteTransactionAction(id: string): Promise<{ error: stri
 
     // MN-01: Block deletion of POS-linked transactions
     if (tx.orderId) return { error: "รายการที่เชื่อมกับออร์เดอร์ไม่สามารถลบได้" };
+
+    // รายการจากบิลซื้อ: ลบตรงนี้แล้วบิล/ราคาวัตถุดิบจะไม่ตรงกับเงิน
+    if (await isPurchaseBillTransaction(id)) return { error: "รายการนี้มาจากบิลซื้อ — ยกเลิกที่ ต้นทุน → บิลซื้อ" };
 
     // ต้องลบรายการให้สำเร็จก่อนแล้วค่อยกลับรายการเงินสด — ถ้าเขียน ledger ก่อนแล้วลบไม่ผ่าน
     // (เช่น RLS ปฏิเสธ) ยอดเงินสดในลิ้นชักจะถูกหักทิ้งทั้งที่รายการยังอยู่

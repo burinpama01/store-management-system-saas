@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useTransition, useState } from "react";
 import type { Transaction, AccountingCategory, TransactionType } from "@/modules/accounting/types";
 import type { CashflowSummary } from "@/modules/accounting/types";
+import { INGREDIENT_EXPENSE_CATEGORIES } from "@/modules/purchasing/types";
 import { ModalDialog, Button } from "@/shared/components/ui";
 import {
   createAccountingCategoryAction,
@@ -29,6 +31,10 @@ function fmt(n: number) {
 
 interface Props {
   storeId: string;
+  /** ส่งบิลซื้อได้ (เปิดคลังหรือเปิดแนบบิลแล้ว) */
+  canAttachBill: boolean;
+  /** รายจ่ายวัตถุดิบต้องลงผ่านบิลเท่านั้น */
+  billsRequired: boolean;
   canManage: boolean;
   canRecord: boolean;
   canViewTotals: boolean;
@@ -44,6 +50,8 @@ interface Props {
 }
 
 export function AccountingManager({
+  canAttachBill,
+  billsRequired,
   canManage,
   canRecord,
   canViewTotals,
@@ -148,6 +156,14 @@ export function AccountingManager({
                   >
                     เพิ่มรายการ
                   </button>
+                  {canAttachBill && (
+                    <>
+                      <Link href="/purchase-bills" className="btn-secondary mt-2 flex min-h-11 w-full items-center justify-center">
+                        แนบบิลซื้อ
+                      </Link>
+                      <p className="mt-2 text-sm text-gray-500">ซื้อของมีบิล ให้ลงที่นี่ ระบบลงรายจ่ายให้ ไม่ต้องลงซ้ำ</p>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -182,7 +198,8 @@ export function AccountingManager({
 
             {entryDialogOpen && (
               <AccountingEntryDialog
-                categories={categories}
+                categories={billsRequired ? categories.filter((c) => c.type !== "expense" || !INGREDIENT_EXPENSE_CATEGORIES.includes(c.name.trim())) : categories}
+                billsRequired={billsRequired}
                 onClose={() => setEntryDialogOpen(false)}
                 onSaved={() => {
                   setEntryDialogOpen(false);
@@ -439,10 +456,12 @@ export function AccountingManager({
 
 function AccountingEntryDialog({
   categories,
+  billsRequired,
   onClose,
   onSaved,
 }: {
   categories: AccountingCategory[];
+  billsRequired: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -483,6 +502,12 @@ function AccountingEntryDialog({
         ))}
       </div>
 
+      {billsRequired && addType === "expense" && (
+        <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          ซื้อวัตถุดิบ หรือมีใบเสร็จ ให้ลงที่{" "}
+          <Link href="/purchase-bills" className="font-semibold underline">แนบบิลซื้อ</Link>
+        </p>
+      )}
       <form action={formAction} className="space-y-3">
         <input type="hidden" name="type" value={addType} />
 

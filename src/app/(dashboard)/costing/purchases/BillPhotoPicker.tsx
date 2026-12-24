@@ -66,7 +66,7 @@ export function BillPhotoPicker({
   return (
     <div className="space-y-2">
       <p className="text-sm text-[var(--muted)]">
-        รูปบิล{required ? <span className="font-semibold text-red-700"> * จำเป็นสำหรับบิลเขียนมือ</span> : " (แนะนำ — เก็บเป็นหลักฐานยื่นภาษี)"}
+        รูปบิล{required ? <span className="font-semibold text-red-700"> * จำเป็นสำหรับบิลนี้</span> : " (แนะนำ — เก็บเป็นหลักฐานยื่นภาษี)"}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {photos.map((p) => (
