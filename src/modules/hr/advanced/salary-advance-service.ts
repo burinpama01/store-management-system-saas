@@ -9,7 +9,9 @@ import { userPeriodContaining } from "./employee-pay-cycle";
 import { listEmployeePayCycles, storeCycleRule } from "./pay-cycle-repository";
 import { getCashOnHand, listSalaryAdvances, listWeeklyPayouts, type SalaryAdvanceRow } from "./repository";
 import { cashAdvanceMax, computeAdvanceCap, type AdvanceCap } from "./salary-advance";
-import { computeStorePayroll, getAdvancedPayrollAccess } from "./store-payroll";
+import type { AdvancedPayrollSettings } from "./settings";
+import type { PayCycleEntry } from "./employee-pay-cycle";
+import { computeStorePayroll, getAdvancedPayrollAccess, type StorePayrollResult } from "./store-payroll";
 import { weekContaining, workedDayPay } from "./weekly";
 
 export interface AdvanceAvailability {
@@ -43,6 +45,158 @@ export function advanceOutstanding(a: Pick<SalaryAdvanceRow, "status" | "request
   return 0;
 }
 
+type AdvanceCycle = AdvanceAvailability["cycle"];
+
+/** รอบ: พนักงานรายสัปดาห์แบบแยกรอบ = สัปดาห์ปัจจุบัน · อื่น ๆ = งวดเงินเดือนปัจจุบันของคนนั้น */
+function advanceCycleOf(settings: AdvancedPayrollSettings, history: PayCycleEntry[] | undefined, payFrequency: string | null | undefined, today: string): AdvanceCycle {
+  if (settings.switches.weeklyPay && payFrequency === "weekly") {
+    const week = weekContaining(today, settings.weeklyStartDay);
+    return { kind: "weekly", start: week.start, end: week.end };
+  }
+  const period = userPeriodContaining(history, storeCycleRule(settings), today);
+  return { kind: "monthly", start: period.start, end: period.end };
+}
+
+/** ค่าแรงจากวันที่มาแล้วในรอบ (ฐาน + OT) จากผลคำนวณเงินเดือนของรอบนั้น */
+function earnedInCycle(
+  result: Pick<StorePayrollResult, "lines" | "profiles" | "hrSettings">,
+  userId: string,
+  cycle: AdvanceCycle,
+  today: string,
+  settings: AdvancedPayrollSettings,
+  payCycleHistory: PayCycleEntry[] | undefined,
+): { earned: number; workedDays: number } {
+  const profile = result.profiles.find((p) => p.userId === userId);
+  const line = result.lines.find((l) => l.userId === userId);
+  if (!line || !profile) return { earned: 0, workedDays: 0 };
+  const worked = workedDayPay(line, profile, cycle.start, today, {
+    rateBasis: settings.weeklyRateBasis,
+    storeWorkingDays: result.hrSettings.workingDays,
+    storeWorkingDayHistory: result.hrSettings.workingDayHistory,
+    payCycleStartDay: settings.payCycleStartDay,
+    payDay: settings.payDay,
+    payCycleHistory,
+  });
+  return { earned: round2(worked.basePay + line.otPay), workedDays: worked.workedDays };
+}
+
+/** แบบจ่ายล่วงหน้ารายสัปดาห์: เงินที่จ่ายไปแล้วสำหรับวันที่มาในงวดนี้ */
+function weeklyPaidOf(payouts: Awaited<ReturnType<typeof listWeeklyPayouts>>, userId: string, cycle: AdvanceCycle, today: string): number {
+  return round2(
+    payouts
+      .filter((p) => p.userId === userId && p.weekEnd >= cycle.start && p.weekStart <= today)
+      .reduce((s, p) => s + p.amount, 0),
+  );
+}
+
+const usesWeeklyPaid = (cycle: AdvanceCycle, payFrequency: string | undefined) => cycle.kind === "monthly" && payFrequency === "weekly_advance";
+
+/** เพดานเบิกจากค่าแรงและคำขอทั้งหมดของคนนั้น — ที่เดียวที่ใช้ทั้งตอนขอ อนุมัติ และตารางสรุป */
+function capFromAdvances(
+  settings: Pick<AdvancedPayrollSettings, "advanceMaxPercent" | "advanceMaxAmount" | "advanceMaxRequests">,
+  cycle: AdvanceCycle,
+  earned: number,
+  weeklyPaidInCycle: number,
+  advances: SalaryAdvanceRow[],
+): { cap: AdvanceCap; paidInCycle: number; pending: number; carriedOver: number } {
+  const sum = (rows: SalaryAdvanceRow[], of: (a: SalaryAdvanceRow) => number) => round2(rows.reduce((s, a) => s + of(a), 0));
+  const inCycle = advances.filter((a) => a.cycleStart === cycle.start && (a.status === "pending" || a.status === "paid"));
+  const cap = computeAdvanceCap({
+    earned,
+    maxPercent: settings.advanceMaxPercent,
+    maxAmount: settings.advanceMaxAmount,
+    maxRequests: settings.advanceMaxRequests,
+    weeklyPaidInCycle,
+    outstanding: sum(advances, advanceOutstanding),
+    usedInCycle: sum(inCycle, (a) => (a.status === "paid" ? a.approvedAmount ?? 0 : a.requestedAmount)),
+    countInCycle: inCycle.length,
+  });
+  return {
+    cap,
+    paidInCycle: sum(inCycle.filter((a) => a.status === "paid"), (a) => a.approvedAmount ?? 0),
+    pending: sum(advances.filter((a) => a.status === "pending"), (a) => a.requestedAmount),
+    carriedOver: sum(advances.filter((a) => a.status === "paid" && a.cycleStart !== cycle.start), advanceOutstanding),
+  };
+}
+
+export interface EmployeeAdvanceSummary {
+  userId: string;
+  name: string;
+  cycleStart: string;
+  cycleEnd: string;
+  earned: number;
+  /** จ่ายแล้วจากคำขอในรอบนี้ */
+  paidInCycle: number;
+  pending: number;
+  /** เบิกจากรอบก่อนที่ยังหักไม่หมด */
+  carriedOver: number;
+  weeklyPaidInCycle: number;
+  available: number;
+  blockedReason: string | null;
+}
+
+/** ยอดเบิกของพนักงานทุกคนที่ตั้งค่าจ้างแล้วและยังไม่ลาออก — คำนวณเงินเดือนครั้งเดียวต่อรอบ ไม่ใช่ต่อคน */
+export async function listAdvanceSummaries(input: { organizationId: string; storeId: string; now?: Date }): Promise<{ maxPercent: number; rows: EmployeeAdvanceSummary[] }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- อ่านเวลาสาขาด้วย service client
+  const db: any = await createSupabaseServiceClient();
+  const [storeRes, access, profilesRes] = await Promise.all([
+    db.from("stores").select("timezone, closing_time").eq("id", input.storeId).maybeSingle(),
+    getAdvancedPayrollAccess(input.organizationId, input.storeId),
+    db.from("employee_profiles").select("user_id, pay_frequency, employment_end_date").eq("store_id", input.storeId),
+  ]);
+  if (storeRes.error) throw new Error(storeRes.error.message);
+  if (profilesRes.error) throw new Error(profilesRes.error.message);
+  const settings = access.settings;
+  const today = businessDate(input.now ?? new Date(), storeRes.data?.timezone ?? "Asia/Bangkok", storeRes.data?.closing_time ?? null);
+  const histories = settings.switches.payCycle ? await listEmployeePayCycles(input.storeId, { strict: true, db }) : new Map<string, PayCycleEntry[]>();
+
+  const groups = new Map<string, { cycle: AdvanceCycle; userIds: string[] }>();
+  for (const p of (profilesRes.data ?? []) as { user_id: string; pay_frequency: string | null; employment_end_date: string | null }[]) {
+    if (p.employment_end_date && p.employment_end_date < today) continue;
+    const cycle = advanceCycleOf(settings, histories.get(p.user_id), p.pay_frequency, today);
+    const key = `${cycle.kind}:${cycle.start}:${cycle.end}`;
+    const group = groups.get(key) ?? { cycle, userIds: [] };
+    group.userIds.push(p.user_id);
+    groups.set(key, group);
+  }
+
+  const rows = await Promise.all(
+    [...groups.values()].map(async ({ cycle, userIds }) => {
+      const result = await computeStorePayroll({ organizationId: input.organizationId, storeId: input.storeId, periodStart: cycle.start, periodEnd: today, today });
+      const inGroup = new Set(userIds);
+      const payouts = result.profiles.some((p) => inGroup.has(p.userId) && usesWeeklyPaid(cycle, p.payFrequency))
+        ? await listWeeklyPayouts(input.storeId, addDays(cycle.start, -6))
+        : [];
+      return Promise.all(
+        userIds.map(async (userId): Promise<EmployeeAdvanceSummary | null> => {
+          // ไม่อยู่ใน roster แล้ว (ถูกเอาออกจากสาขา) = ไม่แสดง
+          const profile = result.profiles.find((p) => p.userId === userId);
+          if (!profile) return null;
+          const { earned } = earnedInCycle(result, userId, cycle, today, settings, histories.get(userId));
+          const weeklyPaidInCycle = usesWeeklyPaid(cycle, profile.payFrequency) ? weeklyPaidOf(payouts, userId, cycle, today) : 0;
+          const advances = await listSalaryAdvances(input.storeId, { userId, limit: 100 });
+          const { cap, ...totals } = capFromAdvances(settings, cycle, earned, weeklyPaidInCycle, advances);
+          return {
+            userId,
+            name: result.lines.find((l) => l.userId === userId)?.employeeName ?? profile.displayName ?? "พนักงาน",
+            cycleStart: cycle.start,
+            cycleEnd: cycle.end,
+            earned,
+            ...totals,
+            weeklyPaidInCycle,
+            available: cap.available,
+            blockedReason: cap.blockedReason,
+          };
+        }),
+      );
+    }),
+  );
+  return {
+    maxPercent: settings.advanceMaxPercent,
+    rows: rows.flat().filter((r): r is EmployeeAdvanceSummary => r !== null).sort((a, b) => a.name.localeCompare(b.name, "th")),
+  };
+}
+
 export async function getAdvanceAvailability(input: {
   organizationId: string;
   storeId: string;
@@ -61,46 +215,19 @@ export async function getAdvanceAvailability(input: {
   const settings = access.settings;
   const today = businessDate(input.now ?? new Date(), store?.timezone ?? "Asia/Bangkok", store?.closing_time ?? null);
 
-  // รอบ: พนักงานรายสัปดาห์แบบแยกรอบ = สัปดาห์ปัจจุบัน · อื่น ๆ = งวดเงินเดือนปัจจุบัน
-  // งวดของพนักงานคนนี้ (รอบรายคน) — ไม่มีรอบรายคน/ปิดสวิตช์รอบเงินเดือน = งวดของร้านแบบเดิม
+  // รอบเงินเดือนรายคน — ไม่มี/ปิดสวิตช์ = งวดของร้านแบบเดิม
   const payCycleHistory = settings.switches.payCycle
     ? (await listEmployeePayCycles(input.storeId, { strict: true, db })).get(input.userId)
     : undefined;
-  const period = userPeriodContaining(payCycleHistory, storeCycleRule(settings), today);
-  let cycle: AdvanceAvailability["cycle"] = { kind: "monthly", start: period.start, end: period.end };
-  if (settings.switches.weeklyPay && own?.pay_frequency === "weekly") {
-    const week = weekContaining(today, settings.weeklyStartDay);
-    cycle = { kind: "weekly", start: week.start, end: week.end };
-  }
+  const cycle = advanceCycleOf(settings, payCycleHistory, own?.pay_frequency, today);
   const result = await computeStorePayroll({ ...input, periodStart: cycle.start, periodEnd: today, today });
   const profile = result.profiles.find((p) => p.userId === input.userId);
   const line = result.lines.find((l) => l.userId === input.userId);
 
-  let earned = 0;
-  let workedDays = 0;
-  if (line && profile) {
-    const worked = workedDayPay(line, profile, cycle.start, today, {
-      rateBasis: settings.weeklyRateBasis,
-      storeWorkingDays: result.hrSettings.workingDays,
-      storeWorkingDayHistory: result.hrSettings.workingDayHistory,
-      payCycleStartDay: settings.payCycleStartDay,
-      payDay: settings.payDay,
-      payCycleHistory,
-    });
-    earned = round2(worked.basePay + line.otPay);
-    workedDays = worked.workedDays;
-  }
-
-  // แบบจ่ายล่วงหน้ารายสัปดาห์: เงินที่จ่ายไปแล้วสำหรับวันที่มาในงวดนี้
-  let weeklyPaidInCycle = 0;
-  if (cycle.kind === "monthly" && profile?.payFrequency === "weekly_advance") {
-    const payouts = await listWeeklyPayouts(input.storeId, addDays(cycle.start, -6));
-    weeklyPaidInCycle = round2(
-      payouts
-        .filter((p) => p.userId === input.userId && p.weekEnd >= cycle.start && p.weekStart <= today)
-        .reduce((s, p) => s + p.amount, 0),
-    );
-  }
+  const { earned, workedDays } = earnedInCycle(result, input.userId, cycle, today, settings, payCycleHistory);
+  const weeklyPaidInCycle = usesWeeklyPaid(cycle, profile?.payFrequency)
+    ? weeklyPaidOf(await listWeeklyPayouts(input.storeId, addDays(cycle.start, -6)), input.userId, cycle, today)
+    : 0;
 
   const [advances, cash] = await Promise.all([
     listSalaryAdvances(input.storeId, { userId: input.userId, limit: 100 }),
@@ -118,20 +245,7 @@ export async function getAdvanceAvailability(input: {
     }),
   ]);
   const counted = advances.filter((a) => a.id !== input.excludeAdvanceId);
-  const outstanding = round2(counted.reduce((s, a) => s + advanceOutstanding(a), 0));
-  const inCycle = counted.filter((a) => a.cycleStart === cycle.start && (a.status === "pending" || a.status === "paid"));
-  const usedInCycle = round2(inCycle.reduce((s, a) => s + (a.status === "paid" ? a.approvedAmount ?? 0 : a.requestedAmount), 0));
-
-  const cap = computeAdvanceCap({
-    earned,
-    maxPercent: settings.advanceMaxPercent,
-    maxAmount: settings.advanceMaxAmount,
-    maxRequests: settings.advanceMaxRequests,
-    weeklyPaidInCycle,
-    outstanding,
-    usedInCycle,
-    countInCycle: inCycle.length,
-  });
+  const { cap } = capFromAdvances(settings, cycle, earned, weeklyPaidInCycle, counted);
 
   return {
     enabled: settings.switches.salaryAdvance,

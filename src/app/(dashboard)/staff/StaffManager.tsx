@@ -36,6 +36,7 @@ import { AdvancedPayrollPanel } from "./AdvancedPayrollPanel";
 import { PAY_FREQUENCIES, PAY_FREQUENCY_LABEL, type PayWeek } from "@/modules/hr/advanced/weekly";
 import { WeeklyPayoutsPanel, type WeeklyPayoutView } from "./WeeklyPayoutsPanel";
 import { SalaryAdvancesPanel, type AdvanceView } from "./SalaryAdvancesPanel";
+import { AdvanceSummaryPanel } from "./AdvanceSummaryPanel";
 import { PayrollPeriodsPanel, type PayrollPeriodOption } from "./PayrollPeriodsPanel";
 import { PayCycleField } from "./PayCycleField";
 import type { CycleRule, PayCycleEntry } from "@/modules/hr/advanced/employee-pay-cycle";
@@ -573,6 +574,9 @@ export function StaffManager({
               dateTo={dateTo}
               currency={currency}
             />
+          )}
+          {asw.salaryAdvance && (
+            <AdvanceSummaryPanel version={advanced.advances.map((a) => `${a.id}:${a.status}:${a.approvedAmount}:${a.deducted}`).join("|")} />
           )}
           {asw.salaryAdvance && (
             <SalaryAdvancesPanel
