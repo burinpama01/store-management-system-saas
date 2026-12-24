@@ -9,6 +9,7 @@ import {
   plateIngredientCost,
   suggestedPriceForFoodCost,
 } from "@/modules/costing/math";
+import { typicalPlate } from "@/modules/costing/typical-options";
 import {
   COST_BUCKETS,
   COST_BUCKET_LABELS,
@@ -33,7 +34,13 @@ export interface MenuProduct {
   basePrice: number;
   deliveryPrice: number | null;
   variants: Array<{ id: string; name: string; priceAdjustment: number }>;
-  modifierGroups: Array<{ id: string; name: string; options: Array<{ id: string; name: string; priceAdjustment: number }> }>;
+  modifierGroups: Array<{
+    id: string;
+    name: string;
+    isRequired: boolean;
+    minSelections: number;
+    options: Array<{ id: string; name: string; priceAdjustment: number; isDefault: boolean }>;
+  }>;
 }
 
 const BAR_COLORS: Record<CostBucket, string> = {
@@ -131,22 +138,26 @@ export function MenuCostingManager({
     () =>
       products.map((product) => {
         const setting = settingsByProduct.get(product.id);
-        const ingredientCost = plateIngredientCost(recipeLines, ingredientsById, product.id, null);
+        const typical = typicalPlate(product, recipeLines, ingredientsById);
+        const { ingredientCost, price } = typical;
         const packagingCost = setting?.packagingCost ?? 0;
         const pcts = productOverrides[product.id] ?? storeAllocation;
-        const card = menuAllocationCard({ price: product.basePrice, ingredientCost, packagingCost, pcts, rounding: settings.priceRounding });
+        const card = menuAllocationCard({ price, ingredientCost, packagingCost, pcts, rounding: settings.priceRounding });
         const plate = (ingredientCost ?? 0) + packagingCost;
         const targetFood = setting?.targetFoodCostPct ?? settings.targetFoodCostPct;
-        // บรรทัดที่บวกเพิ่มตามตัวเลือกเสริม — ภาพรวมแสดงต้นทุนสูตรหลักเท่านั้น จึงต้องบอกผู้ใช้
+        // การ์ดคิดจากตัวเลือกเริ่มต้นของกลุ่มที่บังคับเลือก — ต้องบอกผู้ใช้ว่าใช้ตัวเลือกไหน
         const optionLineCount = recipeLines.filter((l) => l.productId === product.id && l.modifierOptionId !== null).length;
         return {
           product,
+          price,
+          typicalLabels: typical.labels,
+          costRange: typical.range,
           optionLineCount,
           setting,
           ingredientCost,
           packagingCost,
           card,
-          foodPct: ingredientCost === null ? null : foodCostPct(plate, product.basePrice),
+          foodPct: ingredientCost === null ? null : foodCostPct(plate, price),
           suggested: ingredientCost === null ? null : suggestedPriceForFoodCost(plate, targetFood, settings.priceRounding),
           targetFood,
           hasOverride: Boolean(productOverrides[product.id]),
@@ -284,13 +295,13 @@ export function MenuCostingManager({
           >
             <header className="flex items-baseline justify-between gap-2 border-b border-[var(--border)] pb-2">
               <h3 className="min-w-0 truncate text-base font-semibold text-[var(--ink)]">{row.product.name}</h3>
-              <strong className="shrink-0 tabular-nums text-green-700">{baht(row.product.basePrice)} ฿</strong>
+              <strong className="shrink-0 tabular-nums text-green-700">{baht(row.price)} ฿</strong>
             </header>
 
             {row.ingredientCost === null ? (
               <p className="my-3 rounded-lg bg-[var(--surface-muted)] px-3 py-3 text-sm text-[var(--muted)]">
                 {row.optionLineCount > 0
-                  ? `ยังไม่มีสูตรหลัก — มีวัตถุดิบตามตัวเลือกเสริม ${row.optionLineCount} บรรทัด (เพิ่มสูตรหลักเพื่อคำนวณต้นทุน)`
+                  ? `ยังไม่มีสูตรของตัวเลือกเริ่มต้น — มีวัตถุดิบตามตัวเลือก ${row.optionLineCount} บรรทัด (เพิ่มสูตรหลักเพื่อคำนวณต้นทุน)`
                   : "ยังไม่มีสูตร — ยังคำนวณต้นทุนไม่ได้"}
               </p>
             ) : (
@@ -328,11 +339,14 @@ export function MenuCostingManager({
               {row.ingredientCost !== null && (
                 <>
                   <p>
-                    ต้นทุนต่อจาน{row.optionLineCount > 0 ? " (สูตรหลัก)" : ""} <strong className="tabular-nums">{baht(row.ingredientCost + row.packagingCost)}</strong> · food cost{" "}
+                    ต้นทุนต่อจาน <strong className="tabular-nums">{baht(row.ingredientCost + row.packagingCost)}</strong> · food cost{" "}
                     <strong className="tabular-nums">{row.foodPct === null ? "—" : `${row.foodPct.toFixed(1)}%`}</strong>
                   </p>
-                  {row.optionLineCount > 0 && (
-                    <p className="text-xs text-[var(--muted)]">ตัวเลือกเสริม (เช่น เย็น/ปั่น) บวกต้นทุนเพิ่ม — ดูในแก้สูตร</p>
+                  {row.typicalLabels.length > 0 && <p className="text-xs text-[var(--muted)]">คิดจากตัวเลือก: {row.typicalLabels.join(" / ")}</p>}
+                  {row.costRange && (
+                    <p className="text-xs text-[var(--muted)]">
+                      ต้นทุนตามตัวเลือกที่ต้องเลือก {baht(row.costRange.min + row.packagingCost)}–{baht(row.costRange.max + row.packagingCost)} ฿ — ดูแต่ละตัวในแก้สูตร
+                    </p>
                   )}
                   {row.card.priceForTarget !== null && (
                     <p>
@@ -342,7 +356,7 @@ export function MenuCostingManager({
                   )}
                   {deliveryCommissionPct !== null && (
                     <p className="text-[var(--muted)]">
-                      เดลิเวอรีควรขาย {deliveryPriceForCommission(row.product.basePrice, deliveryCommissionPct, settings.priceRounding) ?? "—"} ฿
+                      เดลิเวอรีควรขาย {deliveryPriceForCommission(row.price, deliveryCommissionPct, settings.priceRounding) ?? "—"} ฿
                       {row.product.deliveryPrice !== null && ` (ตั้งไว้ ${row.product.deliveryPrice} ฿)`}
                     </p>
                   )}
@@ -498,7 +512,13 @@ function MenuEditor({
     return { optionId, label: info ? `${info.groupName}: ${info.name}` : "ตัวเลือกที่ปิด/ลบแล้ว", priceAdjustment: info?.priceAdjustment ?? 0, extra };
   });
   const hasChoices = product.variants.length > 0 || product.modifierGroups.length > 0;
-  const variantRows = [{ id: null as string | null, name: "ปกติ", price: product.basePrice }, ...product.variants.map((v) => ({ id: v.id as string | null, name: v.name, price: product.basePrice + v.priceAdjustment }))];
+  // ต้นทุนรวมตัวเลือกเริ่มต้นของกลุ่มที่บังคับเลือก ให้ตรงกับการ์ดเมนู
+  const typical = typicalPlate(product, previewLines, ingredientsById);
+  const typicalIds = new Set(typical.optionIds);
+  const variantRows = [
+    { id: null as string | null, name: typical.labels.length > 0 ? `ปกติ (${typical.labels.join(" / ")})` : "ปกติ", price: typical.price },
+    ...product.variants.map((v) => ({ id: v.id as string | null, name: v.name, price: typical.price + v.priceAdjustment })),
+  ];
 
   function addLine() {
     // ค้นหาแล้วเหลือรายการเดียว → เลือกให้เลย; ไม่งั้นให้ผู้ใช้เลือกเอง (เดิมเติมตัวแรกของรายการ ทำให้ผูกผิดได้ง่าย)
@@ -656,7 +676,7 @@ function MenuEditor({
         </div>
         <div className="rounded-lg bg-white p-2 text-sm">
           {variantRows.map((v) => {
-            const cost = plateIngredientCost(previewLines, ingredientsById, product.id, v.id);
+            const cost = plateIngredientCost(previewLines, ingredientsById, product.id, v.id, typical.optionIds);
             const plate = (cost ?? 0) + (Number(packaging) || 0);
             const pct = cost === null ? null : foodCostPct(plate, v.price);
             return (
@@ -670,14 +690,17 @@ function MenuEditor({
           })}
           {optionPreview.length > 0 && (
             <div className="mt-2 border-t border-[var(--border)] pt-2">
-              <p className="text-xs font-semibold text-[var(--muted)]">บวกเพิ่มเมื่อลูกค้าเลือก</p>
+              <p className="text-xs font-semibold text-[var(--muted)]">ต้นทุนของแต่ละตัวเลือก</p>
               {optionPreview.map((o) => (
                 <p key={o.optionId} className="flex justify-between gap-2 tabular-nums">
                   <span>
                     {o.label}
                     {o.priceAdjustment ? ` (+${baht(o.priceAdjustment)} ฿)` : ""}
                   </span>
-                  <span>+ ต้นทุน {baht(o.extra)}</span>
+                  <span>
+                    + ต้นทุน {baht(o.extra)}
+                    {typicalIds.has(o.optionId) ? " (รวมข้างบนแล้ว)" : ""}
+                  </span>
                 </p>
               ))}
             </div>

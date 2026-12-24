@@ -58,9 +58,10 @@ describe("v5 handwritten bills + approval (pure)", () => {
     expect(canApproveBill({ role: "cashier", userId: "a", postedBy: "b" })).toBe(false);
   });
   it("submit gate: stockManagement + inventory switch, any role", () => {
-    expect(decidePurchaseSubmit({ hasStockManagement: false, inventoryEnabled: true, role: "staff" }).allowed).toBe(false);
-    expect(decidePurchaseSubmit({ hasStockManagement: true, inventoryEnabled: false, role: "staff" }).allowed).toBe(false);
-    expect(decidePurchaseSubmit({ hasStockManagement: true, inventoryEnabled: true, role: "staff" })).toEqual({ allowed: true, isManager: false, isOwner: false });
+    expect(decidePurchaseSubmit({ hasStockManagement: false, inventoryEnabled: true, expenseBillsEnabled: true, role: "staff" }).allowed).toBe(false);
+    expect(decidePurchaseSubmit({ hasStockManagement: true, inventoryEnabled: false, expenseBillsEnabled: false, role: "staff" }).allowed).toBe(false);
+    expect(decidePurchaseSubmit({ hasStockManagement: true, inventoryEnabled: true, expenseBillsEnabled: false, role: "staff" })).toEqual({ allowed: true, isManager: false, isOwner: false, stockOn: true, expenseMode: false });
+    expect(decidePurchaseSubmit({ hasStockManagement: true, inventoryEnabled: false, expenseBillsEnabled: true, role: "staff" })).toMatchObject({ allowed: true, stockOn: false, expenseMode: true });
   });
   it("maps new RPC errors", () => {
     expect(purchaseErrorMessage("cannot approve own bill")).toContain("อนุมัติบิลที่ตัวเองส่งไม่ได้");
@@ -138,7 +139,7 @@ describe("v5 wiring", () => {
   const actions = read("src/app/(dashboard)/costing/purchase-actions.ts");
   it("submit + upload use the staff gate; manager actions use the inventory gate", () => {
     expect((actions.match(/await getPurchaseSubmitAccess\(\)/g) ?? []).length).toBe(3);
-    expect((actions.match(/await editor\(\)/g) ?? []).length).toBe(5);
+    expect((actions.match(/await editor\(\)/g) ?? []).length).toBe(7);
     expect(actions).toContain('source: "purchasing"');
   });
   it("nav shows the staff submit page when inventory is on", () => {

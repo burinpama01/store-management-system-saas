@@ -6,12 +6,11 @@ import {
   buildScannedDraft,
   checkScannedBill,
   decidePaymentHint,
-  matchLine,
   matchSupplier,
   normalizeBillDate,
-  normalizeItemName,
   type BillScanResult,
 } from "@/modules/purchasing/bill-scan";
+import { buildBillMemory, matchLine, normalizeItemName } from "@/modules/purchasing/bill-match";
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const ING_MILK = "11111111-1111-4111-8111-111111111111";
@@ -98,17 +97,17 @@ describe("A2 matching", () => {
   const active = new Set([ING_MILK, ING_STRAW]);
   const cats = new Set([CAT_PACK]);
   it("remembered names from past bills win (alias)", () => {
-    const history = new Map([[normalizeItemName("ฝาโดม98"), { ingredientId: null, categoryId: CAT_PACK }]]);
-    expect(matchLine("ฝาโดม 98", history, ingredients, active, cats)).toEqual({ kind: "category", id: CAT_PACK, via: "history" });
+    const memory = buildBillMemory([{ supplierName: "ศุภชัย", rawName: "ฝาโดม98", ingredientId: null, categoryId: CAT_PACK, packSize: 1, billUnit: null }]);
+    expect(matchLine("ฝาโดม 98", "ศุภชัย", memory, ingredients, active, cats)).toEqual({ kind: "category", id: CAT_PACK, via: "history" });
   });
   it("falls back to ingredient name contained in the bill name (longest wins)", () => {
-    expect(matchLine("นมโอ๊ต*ใหญ่", new Map(), ingredients, active, cats)).toEqual({ kind: "ingredient", id: ING_MILK, via: "name" });
-    expect(matchLine("สปินซ์สตรอเบอรี่", new Map(), ingredients, active, cats)).toEqual({ kind: "ingredient", id: ING_STRAW, via: "name" });
+    expect(matchLine("นมโอ๊ต*ใหญ่", null, new Map(), ingredients, active, cats)).toEqual({ kind: "ingredient", id: ING_MILK, via: "name" });
+    expect(matchLine("สปินซ์สตรอเบอรี่", null, new Map(), ingredients, active, cats)).toEqual({ kind: "ingredient", id: ING_STRAW, via: "name" });
   });
   it("no match → person chooses (no guessing); inactive history ignored", () => {
-    expect(matchLine("หลอดงอ", new Map(), ingredients, active, cats)).toEqual({ kind: "none" });
-    const stale = new Map([[normalizeItemName("หลอดงอ"), { ingredientId: "99999999-9999-4999-8999-999999999999", categoryId: null }]]);
-    expect(matchLine("หลอดงอ", stale, ingredients, active, cats)).toEqual({ kind: "none" });
+    expect(matchLine("หลอดงอ", null, new Map(), ingredients, active, cats)).toEqual({ kind: "none" });
+    const stale = buildBillMemory([{ supplierName: "ศุภชัย", rawName: "หลอดงอ", ingredientId: "99999999-9999-4999-8999-999999999999", categoryId: null, packSize: 1, billUnit: null }]);
+    expect(matchLine("หลอดงอ", "ศุภชัย", stale, ingredients, active, cats)).toEqual({ kind: "none" });
   });
   it("supplier by tax id first, then name", () => {
     const sups = [{ id: SUP, name: "ศุภชัย บรรจุภัณฑ์", taxId: "0105512345678" }];
@@ -133,7 +132,7 @@ describe("A2 draft", () => {
       imageId: "img",
       scan: sample,
       todayIso: "2026-11-24",
-      history: new Map(),
+      memory: new Map(),
       ingredients: [{ id: ING_MILK, name: "นมโอ๊ต" }],
       categoryIds: new Set(),
       suppliers: [{ id: SUP, name: "ศุภชัยบรรจุภัณฑ์", taxId: null, paymentTermsDays: 30 }],
@@ -152,7 +151,7 @@ describe("A2 draft", () => {
       imageId: "img",
       scan: { ...sample, isBill: false, notBillReason: "รายการซื้อเขียนมือ ไม่มีราคา", lines: [] },
       todayIso: "2026-11-24",
-      history: new Map(),
+      memory: new Map(),
       ingredients: [],
       categoryIds: new Set(),
       suppliers: [],

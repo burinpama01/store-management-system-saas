@@ -45,6 +45,12 @@ export function pickLeaveDate(range: LeaveRange, date: string): LeaveRange {
   return { from: date, to: date, open: true };
 }
 
+/** ขอลาทับวันนี้ทั้งที่กะยังเปิดอยู่ — เตือนให้ออกงานก่อนกลับ ไม่ห้ามส่ง (ข้อความเดียวกับ /my-leave บนเว็บ) */
+export function workingTodayWarning(range: Pick<LeaveRange, 'from' | 'to'>, today: string, workingSince: string | null | undefined): string | null {
+  if (!workingSince || range.from > today || range.to < today) return null;
+  return `วันนี้คุณเข้างานแล้ว ${workingSince} น. และยังไม่ได้ออกงาน — ถ้าป่วยกลางวันส่งคำขอได้ แต่กดออกงานก่อนกลับ เวลาที่ทำไปแล้วจึงจะถูกนับ ถ้าตั้งใจลาวันอื่น ให้เปลี่ยนวันที่`;
+}
+
 /** ข้อความบนจุดแดง (null = ไม่แสดง) */
 export const badgeText = (count: number): string | null => (count > 0 ? (count > 99 ? '99+' : String(count)) : null);
 

@@ -25,7 +25,7 @@ export default async function PurchaseBillsSubmitPage() {
       <div>
         <h1 className="text-xl font-bold text-[var(--ink)]">ส่งบิลซื้อ</h1>
         <p className="text-sm text-[var(--muted)]">
-          ซื้อของตลาด/ไม่มีใบเสร็จ: เขียนบิลเงินสด ถ่ายรูปแนบ แล้วส่ง — ผู้จัดการหรือเจ้าของอนุมัติก่อนเข้าคลัง · รูปทุกใบเก็บไว้เป็นหลักฐาน
+          ซื้อของตลาด/ไม่มีใบเสร็จ: เขียนบิลเงินสด ถ่ายรูปแนบ แล้วส่ง — ผู้จัดการหรือเจ้าของอนุมัติก่อน{decision.stockOn ? "เข้าคลัง" : "อัปเดตราคา"} · รูปทุกใบเก็บไว้เป็นหลักฐาน
         </p>
       </div>
       {error ? (
@@ -34,6 +34,9 @@ export default async function PurchaseBillsSubmitPage() {
         <SubmitBillForm
           ingredients={options.data?.ingredients ?? []}
           categories={options.data?.categories ?? []}
+          remembered={options.data?.remembered ?? []}
+          stockOn={decision.stockOn}
+          expenseMode={decision.expenseMode}
           myBills={mine.data ?? []}
           role={ctx.role}
         />

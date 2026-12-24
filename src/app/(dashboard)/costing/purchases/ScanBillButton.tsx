@@ -60,6 +60,20 @@ export function ScanBillButton({ onScanned }: { onScanned: (result: { photo: Pic
   );
 }
 
+/** บิลหลายรูป: เทียบยอดรวมของทุกรูปกับยอดบนรูปล่าสุด แทนการตรวจทีละรูป */
+export function mergedScanNote(
+  draft: ScannedBillDraft,
+  merged: { merging: boolean; repeated: number; total: number },
+): { tone: "ok" | "warn"; text: string } {
+  if (!merged.merging) return scanSummary(draft);
+  const parts = [`ต่อจากรูปก่อนหน้า ${draft.lines.length} บรรทัด`];
+  if (merged.repeated > 0) parts.push(`${merged.repeated} บรรทัดซ้ำกับรูปก่อนหน้า (ไฮไลต์ไว้) — ลบถ้าเป็นรายการเดิม`);
+  if (draft.total !== null && Math.abs(draft.total - merged.total) > 1) parts.push(`รวมทุกรูปได้ ${merged.total.toFixed(2)} แต่ยอดบนรูปนี้ ${draft.total.toFixed(2)}`);
+  if (draft.total === null) parts.push("รูปนี้ไม่มียอดรวม — ตรวจยอดกับบิล");
+  const clean = merged.repeated === 0 && draft.total !== null && Math.abs(draft.total - merged.total) <= 1 && draft.check.lineIssues.length === 0;
+  return { tone: clean ? "ok" : "warn", text: `${parts.join(" · ")} — ตรวจทุกบรรทัดก่อนบันทึก` };
+}
+
 /** สรุปผล AI เป็นข้อความเตือนบนฟอร์ม */
 export function scanSummary(draft: ScannedBillDraft): { tone: "ok" | "warn"; text: string } {
   const unmatched = draft.lines.filter((l) => l.match.kind === "none").length;

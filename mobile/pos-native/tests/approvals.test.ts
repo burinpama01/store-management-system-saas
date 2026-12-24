@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { approveConfirmText, approveEffectText, badgeText, canPickLeaveDate, canShowMonth, leaveDays, monthTh, pickLeaveDate, shiftMonth } from '../src/domain/approvals';
+import { approveConfirmText, approveEffectText, badgeText, canPickLeaveDate, canShowMonth, leaveDays, monthTh, pickLeaveDate, shiftMonth, workingTodayWarning } from '../src/domain/approvals';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const app = read('../App.tsx');
@@ -26,6 +26,27 @@ describe('เลือกวันลา', () => {
     expect([canPickLeaveDate('2027-12-22', today), canPickLeaveDate('2027-12-23', today)]).toEqual([true, false]);
     expect([canShowMonth('2026-11', today), canShowMonth('2026-10', today), canShowMonth('2028-01', today)]).toEqual([true, false, false]);
     expect([shiftMonth('2026-12', 1), shiftMonth('2027-01', -1), monthTh('2026-12')]).toEqual(['2027-01', '2026-12', 'ธ.ค. 2569']);
+  });
+});
+
+describe('เตือนขอลาวันที่กำลังทำงาน', () => {
+  const today = '2026-12-24';
+  it('เตือนเฉพาะช่วงที่ครอบวันนี้และกะยังเปิดอยู่', () => {
+    expect(workingTodayWarning({ from: today, to: today }, today, '08:58')).toContain('เข้างานแล้ว 08:58 น.');
+    expect(workingTodayWarning({ from: '2026-12-23', to: '2026-12-26' }, today, '08:58')).not.toBeNull();
+    expect(workingTodayWarning({ from: '2026-12-25', to: '2026-12-26' }, today, '08:58')).toBeNull();
+    expect(workingTodayWarning({ from: '2026-12-22', to: '2026-12-23' }, today, '08:58')).toBeNull();
+  });
+  it('ไม่ได้เข้างาน ออกงานแล้ว หรือเซิร์ฟเวอร์รุ่นเก่า = ไม่เตือน', () => {
+    expect(workingTodayWarning({ from: today, to: today }, today, null)).toBeNull();
+    expect(workingTodayWarning({ from: today, to: today }, today, undefined)).toBeNull();
+  });
+  it('ข้อความตรงกับหน้าขอลาบนเว็บ และไม่ปิดปุ่มส่ง', () => {
+    const flat = (text: string) => text.replace(/\s+/g, '');
+    const web = flat(read('../../../src/app/(dashboard)/my-leave/MyLeaveView.tsx'));
+    const [before, after] = workingTodayWarning({ from: today, to: today }, today, '08:58')!.split('08:58');
+    expect(web).toContain(flat(before)); expect(web).toContain(flat(after));
+    expect(read('../src/MyLeave.tsx')).toContain('<Btn label="ส่งคำขอ" disabled={busy}');
   });
 });
 

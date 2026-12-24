@@ -4,8 +4,9 @@ import { effectiveAllocation, menuAllocationCard } from "@/modules/costing/alloc
 import { getCostingAccess } from "@/modules/costing/access";
 import { summarizeFixedCosts } from "@/modules/costing/break-even";
 import { listCostBudgets } from "@/modules/costing/break-even-repository";
-import { foodCostPct, plateIngredientCost } from "@/modules/costing/math";
+import { foodCostPct } from "@/modules/costing/math";
 import { loadCostingWorkspace } from "@/modules/costing/repository";
+import { typicalPlate } from "@/modules/costing/typical-options";
 import { DEFAULT_ALLOCATION } from "@/modules/costing/types";
 import { CostingHeader, CostingLocked, money } from "./CostingChrome";
 import { pageMetadata } from "@/shared/navigation/page-titles";
@@ -29,13 +30,13 @@ export default async function CostingOverviewPage() {
   const packagingBy = new Map(data.productSettings.map((s) => [s.productId, s.packagingCost]));
 
   const costed = products.flatMap((product) => {
-    const ingredientCost = plateIngredientCost(data.recipeLines, ingredientsById, product.id, null);
+    const { ingredientCost, price } = typicalPlate(product, data.recipeLines, ingredientsById);
     if (ingredientCost === null) return [];
     const packaging = packagingBy.get(product.id) ?? 0;
     const pcts = effectiveAllocation(data.templates, product.id)?.pcts ?? DEFAULT_ALLOCATION;
-    const card = menuAllocationCard({ price: product.basePrice, ingredientCost, packagingCost: packaging, pcts, rounding: data.settings.priceRounding });
+    const card = menuAllocationCard({ price, ingredientCost, packagingCost: packaging, pcts, rounding: data.settings.priceRounding });
     const profit = card.lines.find((l) => l.bucket === "profit");
-    return [{ product, food: foodCostPct(ingredientCost + packaging, product.basePrice), profitOff: Boolean(profit?.offTarget), profitPct: profit?.actualPct ?? 0 }];
+    return [{ product, price, food: foodCostPct(ingredientCost + packaging, price), profitOff: Boolean(profit?.offTarget), profitPct: profit?.actualPct ?? 0 }];
   });
   const offTarget = costed.filter((c) => c.profitOff).sort((a, b) => a.profitPct - b.profitPct);
   const avgFood = costed.length > 0 ? costed.reduce((sum, c) => sum + (c.food ?? 0), 0) / costed.length : null;
@@ -100,7 +101,7 @@ export default async function CostingOverviewPage() {
                 <li key={c.product.id} className="flex justify-between gap-2 py-2">
                   <span className="text-[var(--ink)]">{c.product.name}</span>
                   <span className="tabular-nums text-orange-700">
-                    กำไร {c.profitPct}% · ราคา {money(c.product.basePrice)} ฿
+                    กำไร {c.profitPct}% · ราคา {money(c.price)} ฿
                   </span>
                 </li>
               ))}
@@ -112,7 +113,7 @@ export default async function CostingOverviewPage() {
         </section>
       )}
       <p className="text-xs text-[var(--muted)]">
-        ต้นทุนที่ขายจริงจะถูกบันทึกตอนขายทุกบิล (ใช้ในรายงานแบ่งเก็บเงินเฟสถัดไป) · ราคาตัวเลือกเสริม (เช่น เพิ่มไข่) ยังไม่มีต้นทุน
+        ต้นทุนที่ขายจริงจะถูกบันทึกตอนขายทุกบิล (ใช้ในรายงานแบ่งเก็บเงินเฟสถัดไป) · หน้านี้รวมต้นทุนของตัวเลือกเริ่มต้นแล้ว ไม่รวมตัวเลือกเสริมที่ลูกค้าเพิ่มเอง
       </p>
     </section>
   );

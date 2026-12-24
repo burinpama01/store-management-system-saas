@@ -42,8 +42,11 @@ export interface SendEmailResult {
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
 const EMAIL_DELIVERY_TIMEOUT_MS = 8_000;
 
-export function isEmailConfigured(): boolean {
-  return Boolean(process.env.RESEND_API_KEY && (process.env.ENTERPRISE_FROM_EMAIL || process.env.EMAIL_FROM));
+/** @param from ผู้ส่งที่จะใช้จริง (ถ้าผู้เรียกอ่านจากหน้าตั้งค่าระบบมาแล้ว) — ไม่ส่งมา = ดูจาก env */
+export function isEmailConfigured(from?: string | null): boolean {
+  return Boolean(
+    process.env.RESEND_API_KEY && (from?.trim() || process.env.ENTERPRISE_FROM_EMAIL || process.env.EMAIL_FROM),
+  );
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {

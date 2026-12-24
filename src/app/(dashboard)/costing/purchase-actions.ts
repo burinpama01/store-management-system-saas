@@ -14,14 +14,20 @@ import { reserveQuota, settleUsage } from "@/modules/ai/quota";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { canUseFeature } from "@/modules/billing/types";
 import { getCashOnHand } from "@/modules/hr/advanced/repository";
-import { BILL_SCAN_MAX_OUTPUT_TOKENS, buildScannedDraft, normalizeItemName, type ScannedBillDraft } from "@/modules/purchasing/bill-scan";
+import { billCostFactor, isPriceJump, newPurchasePrices } from "@/modules/purchasing/bill-draft";
+import { buildBillMemory } from "@/modules/purchasing/bill-match";
+import { BILL_SCAN_MAX_OUTPUT_TOKENS, buildScannedDraft, type ScannedBillDraft } from "@/modules/purchasing/bill-scan";
 import { extractBillFromImage } from "@/modules/purchasing/bill-scan-ai";
 import { getInventoryAccess } from "@/modules/inventory/access";
 import { getPurchaseSubmitAccess } from "@/modules/purchasing/access";
 import {
   approvePurchaseBill,
   downloadEvidenceImage,
+  findPossibleDuplicates,
+  fixPurchaseBillLine,
   getVisibleEvidenceImage,
+  isExpenseBillsEnabled,
+  loadPriceContext,
   loadScanContext,
   payPurchaseBill,
   postPurchaseBill,
@@ -29,10 +35,11 @@ import {
   recoverPurchaseBill,
   registerPurchaseImage,
   rejectPurchaseBill,
+  setExpenseBillsEnabled,
   voidPurchaseBill,
 } from "@/modules/purchasing/repository";
 import type { PayMethod, PurchaseBillInput } from "@/modules/purchasing/types";
-import { validateBill } from "@/modules/purchasing/validate";
+import { billTotals, validateBill } from "@/modules/purchasing/validate";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 
@@ -75,7 +82,9 @@ function revalidateAll() {
 async function editor() {
   const access = await getInventoryAccess();
   if (!access.decision.allowed) return { error: access.decision.message } as const;
-  if (!access.decision.enabled) return { error: "สาขานี้ยังไม่ได้เปิดคลังวัตถุดิบ — เปิดที่แท็บ คลังวัตถุดิบ" } as const;
+  if (!access.decision.enabled && !(await isExpenseBillsEnabled(access.ctx.storeId))) {
+    return { error: "สาขานี้ยังไม่ได้เปิดแนบบิลในรายจ่ายหรือคลังวัตถุดิบ — เจ้าของเปิดได้ที่หน้าบิลซื้อ" } as const;
+  }
   if (!access.decision.canEdit) return { error: "ต้องมีสิทธิ์จัดการเมนูจึงจะบันทึกบิลซื้อได้" } as const;
   return access;
 }
@@ -147,19 +156,39 @@ export async function uploadPurchaseImageAction(formData: FormData): Promise<Act
   return { error: null, imageId: registered.data };
 }
 
+/** ข้อควรตรวจก่อนบันทึก: บิลซ้ำ + ราคาต่างจากเดิมเกิน 30% (ไม่บอกราคาเดิม เพราะพนักงานเห็นข้อความนี้) */
+async function reviewBill(storeId: string, bill: PurchaseBillInput): Promise<{ error: string } | { warnings: string[] }> {
+  const ids = [...new Set(bill.lines.flatMap((l) => (l.ingredientId ? [l.ingredientId] : [])))];
+  const [duplicates, context] = await Promise.all([findPossibleDuplicates(storeId, bill), loadPriceContext(storeId, ids)]);
+  if (duplicates.error !== null) return { error: duplicates.error };
+  if (context.error) return { error: "ตรวจราคาวัตถุดิบไม่สำเร็จ ลองใหม่อีกครั้ง" };
+  const { subtotal } = billTotals(bill.lines, bill.discount, bill.vatAmount);
+  const factor = billCostFactor({ ...bill, subtotal }, context.vatRegistered);
+  const jumps = [...newPurchasePrices(bill.lines, factor)].flatMap(([id, next]) => {
+    const current = context.prices.get(id);
+    return current && isPriceJump(current.price, next) ? [`ราคาต่อหน่วยของ "${current.name}" ต่างจากเดิมเกิน 30% — ตรวจจำนวนและขนาดบรรจุ`] : [];
+  });
+  return { warnings: [...duplicates.data, ...jumps] };
+}
+
+/** มีข้อควรตรวจและยังไม่ยืนยัน → คืน warnings โดยไม่บันทึกอะไร */
 export async function postPurchaseBillAction(
   input: PurchaseBillInput,
-): Promise<ActionResult & { negativeResets?: number; status?: "pending" | "posted" }> {
+  confirmedWarnings: string[] = [],
+): Promise<ActionResult & { negativeResets?: number; status?: "pending" | "posted"; warnings?: string[] }> {
   const access = await getPurchaseSubmitAccess();
   if (!access.decision.allowed) return { error: access.decision.message };
   const { user, ctx } = access;
-  const validated = validateBill(input);
+  const validated = validateBill(input, { expenseMode: access.decision.expenseMode });
   if ("error" in validated) return { error: validated.error };
   const bill = validated.value;
   if (bill.paymentStatus === "paid" && bill.paymentMethod === "cash") {
     const short = await cashShortage(ctx.storeId, bill.total);
     if (short) return { error: short };
   }
+  const review = await reviewBill(ctx.storeId, bill);
+  if ("error" in review) return { error: review.error };
+  if (review.warnings.some((w) => !confirmedWarnings.includes(w))) return { error: null, warnings: review.warnings };
   const result = await postPurchaseBill(ctx.storeId, bill);
   await log({
     action: "postPurchaseBill",
@@ -180,11 +209,84 @@ export async function postPurchaseBillAction(
       lines: bill.lines.length,
       source: bill.source,
       negativeResets: result.data?.negativeResets ?? null,
+      confirmedWarnings: review.warnings,
     },
   });
   if (result.error) return { error: result.error };
   revalidateAll();
   return { error: null, negativeResets: result.data?.negativeResets, status: result.data?.status };
+}
+
+const MAX_BULK_APPROVE = 50;
+
+/** อนุมัติหลายบิลในครั้งเดียว — ทีละใบตามลำดับ ใบไหนไม่ผ่านไม่กระทบใบอื่น */
+export async function approvePurchaseBillsAction(billIds: string[]): Promise<ActionResult & { approved?: number; failed?: string[] }> {
+  const access = await editor();
+  if ("error" in access) return { error: access.error ?? null };
+  const { user, ctx } = access;
+  const ids = [...new Set(Array.isArray(billIds) ? billIds : [])];
+  if (ids.length === 0 || ids.some((id) => !UUID_RE.test(id))) return { error: "ข้อมูลไม่ถูกต้อง" };
+  if (ids.length > MAX_BULK_APPROVE) return { error: `อนุมัติได้ครั้งละไม่เกิน ${MAX_BULK_APPROVE} บิล` };
+  let approved = 0;
+  const failed: string[] = [];
+  for (const billId of ids) {
+    const result = await approvePurchaseBill(billId);
+    if (result.error) failed.push(result.error);
+    else approved += 1;
+    await log({
+      action: "approvePurchaseBill",
+      ok: !result.error,
+      message: result.error ? `อนุมัติบิลซื้อไม่สำเร็จ: ${result.error}` : "อนุมัติบิลซื้อ (อนุมัติรวม)",
+      organizationId: ctx.organizationId,
+      storeId: ctx.storeId,
+      actorUserId: user.id,
+      context: { billId, bulk: ids.length },
+    });
+  }
+  revalidateAll();
+  return { error: null, approved, failed: [...new Set(failed)] };
+}
+
+/** ผู้จัดการแก้วัตถุดิบ/ขนาดบรรจุของบรรทัดในบิลที่รออนุมัติ — ค่าที่แก้คือค่าที่ระบบจำ */
+export async function fixPurchaseBillLineAction(lineId: string, ingredientId: string, packSize: number): Promise<ActionResult> {
+  const access = await editor();
+  if ("error" in access) return { error: access.error ?? null };
+  const { user, ctx } = access;
+  if (!UUID_RE.test(lineId) || !UUID_RE.test(ingredientId)) return { error: "ข้อมูลไม่ถูกต้อง" };
+  if (typeof packSize !== "number" || !Number.isFinite(packSize) || packSize <= 0 || packSize > 999_999) return { error: "ขนาดบรรจุไม่ถูกต้อง" };
+  const result = await fixPurchaseBillLine(lineId, ingredientId, packSize);
+  await log({
+    action: "fixPurchaseBillLine",
+    ok: !result.error,
+    message: result.error ? `แก้บรรทัดบิลซื้อไม่สำเร็จ: ${result.error}` : "แก้วัตถุดิบ/ขนาดบรรจุในบิลที่รออนุมัติ",
+    organizationId: ctx.organizationId,
+    storeId: ctx.storeId,
+    actorUserId: user.id,
+    context: { lineId, ingredientId, packSize },
+  });
+  if (result.error) return { error: result.error };
+  revalidateAll();
+  return { error: null };
+}
+
+/** เปิด/ปิดแนบบิลในรายจ่าย (เจ้าของ/แอดมิน) — ไม่แตะสวิตช์นับสต็อก */
+export async function setExpenseBillsEnabledAction(enabled: boolean): Promise<ActionResult> {
+  const { user, ctx, decision } = await getInventoryAccess();
+  if (!decision.allowed) return { error: decision.message };
+  if (!decision.canToggle) return { error: "เปิด/ปิดได้เฉพาะเจ้าของหรือแอดมิน" };
+  const result = await setExpenseBillsEnabled(ctx.storeId, enabled === true);
+  await log({
+    action: "setExpenseBillsEnabled",
+    ok: !result.error,
+    message: result.error ? `เปลี่ยนสวิตช์แนบบิลในรายจ่ายไม่สำเร็จ: ${result.error}` : enabled ? "เปิดแนบบิลในรายจ่าย" : "ปิดแนบบิลในรายจ่าย",
+    organizationId: ctx.organizationId,
+    storeId: ctx.storeId,
+    actorUserId: user.id,
+    context: { enabled: enabled === true },
+  });
+  if (result.error) return { error: result.error };
+  revalidateAll();
+  return { error: null };
 }
 
 export async function approvePurchaseBillAction(billId: string): Promise<ActionResult & { negativeResets?: number }> {
@@ -196,7 +298,7 @@ export async function approvePurchaseBillAction(billId: string): Promise<ActionR
   await log({
     action: "approvePurchaseBill",
     ok: !result.error,
-    message: result.error ? `อนุมัติบิลซื้อไม่สำเร็จ: ${result.error}` : "อนุมัติบิลซื้อ — รับเข้าคลังแล้ว",
+    message: result.error ? `อนุมัติบิลซื้อไม่สำเร็จ: ${result.error}` : "อนุมัติบิลซื้อ",
     organizationId: ctx.organizationId,
     storeId: ctx.storeId,
     actorUserId: user.id,
@@ -358,17 +460,12 @@ export async function scanPurchaseBillAction(
     await scanLog(false, `อ่านบิลแล้วแต่โหลดข้อมูลจับคู่ไม่สำเร็จ: ${context.error}`);
     return { error: "โหลดข้อมูลวัตถุดิบไม่สำเร็จ ลองใหม่อีกครั้ง" };
   }
-  const history = new Map<string, { ingredientId: string | null; categoryId: string | null }>();
-  for (const l of context.lines) {
-    const key = normalizeItemName(l.rawName);
-    if (key && !history.has(key)) history.set(key, { ingredientId: l.ingredientId, categoryId: l.categoryId });
-  }
   const todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
   const draft = buildScannedDraft({
     imageId,
     scan,
     todayIso,
-    history,
+    memory: buildBillMemory(context.lines),
     ingredients: context.ingredients,
     categoryIds: context.categoryIds,
     suppliers: context.suppliers,

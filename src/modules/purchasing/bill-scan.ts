@@ -6,6 +6,7 @@
  * ส่วน pure (schema/ตรวจยอด/จับคู่) แยกจากการเรียก AI เพื่อเทสต์ได้
  */
 import { z } from "zod";
+import { matchLine, normalizeItemName, type BillMemory, type LineMatch, type MatchCandidate } from "./bill-match";
 
 export const SCAN_TOLERANCE = 1; // บาท
 /** เพดาน output token ของการอ่านบิล — ใช้ทั้งเรียก AI และจอง/หักโควตา ให้ตรงกัน */
@@ -131,54 +132,6 @@ export function normalizeTaxId(raw: string | null): string | null {
   return digits.length === 13 ? digits : null;
 }
 
-/** ทำชื่อให้เทียบกันได้: ตัดช่องว่าง เครื่องหมาย ราคา @55 และตัวพิมพ์ */
-export function normalizeItemName(raw: string): string {
-  return raw
-    .toLowerCase()
-    .replace(/@\s*\d+(\.\d+)?/g, "")
-    .replace(/[\s*().,\-_/\\'"#:+]+/g, "")
-    .trim();
-}
-
-export interface MatchCandidate {
-  id: string;
-  name: string;
-}
-
-export type LineMatch =
-  | { kind: "ingredient"; id: string; via: "history" | "name" }
-  | { kind: "category"; id: string; via: "history" }
-  | { kind: "none" };
-
-/**
- * จับคู่บรรทัดกับวัตถุดิบ/หมวดค่าใช้จ่าย:
- * 1) ชื่อที่เคยยืนยันในบิลก่อน ๆ (raw_name → ingredient/category ล่าสุด) = alias ที่ระบบจำ
- * 2) ชื่อวัตถุดิบตรงกัน หรืออยู่ในชื่อบนบิล (เลือกชื่อที่ยาวสุด กันจับคำสั้นผิด)
- * 3) ไม่เจอ → ให้คนเลือก (ห้ามเดา)
- */
-export function matchLine(
-  rawName: string,
-  history: Map<string, { ingredientId: string | null; categoryId: string | null }>,
-  ingredients: MatchCandidate[],
-  activeIngredientIds: Set<string>,
-  activeCategoryIds: Set<string>,
-): LineMatch {
-  const key = normalizeItemName(rawName);
-  if (!key) return { kind: "none" };
-  const past = history.get(key);
-  if (past?.ingredientId && activeIngredientIds.has(past.ingredientId)) return { kind: "ingredient", id: past.ingredientId, via: "history" };
-  if (past?.categoryId && activeCategoryIds.has(past.categoryId)) return { kind: "category", id: past.categoryId, via: "history" };
-  let best: { id: string; len: number } | null = null;
-  for (const ing of ingredients) {
-    const n = normalizeItemName(ing.name);
-    if (n.length < 2) continue;
-    if (key === n || key.includes(n) || (n.includes(key) && key.length >= 3)) {
-      if (!best || n.length > best.len) best = { id: ing.id, len: n.length };
-    }
-  }
-  return best ? { kind: "ingredient", id: best.id, via: "name" } : { kind: "none" };
-}
-
 /** จับคู่ผู้ขาย: เลขผู้เสียภาษีตรง → ชื่อตรง/อยู่ในกัน */
 export function matchSupplier(
   scan: Pick<BillScanResult, "supplierName" | "supplierTaxId">,
@@ -242,7 +195,7 @@ export function buildScannedDraft(input: {
   imageId: string;
   scan: BillScanResult;
   todayIso: string;
-  history: Map<string, { ingredientId: string | null; categoryId: string | null }>;
+  memory: BillMemory;
   ingredients: MatchCandidate[];
   categoryIds: Set<string>;
   suppliers: Array<{ id: string; name: string; taxId: string | null; paymentTermsDays: number }>;
@@ -251,6 +204,8 @@ export function buildScannedDraft(input: {
   const check = checkScannedBill(scan);
   const ingIds = new Set(input.ingredients.map((i) => i.id));
   const supplierId = scan.isBill ? matchSupplier(scan, input.suppliers) : null;
+  const supplierLabel =
+    (input.suppliers.find((s) => s.id === supplierId)?.name ?? scan.supplierName?.trim() ?? "").slice(0, 120) || null;
   const billDate = normalizeBillDate(scan.billDateText, input.todayIso);
   const paymentHint = decidePaymentHint(scan);
   const terms = input.suppliers.find((s) => s.id === supplierId)?.paymentTermsDays ?? 0;
@@ -266,7 +221,7 @@ export function buildScannedDraft(input: {
     notBillReason: scan.isBill && scan.lines.length > 0 ? null : (scan.notBillReason ?? "ไม่พบรายการซื้อที่มียอดเงินในรูปนี้"),
     supplierId,
     supplierName: supplierId ? null : (scan.supplierName?.trim().slice(0, 120) || null),
-    supplierLabel: (input.suppliers.find((s) => s.id === supplierId)?.name ?? scan.supplierName?.trim() ?? "").slice(0, 120) || null,
+    supplierLabel,
     billNo: scan.billNo?.trim().slice(0, 60) || null,
     billDate,
     evidenceKind: scan.isTaxInvoice ? "tax_invoice" : scan.handwritten ? "handwritten" : "receipt",
@@ -281,7 +236,7 @@ export function buildScannedDraft(input: {
       unit: l.unit?.trim().slice(0, 30) || null,
       unitPrice: l.unitPrice,
       lineTotal: l.lineTotal ?? (l.qty !== null && l.unitPrice !== null ? round2(l.qty * l.unitPrice) : null),
-      match: matchLine(l.name, input.history, input.ingredients, ingIds, input.categoryIds),
+      match: matchLine(l.name, supplierLabel, input.memory, input.ingredients, ingIds, input.categoryIds),
       issue: check.lineIssues.includes(i),
     })),
     check,
