@@ -17,6 +17,7 @@ import {
   pickableBackdateDates,
   requestStatusTh,
   statusCounts,
+  todayStatus,
 } from './domain/attendance';
 import { Btn, ui } from './ParityUi';
 import { theme } from './theme';
@@ -93,6 +94,7 @@ export function Attendance({ request, busy, perform, onOpenCash }: Props) {
   if (!view) return <View style={{ gap: 14 }}><Text style={ui.title}>ลงเวลาทำงาน</Text>{message ? <Text style={message.error ? ui.error : ui.notice}>{message.text}</Text> : <Text style={ui.muted}>กำลังโหลด…</Text>}</View>;
 
   const working = !!view.active;
+  const status = todayStatus(view);
   const check = geofenceCheck(gps.fix, view.gps);
   const left = backdateLeft(view);
 
@@ -141,11 +143,11 @@ export function Attendance({ request, busy, perform, onOpenCash }: Props) {
     <View style={[ui.card, { borderColor: working ? theme.primary : theme.border }]}>
       <View style={ui.rowBetween}>
         <Text style={ui.section}>สถานะวันนี้</Text>
-        <Text style={[st.badge, working ? st.badgeOn : st.badgeOff]}>{working ? 'กำลังทำงาน' : 'ยังไม่เข้างาน'}</Text>
+        <Text style={[st.badge, working ? st.badgeOn : st.badgeOff]}>{status.label}</Text>
       </View>
       {working && <Text style={st.big}>เข้างาน {view.active!.clockInTime} น.</Text>}
       {working && view.active!.otherBranch && <Text style={ui.small}>เข้างานไว้ที่สาขาอื่น — กดออกงานจากที่นี่ได้</Text>}
-      {view.todayShifts.filter(shift => shift.out).map((shift, index) => <Text key={index} style={ui.muted}>กะก่อนหน้า {shift.in}–{shift.out} น.</Text>)}
+      {view.todayShifts.filter(shift => shift.out).map((shift, index) => <Text key={index} style={ui.muted}>{working ? 'กะก่อนหน้า' : 'กะที่ลงแล้ว'} {shift.in}–{shift.out} น.</Text>)}
 
       {view.gps.required && <View style={st.gps}>
         {gps.status === 'locating' && <Text style={ui.small}>📍 กำลังหาตำแหน่ง…</Text>}
@@ -157,7 +159,9 @@ export function Attendance({ request, busy, perform, onOpenCash }: Props) {
 
       {working
         ? <Btn label="ลงชื่อออกงาน" disabled={busy || gps.status === 'locating'} onPress={() => Alert.alert('ลงชื่อออกงาน?', `เข้างานตั้งแต่ ${view.active!.clockInTime} น. · ยืนยันออกงานตอนนี้`, [{ text: 'ยกเลิก', style: 'cancel' }, { text: 'ออกงาน', style: 'destructive', onPress: () => void clock('out') }])} />
-        : <Btn label="ลงชื่อเข้างาน" disabled={busy || gps.status === 'locating'} onPress={() => void clock('in')} />}
+        : status.kind === 'finished'
+          ? <Btn secondary label="เข้างานอีกกะ" disabled={busy || gps.status === 'locating'} onPress={() => Alert.alert('เข้างานอีกกะ?', 'วันนี้ลงเวลาออกงานแล้ว ต้องการเริ่มกะใหม่ของวันนี้ใช่ไหม', [{ text: 'ยกเลิก', style: 'cancel' }, { text: 'เข้างานอีกกะ', onPress: () => void clock('in') }])} />
+          : <Btn label="ลงชื่อเข้างาน" disabled={busy || gps.status === 'locating'} onPress={() => void clock('in')} />}
       <Text style={ui.small}>{view.gps.required ? 'ร้านนี้เปิดยืนยันพื้นที่ แอปขอตำแหน่งเฉพาะตอนลงเวลา' : 'ร้านนี้ไม่ได้เปิดยืนยันพื้นที่ แอปไม่เก็บตำแหน่ง'}</Text>
     </View>
 

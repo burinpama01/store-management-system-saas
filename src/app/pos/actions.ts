@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { getNativeRequestContext } from '@/modules/native-pos/request-context';
 import { createNativeOrderIds } from '@/modules/native-pos/operation';
 import { revalidatePath } from "next/cache";
+import { CASH_ROUNDING_PREFIX, cashRoundingBaht, DELIVERY_PAYMENT_PREFIX, deliveryGpNote } from "@/modules/delivery-apps/gp";
+import { recordOrderDeliveryGp, resolveCartDeliveryApp } from "@/modules/delivery-apps/repository";
 import { headers } from "next/headers";
 import { getCurrentUser, getUserStores, resolveCurrentStore } from "@/modules/auth/session";
 import { getResolvedCurrentPermissions, requireFeature, requirePermission } from "@/modules/auth/guards";
@@ -151,6 +153,9 @@ export async function saveSavedTicketAction(ticket: SavedOrderTicket): Promise<{
     }
     if (ticket.cart.items.length === 0) {
       return { ticket: null, error: "ไม่มีรายการในตั๋ว" };
+    }
+    if (ticket.tableId && ticket.cart.deliveryGp) {
+      return { ticket: null, error: "บิลโต๊ะใช้ปุ่มแอปเดลิเวอรีไม่ได้ — ล้างค่า GP ก่อน" };
     }
 
     const canDiscount = !cartRequestsDiscount(ticket.cart) || await requirePermission("pos.discount").then(() => true).catch(() => false);
@@ -415,6 +420,9 @@ export async function evaluatePosCouponAction(
     if (cart.storeId !== ctx.storeId) {
       return { couponId: null, discount: 0, normalizedCode: null, error: "ร้านค้าในตะกร้าไม่ถูกต้อง" };
     }
+    if (cart.deliveryGp) {
+      return { couponId: null, discount: 0, normalizedCode: null, error: "บิลแอปเดลิเวอรีใช้คูปองร่วมไม่ได้" };
+    }
 
     const productsRes = await listProducts(ctx.storeId, {
       includeInactive: false,
@@ -601,6 +609,9 @@ export async function submitOrderAction(
     // ใช้แพ็กได้เฉพาะบิลจ่ายทันที — ผลยืนยันรหัสสมาชิกมีอายุสั้น ไม่เหมาะกับตั๋ว/โต๊ะที่พักไว้
     if (cartHasPassItems(cart)) {
       return { orderId: null, orderNumber: null, error: "ใช้แพ็กล่วงหน้าได้เฉพาะบิลที่จ่ายทันที — เอารายการใช้แพ็กออกก่อนพักบิล" };
+    }
+    if (cart.deliveryGp) {
+      return { orderId: null, orderNumber: null, error: "บิลแอปเดลิเวอรีต้องรับชำระทันที" };
     }
     const canDiscount = !cartRequestsDiscount(cart) || resolved.can("pos.discount");
     return await createPosOrderCore(user, ctx, canDiscount, cart, opts);
@@ -1042,6 +1053,8 @@ export async function collectPaymentAction(
     beam?: { gatewayPaymentId: string } | null;
     /** ครั้งก่อนคำตอบหาย (เน็ตหลุด) — ถ้าบิลนี้จ่ายไปแล้วให้คืนบิลเดิม ไม่เก็บซ้ำ */
     resume?: boolean;
+    /** บิลที่กดปุ่มแอปเดลิเวอรี — ต้องมีแถวค่า GP ก่อนรับเงิน; paysLater = แอปโอนให้ร้านทีหลัง */
+    deliveryApp?: { appId: string; paysLater: boolean } | null;
   },
 ): Promise<{ order: Order | null; error: string | null } & {
   /** บิลนี้จ่ายสำเร็จไปแล้วในครั้งก่อนที่คำตอบหาย — ไม่ได้เก็บเงินเพิ่ม */
@@ -1091,6 +1104,13 @@ export async function collectPaymentAction(
     const orderRes = await getOrderPaymentContext(orderId);
     if (orderRes.error) return { order: null, error: orderRes.error.userMessage };
     if (orderRes.data?.storeId !== ctx.storeId) return { order: null, error: "ร้านค้าในออร์เดอร์ไม่ถูกต้อง" };
+
+    if (opts?.deliveryApp) {
+      const recorded = await recordOrderDeliveryGp({ ...ctx, userId: user.id }, orderId, opts.deliveryApp.appId);
+      if (recorded.error !== null) return { order: null, error: recorded.error };
+      workingPayment = withDeliveryCashRounding(payment);
+      if (opts.deliveryApp.paysLater) workingPayment = deliveryTransferPayment(payment.amount, recorded.appName);
+    }
 
     if (opts?.trueMoney) {
       const orderFull = await getOrder(orderId);
@@ -1263,6 +1283,19 @@ export async function collectPaymentAction(
   }
 }
 
+/** ไรเดอร์จ่ายสดต่างจากบิลไม่ถึง 1 บาท: รับเงินเท่ายอดบิล แล้วฐานข้อมูลบวกส่วนต่างเข้าลิ้นชักให้ (ดู trigger apply_delivery_cash_rounding) */
+function withDeliveryCashRounding(payment: AddPaymentInput): AddPaymentInput {
+  const rounding = payment.method === "cash" && payment.receivedAmount !== undefined ? cashRoundingBaht(payment.receivedAmount, payment.amount) : 0;
+  return rounding === 0
+    ? payment
+    : { ...payment, receivedAmount: payment.amount, changeAmount: 0, reference: `${CASH_ROUNDING_PREFIX}${rounding.toFixed(2)}` };
+}
+
+/** แอปเดลิเวอรีโอนให้ร้านทีหลัง — ลงเป็น other (ไม่เข้าลิ้นชัก) พร้อมชื่อแอปไว้โชว์ในบิล */
+function deliveryTransferPayment(amount: number, appName: string): AddPaymentInput {
+  return { method: "other", amount, reference: `${DELIVERY_PAYMENT_PREFIX}${appName}` };
+}
+
 /** เน็ตหลุดหลังรับเงินแล้วกดยืนยันซ้ำ — บันทึกไว้ให้ตรวจย้อนหลังได้ว่าไม่ได้เก็บเงินสองครั้ง */
 function logResumedPayment(ctx: { organizationId: string; storeId: string }, userId: string, order: Order) {
   void logSystemEvent({
@@ -1378,6 +1411,8 @@ export async function checkoutAndPayAction(
     trueMoney?: { confirmReason?: string | null } | null;
     beam?: { gatewayPaymentId: string } | null;
     memberVerificationId?: string | null;
+    /** แอปเดลิเวอรีโอนให้ร้านทีหลัง (ใช้กับบิลที่กดปุ่มแอปเท่านั้น) */
+    deliveryAppPaysLater?: boolean;
     /** รหัสคำขอครั้งก่อนที่คำตอบหาย (เน็ตหลุด) — ตรวจบิลนั้นก่อนสร้าง/เก็บเงิน */
     resumeKey?: string | null;
   },
@@ -1419,6 +1454,17 @@ export async function checkoutAndPayAction(
         }
         return { orderId: null, orderNumber: null, order: null, failedStage: "order", staleKey: true, error: `บิล ${previous.orderNumber} ถูกยกเลิกแล้ว กดยืนยันอีกครั้งเพื่อเปิดบิลใหม่` };
       }
+    }
+
+    if (opts?.deliveryAppPaysLater && !cart.deliveryGp) {
+      return { orderId: null, orderNumber: null, order: null, failedStage: "order", error: "เลือกแอปเดลิเวอรีก่อนใช้วิธีแอปโอนให้ร้าน" };
+    }
+    if (cart.deliveryGp) {
+      const delivery = await resolveCartDeliveryApp(ctx.storeId, cart, opts ?? {});
+      if (delivery.error !== null) {
+        return { orderId: null, orderNumber: null, order: null, failedStage: "order", error: delivery.error };
+      }
+      cart = { ...cart, discountNote: deliveryGpNote(delivery.app) };
     }
 
     // บิลยอด ฿0 ที่ใช้แพ็กทั้งบิล — ไม่มีการรับเงิน ปิดด้วย RPC เฉพาะ (ไม่มีแถว payments)
@@ -1485,6 +1531,15 @@ export async function checkoutAndPayAction(
     }
     createdOrderId = created.orderId;
     createdOrderNumber = created.orderNumber;
+
+    if (cart.deliveryGp) {
+      workingPayment = withDeliveryCashRounding(payment);
+      const recorded = await recordOrderDeliveryGp({ ...ctx, userId: user.id }, created.orderId, cart.deliveryGp.appId);
+      if (recorded.error !== null) {
+        return { orderId: created.orderId, orderNumber: created.orderNumber, order: null, failedStage: "payment", error: recorded.error };
+      }
+      if (opts?.deliveryAppPaysLater) workingPayment = deliveryTransferPayment(payment.amount, recorded.appName);
+    }
 
     if (opts?.trueMoney) {
       const orderFull = await getOrder(created.orderId);

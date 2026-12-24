@@ -4,6 +4,7 @@ import { connectionErrorText } from "@/shared/utils/connection-error";
 import { decidePosLeave, POS_LEAVE_EVENT, type PosLeaveDetail } from "@/shared/pos/leave-pos";
 import { PrintQueueAlert } from "@/modules/printing/PrintQueueAlert";
 import { posPaymentLabel } from "@/modules/pos/payment-label";
+import { cashRoundingBaht, DELIVERY_PAYMENT_PREFIX, percentOfBaht, riderCashHint, type DeliveryApp } from "@/modules/delivery-apps/gp";
 import { addCashNote, CASH_NOTES, cashShortfall } from "@/modules/pos/cash-received";
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, type KeyboardEvent, type ReactNode, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { createPortal } from "react-dom";
@@ -31,6 +32,7 @@ import {
   addToCart,
   updateQuantity,
   removeFromCart,
+  applyDeliveryGp,
   applyDiscount,
   applyOrderDiscount,
   applyItemDiscount,
@@ -126,7 +128,7 @@ import { tableDisplayName } from "@/shared/utils/table-name";
 // ─── Types ────────────────────────────────────────────────────────
 
 type Phase = "ordering" | "payment" | "receipt";
-type PayMethodChoice = "cash" | "qr_promptpay" | "truemoney" | "beam";
+type PayMethodChoice = "cash" | "qr_promptpay" | "truemoney" | "beam" | "delivery_app";
 type PayConfirmOpts = {
   qrPaymentVerified?: boolean;
   trueMoneyConfirmReason?: string;
@@ -226,6 +228,8 @@ interface Props {
   beamEnabled?: boolean;
   /** Beam is the store's only QR — hide the slip-checked PromptPay option. */
   hidePromptPayQr?: boolean;
+  /** ปุ่มหักค่า GP แอปเดลิเวอรีที่ร้านตั้งไว้ */
+  deliveryApps?: DeliveryApp[];
   /** สถานีครัว/บาร์ที่ผูกเครื่องพิมพ์ — ใช้ออกตั๋วครัวตอนจ่ายทันที/ส่งเข้าครัว */
   stationPrinters?: StationRoutingStation[];
   /** ร้านเปิดสั่งออนไลน์ + ผู้ใช้จัดการออเดอร์ออนไลน์ได้ → แถบตั๋วมีหมวด "ออนไลน์" (R1) */
@@ -253,7 +257,8 @@ function printSuccessMessage(base: string, result: ReceiptPrintResult, printerLo
 }
 
 function priceStr(n: number) {
-  return `฿${n.toLocaleString("th-TH")}`;
+  // มีเศษสตางค์ต้องโชว์ครบ 2 ตำแหน่ง (45.60 ไม่ใช่ 45.6)
+  return `฿${n.toLocaleString("th-TH", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
 
 function roundMoney(value: number) {
@@ -460,6 +465,8 @@ function receiptPaymentOf(order: Order | null) {
     ? "truemoney"
     : paid.reference?.startsWith("BEAM:")
       ? "beam"
+      : paid.reference?.startsWith(DELIVERY_PAYMENT_PREFIX)
+        ? "delivery_app"
       : paid.method === "cash" || paid.method === "qr_promptpay"
         ? paid.method
         : undefined;
@@ -961,6 +968,8 @@ function CartPanel({
   onClearItemDiscount,
   itemDiscountResetKey,
   canDiscount,
+  deliveryApps,
+  onToggleDeliveryApp,
   onOpenDiscountTools,
   activeTicket,
   isTicketSyncPending,
@@ -997,6 +1006,8 @@ function CartPanel({
   onClearItemDiscount: (key: string) => void;
   itemDiscountResetKey: number;
   canDiscount: boolean;
+  deliveryApps: DeliveryApp[];
+  onToggleDeliveryApp: (app: DeliveryApp) => void;
   onOpenDiscountTools: () => void;
   activeTicket: SavedOrderTicket | null;
   isTicketSyncPending: boolean;
@@ -1154,6 +1165,28 @@ function CartPanel({
             ›
           </span>
         </button>
+        {/* บิลโต๊ะไม่มีปุ่มนี้ (รวมบิลแล้วแยก GP ไม่ออก) เว้นแต่กดไว้ก่อนผูกโต๊ะ — ต้องกดยกเลิกได้ */}
+        {canDiscount && deliveryApps.length > 0 && (!tableQr || cart.deliveryGp) && (
+          <div role="group" aria-label="แอปเดลิเวอรี หักค่า GP" className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+            {deliveryApps.map((app) => {
+              const active = cart.deliveryGp?.appId === app.id;
+              return (
+                <button
+                  key={app.id}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={cart.items.length === 0}
+                  onClick={() => onToggleDeliveryApp(app)}
+                  className={`min-h-11 rounded-lg border px-3 !text-sm font-semibold tabular-nums disabled:cursor-not-allowed disabled:opacity-40 ${
+                    active ? "border-sky-700 bg-sky-700 text-white" : "border-sky-200 bg-white text-sky-900 hover:bg-sky-50"
+                  }`}
+                >
+                  {app.name} -{app.gpPercent}%
+                </button>
+              );
+            })}
+          </div>
+        )}
         {canDiscount && (
           /* ส่วนลดท้ายบิลพับเป็นปุ่มเช่นกัน — ฟอร์มเต็ม (บาท/% + เหตุผล) ย้ายไป sheet
              ปุ่มยังโชว์ยอดที่ลดไว้แล้ว จึงไม่ต้องเปิดดูเพื่อรู้ว่ามีส่วนลดอยู่ */
@@ -1182,7 +1215,7 @@ function CartPanel({
         </div>
         {cart.discount > 0 && (
           <div className="flex justify-between text-xs text-green-700">
-            <span>ส่วนลดท้ายบิล</span>
+            <span>{cart.deliveryGp ? cart.discountNote : "ส่วนลดท้ายบิล"}</span>
             <span className="tabular-nums">-{priceStr(cart.discount)}</span>
           </div>
         )}
@@ -1278,7 +1311,7 @@ function BillDiscountPanel({
   const parsedDiscountValue = Number(discountInputValue);
   const percentagePreview =
     discountMode === "percentage" && Number.isFinite(parsedDiscountValue)
-      ? Math.min(cart.subtotal, Math.max(0, cart.subtotal * (parsedDiscountValue / 100)))
+      ? Math.min(cart.subtotal, Math.max(0, percentOfBaht(cart.subtotal, parsedDiscountValue)))
       : 0;
   const canApplyDiscount =
     cart.items.length > 0 &&
@@ -2814,6 +2847,7 @@ function paymentMethodLabel(method: string) {
   if (method === "bank_transfer") return "โอนธนาคาร";
   if (method === "truemoney") return "TrueMoney";
   if (method === "beam") return "Beam QR";
+  if (method === "delivery_app") return "แอปเดลิเวอรีโอนให้ร้าน";
   return method;
 }
 
@@ -3261,10 +3295,15 @@ function PaymentPanel({
   const beamAutoConfirmedRef = useRef<string | null>(null);
 
   const receivedNum = parseFloat(received) || 0;
-  const change = method === "cash" && received.trim() !== "" ? receivedNum - cart.total : null;
-  const shortfall = method === "cash" ? cashShortfall(received, cart.total) : null;
+  // บิลแอปที่ไรเดอร์จ่ายสด: เศษต่างไม่ถึง 1 บาทรับตามจริง ไม่ทอน/ไม่เตือนขาด
+  const riderRounding = method === "cash" && cart.deliveryGp ? cashRoundingBaht(receivedNum, cart.total) : 0;
+  const riderHint = method === "cash" && cart.deliveryGp
+    ? riderCashHint(received.trim() === "" ? null : Math.round(receivedNum * 100), Math.round(cart.total * 100))
+    : null;
+  const change = method === "cash" && received.trim() !== "" && !riderRounding ? receivedNum - cart.total : null;
+  const shortfall = method === "cash" && !riderRounding ? cashShortfall(received, cart.total) : null;
   const zeroTotalPass = cart.total === 0 && cartHasPassItems(cart);
-  const cashReady = method !== "cash" || (!cashSessionRequired && receivedNum >= cart.total);
+  const cashReady = method !== "cash" || (!cashSessionRequired && (receivedNum >= cart.total || riderRounding !== 0));
   const qrReady =
     method !== "qr_promptpay" || (!!promptpayId && qrPaymentVerified);
   const trueMoneyReady =
@@ -3423,6 +3462,7 @@ function PaymentPanel({
     ...(hidePromptPayQr && beamEnabled ? [] : (["qr_promptpay"] as const)),
     ...(trueMoneyEnabled ? (["truemoney"] as const) : []),
     ...(beamEnabled ? (["beam"] as const) : []),
+    ...(cart.deliveryGp ? (["delivery_app"] as const) : []),
   ];
 
   // ใช้แพ็กทั้งบิล ยอด ฿0 — ไม่มีการรับเงิน server ปิดบิลด้วย RPC เฉพาะ (ไม่บันทึกยอดขาย/เงินสด)
@@ -3477,6 +3517,11 @@ function PaymentPanel({
           <p className="text-2xl font-bold text-gray-900 tabular-nums mt-1">
             {priceStr(cart.total)}
           </p>
+          {cart.deliveryGp && (
+            <p className="mt-1 text-xs text-gray-600 tabular-nums">
+              {priceStr(cart.subtotal)} − {cart.discountNote} {priceStr(cart.discount)}
+            </p>
+          )}
         </div>
 
         <div className="space-y-2">
@@ -3502,11 +3547,17 @@ function PaymentPanel({
                     : "border-gray-300 text-gray-700 hover:border-gray-500"
                 }`}
               >
-                {m === "cash" ? "เงินสด" : m === "qr_promptpay" ? "QR พร้อมเพย์" : m === "beam" ? "Beam QR" : "TrueMoney"}
+                {m === "cash" ? (cart.deliveryGp ? "ไรเดอร์จ่ายสด" : "เงินสด") : m === "delivery_app" ? `${cart.deliveryGp?.name} โอนให้ร้าน` : m === "qr_promptpay" ? "QR พร้อมเพย์" : m === "beam" ? "Beam QR" : "TrueMoney"}
               </button>
             ))}
           </div>
         </div>
+
+        {method === "delivery_app" && (
+          <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900">
+            ปิดบิลโดยไม่รับเงินตอนนี้ — {cart.deliveryGp?.name} จะโอน {priceStr(cart.total)} ให้ร้านทีหลัง ยอดนี้ไม่เข้าลิ้นชักเงินสด
+          </p>
+        )}
 
         {method === "cash" && (
           <div className="space-y-1.5">
@@ -3532,6 +3583,16 @@ function PaymentPanel({
             {change !== null && change >= 0 && (
               <p className="text-sm font-semibold text-green-700 text-center">
                 {changeStr(receivedNum, cart.total)}
+              </p>
+            )}
+            {riderHint && (
+              <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-800" role="status">
+                {riderHint}
+              </p>
+            )}
+            {riderRounding !== 0 && (
+              <p className="text-sm font-semibold text-sky-900 text-center" role="status">
+                รับเงินจริง {priceStr(receivedNum)} {riderRounding > 0 ? "เกิน" : "ขาด"}เศษ {priceStr(Math.abs(riderRounding))} · ไม่ต้องทอน
               </p>
             )}
             {shortfall !== null && (
@@ -4154,6 +4215,7 @@ export function PosTerminal({
   trueMoneyEnabled = false,
   beamEnabled = false,
   hidePromptPayQr = false,
+  deliveryApps = [],
   stationPrinters = [],
   onlineOrdersEnabled = false,
 }: Props) {
@@ -4445,6 +4507,20 @@ export function PosTerminal({
         : applyOrderDiscount(cart, { type, value, note });
     commitCart(nextCart);
     setDiscountFormOpen(false);
+  }
+
+  /** แตะครั้งเดียวหักค่า GP ของแอป แตะซ้ำ = ยกเลิก */
+  function handleToggleDeliveryApp(app: DeliveryApp) {
+    if (cart.deliveryGp?.appId === app.id) {
+      commitCart(applyDiscount(cart, 0));
+      return;
+    }
+    if (appliedCoupon) {
+      setCouponNotice(`เอาคูปอง ${appliedCoupon.code} ออกแล้ว — บิลแอปเดลิเวอรีใช้คูปองร่วมไม่ได้`);
+      setAppliedCoupon(null);
+      setCouponCode("");
+    }
+    commitCart(applyDeliveryGp(cart, app));
   }
 
   function handleApplyItemDiscount(key: string, type: DiscountType, value: number, note?: string) {
@@ -5637,10 +5713,12 @@ export function PosTerminal({
         ? { gatewayPaymentId: opts.beamGatewayPaymentId }
         : null;
       const paymentInput = {
-        method: isTrueMoney || isBeam ? ("other" as const) : method,
+        method: method === "truemoney" || method === "beam" || method === "delivery_app" ? ("other" as const) : method,
         amount: displayCart.total,
         receivedAmount: received,
         changeAmount: received !== undefined ? Math.max(0, received - displayCart.total) : undefined,
+        // บิลแอปที่ไรเดอร์จ่ายต่างแค่เศษ: รับตามจริง ไม่มีเงินทอน
+        ...(received !== undefined && cart.deliveryGp && cashRoundingBaht(received, displayCart.total) ? { changeAmount: 0 } : {}),
         qrPaymentVerified: method === "qr_promptpay" ? opts?.qrPaymentVerified : undefined,
       };
       // Server stores automatic audit confirm_reason when blank (slip checkbox is the gate).
@@ -5674,6 +5752,7 @@ export function PosTerminal({
           trueMoney: trueMoneyOpts,
           beam: beamOpts,
           memberVerificationId: activeMemberVerification?.verificationId ?? null,
+          deliveryAppPaysLater: method === "delivery_app",
           resumeKey,
         }).catch(paymentConnectionLost);
         if (result.error) {
@@ -5707,6 +5786,7 @@ export function PosTerminal({
           trueMoney: trueMoneyOpts,
           beam: beamOpts,
           resume: resumeKey !== null,
+          deliveryApp: cart.deliveryGp ? { appId: cart.deliveryGp.appId, paysLater: method === "delivery_app" } : null,
         }).catch(paymentConnectionLost);
         if (payResult.error) {
           setPayError(payResult.error);
@@ -6207,6 +6287,8 @@ export function PosTerminal({
             onClearItemDiscount={handleClearItemDiscount}
             itemDiscountResetKey={itemDiscountResetKey}
             canDiscount={canDiscount}
+            deliveryApps={deliveryApps}
+            onToggleDeliveryApp={handleToggleDeliveryApp}
             onOpenDiscountTools={() => setDiscountFormOpen(true)}
             activeTicket={activeTicket}
             isTicketSyncPending={isTicketSyncPending}
@@ -6479,6 +6561,8 @@ export function PosTerminal({
             onClearItemDiscount={handleClearItemDiscount}
             itemDiscountResetKey={itemDiscountResetKey}
             canDiscount={canDiscount}
+            deliveryApps={deliveryApps}
+            onToggleDeliveryApp={handleToggleDeliveryApp}
             onOpenDiscountTools={() => setDiscountFormOpen(true)}
             activeTicket={activeTicket}
             isTicketSyncPending={isTicketSyncPending}

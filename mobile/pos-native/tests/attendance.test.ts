@@ -62,3 +62,11 @@ describe('clockOutBlockDialog', () => {
     expect(clockOutBlockDialog(undefined, 'อื่น')).toBeNull();
   });
 });
+
+it('สถานะวันนี้: ออกงานแล้วไม่กลับไปบอกว่ายังไม่เข้างาน และกะที่สองกลับเป็นกำลังทำงาน', async () => {
+  const { todayStatus } = await import('../src/domain/attendance');
+  const active = { id: 'a', clockInAt: '', clockInTime: '18:00', otherBranch: false };
+  expect(todayStatus({ active: null, todayShifts: [] }).kind).toBe('none');
+  expect(todayStatus({ active: null, todayShifts: [{ in: '09:00', out: '17:00' }] })).toEqual({ kind: 'finished', label: 'ออกงานแล้ว' });
+  expect(todayStatus({ active, todayShifts: [{ in: '09:00', out: '17:00' }, { in: '18:00', out: null }] }).kind).toBe('working');
+});
