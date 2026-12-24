@@ -78,6 +78,7 @@ export const STAFF_PUSH_NOTIFICATION_TYPES: ReadonlySet<NotificationType> = new 
   "new_pos_order",
   "new_qr_order",
   "new_buffet_order",
+  "new_delivery_order",
   "new_online_order",
   "order_cancelled",
   "buffet_expiring",
