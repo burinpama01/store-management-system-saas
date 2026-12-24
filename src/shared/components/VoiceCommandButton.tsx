@@ -608,9 +608,9 @@ export function VoiceCommandButton({
            ข้อความยังอยู่บนหน้าและอ่านได้ก่อนกดขอไมค์ แต่พับเป็นบรรทัดเดียว —
            สองบรรทัดเต็มกินความสูงหน้า POS ที่ต้องพอดีจอ */
         <details className="shrink-0 text-xs text-gray-500">
-          <summary className="cursor-pointer select-none whitespace-nowrap">
-            <span className="sm:hidden" aria-hidden="true">ⓘ</span>
-            <span className="sr-only sm:not-sr-only">ความเป็นส่วนตัว / วิธีใช้</span>
+          <summary title="ความเป็นส่วนตัว / วิธีใช้" className="cursor-pointer select-none whitespace-nowrap">
+            <span className="2xl:hidden" aria-hidden="true">ⓘ</span>
+            <span className="sr-only 2xl:not-sr-only">ความเป็นส่วนตัว / วิธีใช้</span>
           </summary>
           <p className="mt-1">
             ระบบไม่บันทึกเสียงหรือข้อความที่พูด แต่เบราว์เซอร์อาจส่งเสียงไปประมวลผลบนบริการของผู้ผลิตเบราว์เซอร์
