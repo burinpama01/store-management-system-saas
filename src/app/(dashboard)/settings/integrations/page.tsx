@@ -4,6 +4,9 @@ import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { canUseFeature, DEFAULT_BILLING_STATE } from "@/modules/billing/types";
 import { listApiKeys } from "@/modules/api-keys/repository";
 import { IntegrationsManager } from "./IntegrationsManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/integrations");
 
 export const dynamic = "force-dynamic";
 

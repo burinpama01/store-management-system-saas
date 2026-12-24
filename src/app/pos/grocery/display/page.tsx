@@ -2,6 +2,9 @@ import { getResolvedCurrentPermissions, requireFeature, requirePermission } from
 import { getCustomerDisplaySettings } from "@/modules/settings/repository";
 import { withLiveStoreAds } from "@/modules/ad-self-serve/server";
 import { CustomerDisplayScreen } from "./CustomerDisplayScreen";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/pos/grocery/display");
 
 export default async function GroceryCustomerDisplayPage() {
   const { ctx } = await getResolvedCurrentPermissions();

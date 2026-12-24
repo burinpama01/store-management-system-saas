@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { recentShiftSince } from "@/modules/attendance/clock-in-gate";
 import { requirePermission } from "@/modules/auth/guards";
 import { getCurrentUser, getUserStores, resolveCurrentStore } from "@/modules/auth/session";
 import {
@@ -31,6 +32,7 @@ import {
 import { normalizeWeekdays, sameWeekdays } from "@/modules/hr/working-days";
 import { getOpenCashSession } from "@/modules/cashflow/repository";
 import { getStoreLocalDate, storeDateTimeToUtc } from "@/modules/attendance/date";
+import { clockOutSummaryDate } from "@/shared/utils/datetime";
 import { parseClockLocation, validateAttendanceGpsPolicy } from "@/modules/attendance/policy";
 import { after } from "next/server";
 import { notifyOwnerNow, notifyOwnerSafely } from "@/modules/notifications/dispatcher";
@@ -87,8 +89,12 @@ function notifyDailySummaryAfterClockOut(input: {
   timezone: string;
   employeeName: string;
   date: string;
+  clockOutAt: string;
+  dayStartHour: number;
   attendanceRecordId: string;
 }): void {
+  // ร้านที่เริ่มวันใหม่หลังเที่ยงคืน: กะหลังเที่ยงคืนที่ออกก่อนเริ่มวันใหม่ ขายให้ยอดของเมื่อวาน — สรุปต้องเป็นวันนั้น
+  const summaryDate = clockOutSummaryDate(input.date, input.clockOutAt, input.timezone, input.dayStartHour);
   const run = async () => {
     try {
       const openShifts = await countOpenShiftsInStore({
@@ -117,15 +123,16 @@ function notifyDailySummaryAfterClockOut(input: {
         storeId: input.storeId,
         organizationId: input.organizationId,
         storeName: "",
-        date: input.date,
+        date: summaryDate,
         timezone: input.timezone,
+        dayStartHour: input.dayStartHour,
       });
       if (!summary) return;
 
       const claimed = await claimDailySummaryNotification({
         storeId: input.storeId,
         organizationId: input.organizationId,
-        date: input.date,
+        date: summaryDate,
         attendanceRecordId: input.attendanceRecordId,
       });
       if (!claimed) return;
@@ -135,11 +142,11 @@ function notifyDailySummaryAfterClockOut(input: {
         type: "daily_summary",
         destination: "owner",
         title: "สรุปยอดประจำวัน",
-        message: buildDailySummaryMessage(summary, input.date, { trigger }),
+        message: buildDailySummaryMessage(summary, summaryDate, { trigger }),
         organizationId: input.organizationId,
         storeId: input.storeId,
         metadata: {
-          date: input.date,
+          date: summaryDate,
           orderCount: summary.orderCount,
           revenue: summary.revenue,
           employeeName: input.employeeName,
@@ -149,7 +156,7 @@ function notifyDailySummaryAfterClockOut(input: {
       await completeDailySummaryNotification({
         storeId: input.storeId,
         organizationId: input.organizationId,
-        date: input.date,
+        date: summaryDate,
         delivered,
       });
       if (!delivered) {
@@ -277,9 +284,6 @@ export async function clockInAction(formData: FormData): Promise<{ error: string
   }
 }
 
-/** กะที่เข้างานภายในกี่ชั่วโมงถึงนับว่า "ยังอยู่ในร้าน" ตอนตัดสินว่าต้องปิดรอบเงินสดก่อนออกไหม */
-const CLOCK_OUT_RECENT_SHIFT_HOURS = 16;
-
 export async function clockOutAction(formData: FormData): Promise<{ error: string | null }> {
   try {
     await requirePermission("attendance.clock");
@@ -297,7 +301,7 @@ export async function clockOutAction(formData: FormData): Promise<{ error: strin
     // Cashier/staff must close that branch's open cash session before clocking out —
     // เฉพาะคนสุดท้ายที่ยังอยู่ในสาขา: ยังมีคนอื่นลงเวลาอยู่ (เช่นคนทำ OT) = ออกได้ คนที่อยู่ต่อเป็นคนปิดรอบ
     // นับเฉพาะกะที่เข้างานภายใน 16 ชม. — กะค้างวันเดียวกันที่ลืมกดออกต้องไม่ทำให้คนสุดท้ายจริงหลุดการปิดรอบ
-    const recentShiftSince = new Date(now.getTime() - CLOCK_OUT_RECENT_SHIFT_HOURS * 60 * 60 * 1000).toISOString();
+    const shiftSince = recentShiftSince(now);
     let leftWithOpenCashSessionId: string | null = null;
     if (ctx.role === "cashier" || ctx.role === "staff") {
       const openSession = await getOpenCashSession(recordStoreId);
@@ -308,7 +312,7 @@ export async function clockOutAction(formData: FormData): Promise<{ error: strin
           organizationId: ctx.organizationId,
           date: active.date,
           excludeRecordId: active.id,
-          clockedInSince: recentShiftSince,
+          clockedInSince: shiftSince,
         });
         // นับไม่ได้ (null) = ยืนยันไม่ได้ว่ามีคนอยู่ต่อ → บล็อกแบบเดิม (fail closed)
         if (!othersOnShift) return { error: "กรุณาปิดรอบเงินสดก่อนออกงาน" };
@@ -368,7 +372,7 @@ export async function clockOutAction(formData: FormData): Promise<{ error: strin
         organizationId: ctx.organizationId,
         date: active.date,
         excludeRecordId: active.id,
-        clockedInSince: recentShiftSince,
+        clockedInSince: shiftSince,
       });
       if (remaining === 0) {
         await logSystemEvent({
@@ -421,6 +425,8 @@ export async function clockOutAction(formData: FormData): Promise<{ error: strin
         timezone: recordStore.data.timezone,
         employeeName: result.data.employeeName,
         date: result.data.date,
+        clockOutAt: result.data.clockOutAt ?? now.toISOString(),
+        dayStartHour: recordStore.data.reportDayStartHour ?? 0,
         attendanceRecordId: result.data.id,
       });
     }

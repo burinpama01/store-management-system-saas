@@ -180,7 +180,7 @@ export default function LoginPage() {
           </Link>
 
           <p className="reference-auth-register">
-            ยังไม่มีบัญชี? <Link href="/register">สมัครใช้งานฟรี 30 วัน</Link>
+            ยังไม่มีบัญชี? <Link href="/register">สมัครใช้งาน</Link>
           </p>
         </div>
       </section>

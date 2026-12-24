@@ -436,7 +436,7 @@ export function PaymentIntegrationsManager({
                 onClick={() => setInputMode("emv")}
                 className={`min-h-11 rounded-lg border px-3 text-xs font-semibold ${
                   inputMode === "emv"
-                    ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white"
+                    ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]"
                     : "border-gray-300 bg-white text-gray-700"
                 }`}
               >
@@ -447,7 +447,7 @@ export function PaymentIntegrationsManager({
                 onClick={() => setInputMode("ewallet")}
                 className={`min-h-11 rounded-lg border px-3 text-xs font-semibold ${
                   inputMode === "ewallet"
-                    ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white"
+                    ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]"
                     : "border-gray-300 bg-white text-gray-700"
                 }`}
               >
@@ -560,7 +560,7 @@ export function PaymentIntegrationsManager({
             <button
               type="submit"
               disabled={pending}
-              className="min-h-11 rounded-lg bg-[var(--tenant-primary)] px-4 text-sm font-semibold text-white disabled:opacity-50"
+              className="min-h-11 rounded-lg bg-[var(--tenant-primary)] px-4 text-sm font-semibold text-[var(--tenant-on-primary)] disabled:opacity-50"
             >
               {pending ? "กำลังบันทึก..." : "บันทึก TrueMoney"}
             </button>
@@ -711,7 +711,7 @@ export function PaymentIntegrationsManager({
             <button
               type="submit"
               disabled={apiPending}
-              className="min-h-11 rounded-lg bg-[var(--tenant-primary)] px-4 text-sm font-semibold text-white disabled:opacity-50"
+              className="min-h-11 rounded-lg bg-[var(--tenant-primary)] px-4 text-sm font-semibold text-[var(--tenant-on-primary)] disabled:opacity-50"
             >
               {apiPending ? "กำลังบันทึก..." : "บันทึก Open API"}
             </button>

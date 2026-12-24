@@ -14,6 +14,9 @@ import { logSystemEvent } from "@/modules/system/event-log";
 import { PayslipCard, money } from "@/app/payslip/PayslipCard";
 import { PrintButton } from "@/app/payslip/PrintButton";
 import { SaveImageButton } from "@/app/payslip/SaveImageButton";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/my-payslips");
 
 export const dynamic = "force-dynamic";
 

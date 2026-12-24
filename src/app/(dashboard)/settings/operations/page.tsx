@@ -4,6 +4,9 @@ import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { isOperationsEnabled, listChecklistTemplates } from "@/modules/operations/repository";
 import { isOpsManagerRole } from "@/modules/operations/access";
 import { OperationsToggle } from "../../ops/OperationsToggle";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/operations");
 
 export const dynamic = "force-dynamic";
 

@@ -283,7 +283,7 @@ export function InventoryManager({
                   type="button"
                   aria-pressed={filter === key}
                   onClick={() => setFilter(key)}
-                  className={`min-h-10 rounded-full border px-4 text-sm font-semibold ${filter === key ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white" : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]"}`}
+                  className={`min-h-10 rounded-full border px-4 text-sm font-semibold ${filter === key ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]"}`}
                 >
                   {key === "all" ? `ทั้งหมด (${activeItems.length})` : `ต้องดู (${attention.length})`}
                 </button>

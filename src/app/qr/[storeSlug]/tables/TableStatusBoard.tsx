@@ -1,6 +1,7 @@
 "use client";
 
 import type { Table } from "@/modules/stores/types";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 const STATUS_LABEL: Record<Table["status"], string> = {
   available: "ว่าง",
@@ -35,7 +36,7 @@ export function TableStatusBoard({ tables }: { tables: Table[] }) {
           <div className="flex items-start justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-wide opacity-70">โต๊ะ</p>
-              <h2 className="mt-1 text-2xl font-bold">{table.label ?? table.number}</h2>
+              <h2 className="mt-1 text-2xl font-bold">{tableDisplayName(table)}</h2>
               {table.seats && <p className="mt-1 text-sm opacity-80">{table.seats} ที่นั่ง</p>}
             </div>
             <span className="rounded-md bg-white/70 px-2.5 py-1 text-sm font-bold">

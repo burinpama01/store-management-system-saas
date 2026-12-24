@@ -9,6 +9,9 @@ import { saveHubBluetoothPrinterAction, saveNetworkPrinterAction } from "./actio
 import { PrintModeCard } from "./PrintModeCard";
 import { PrinterLayoutCard } from "./PrinterLayoutCard";
 import { getStorePrintMode } from "@/modules/printing/direct-print-repository";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/receipt");
 
 export const dynamic = "force-dynamic";
 

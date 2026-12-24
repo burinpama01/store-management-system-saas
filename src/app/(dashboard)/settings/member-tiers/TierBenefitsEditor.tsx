@@ -77,7 +77,7 @@ export function TierBenefitsEditor({ benefits, tiers }: { benefits: TierBenefit[
             <div className="mt-1 flex gap-1">
               <input className="input w-20" style={{ fontSize: 16 }} inputMode="decimal" value={String(row.discountValue)}
                 onChange={(e) => update(index, { discountValue: Number(e.target.value.replace(/[^0-9.]/g, "")) || 0 })} />
-              <select className="input" style={{ fontSize: 16 }} value={row.discountType} onChange={(e) => update(index, { discountType: e.target.value as "amount" | "percentage" })}>
+              <select className="input" aria-label="หน่วยส่วนลด" style={{ fontSize: 16 }} value={row.discountType} onChange={(e) => update(index, { discountType: e.target.value as "amount" | "percentage" })}>
                 <option value="amount">บาท</option>
                 <option value="percentage">%</option>
               </select>

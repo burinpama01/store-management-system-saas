@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const source = () =>
   fs.readFileSync(path.join(process.cwd(), "src/modules/reports/repository.ts"), "utf8");
-const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8");
 
 describe("reports repository store anchors", () => {
   it("anchors payment and order item batch queries back to orders.store_id", () => {
@@ -17,35 +16,19 @@ describe("reports repository store anchors", () => {
     expect(repository).toContain('.eq("orders.store_id", storeId)');
   });
 
-  it("uses Postgres numeric aggregates for report revenue instead of JS float sums", () => {
+  it("ทุกตัวเลขมาจากบิลชุดเดียวกัน ไม่ใช้ RPC ที่ตัดวันตาม UTC และแจ้ง error แทนการแสดง 0", () => {
     const repository = source();
-    const migration = read("supabase/migrations/20260601000011_report_sales_aggregates.sql");
 
-    expect(repository).toContain('rpc("get_report_sales_summary"');
-    expect(repository).toContain('rpc("get_report_daily_sales"');
-    expect(repository).not.toContain("throw new Error(\"Unable to load report sales summary\")");
+    expect(repository).not.toContain('rpc("');
     expect(repository).toContain('select("id, total, qr_order_source, order_number, paid_at, table_bill_key")');
-    expect(repository).toContain("summaryResult.error");
-    expect(repository).toContain("mapReportSalesFallback(reportOrders, dateFrom, dateTo)");
-    expect(repository).toContain("mapDailySalesFallback(reportOrders)");
-    expect(repository).toContain("mapDashboardSalesFallback(dashboardOrders, today, today)");
-    expect(repository).not.toContain("throw new Error(\"Unable to load dashboard sales summary\")");
-    expect(repository).toContain("throw new Error(\"Unable to load report order ids\")");
-    expect(repository).toContain("throw new Error(\"Unable to load dashboard order ids\")");
-    expect(repository).toContain("throw new Error(\"Unable to load report payment methods\")");
-    expect(repository).toContain("throw new Error(\"Unable to load report order items\")");
-    expect(repository).toContain("throw new Error(\"Unable to load dashboard pending orders\")");
-    expect(repository).toContain("const nextDayExclusive = addUtcDays(dateTo, 1)");
-    expect(repository).toContain('.lt("paid_at", nextDayExclusive)');
-    expect(repository).toContain("const tomorrowExclusive = addUtcDays(today, 1)");
-    expect(repository).toContain('.lt("paid_at", tomorrowExclusive)');
+    expect(repository).toContain('.gte("paid_at", rangeStart)');
+    expect(repository).toContain('.lt("paid_at", rangeEnd)');
+    expect(repository).toContain('.gte("paid_at", dayStart)');
+    expect(repository).toContain('.lt("paid_at", dayEnd)');
+    for (const what of ["report order ids", "dashboard order ids", "report payment methods", "report order items", "dashboard pending orders"]) {
+      expect(repository).toContain(`throw new Error("Unable to load ${what}")`);
+    }
     expect(repository).not.toContain("countResult.error ? 0");
-    expect(repository).not.toContain("orders.reduce((sum, o) => sum + o.total, 0)");
-    expect(repository).not.toContain("existing.revenue + order.total");
-    expect(migration).toContain("coalesce(sum(total), 0)");
-    expect(migration).toContain("round(coalesce(avg(total), 0), 2)");
-    expect(migration).toContain("group by paid_at::date");
-    expect(migration).toContain("security invoker");
   });
 });
 
@@ -68,13 +51,11 @@ function mockSupabaseClient(client: unknown) {
 }
 
 function mockDashboardClient({
-  summaryResult = { data: [{ order_count: 0, revenue: 0, avg_order_value: 0, qr_order_count: 0, pos_order_count: 0 }], error: null },
   paidOrdersResult = { data: [], error: null },
   pendingCountResult = { data: null, error: null, count: 0 },
   paymentsResult = { data: [], error: null },
   orderItemsResult = { data: [], error: null },
 }: {
-  summaryResult?: { data?: unknown; error?: unknown };
   paidOrdersResult?: { data?: unknown; error?: unknown };
   pendingCountResult?: { data?: unknown; error?: unknown; count?: number | null };
   paymentsResult?: { data?: unknown; error?: unknown };
@@ -91,7 +72,7 @@ function mockDashboardClient({
   const orderItemsQuery = chainResult(orderItemsResult, ["range"]);
   let ordersQueryCount = 0;
   const client = {
-    rpc: vi.fn(async () => summaryResult),
+    rpc: vi.fn(),
     from: vi.fn((table: string) => {
       if (table === "orders") {
         ordersQueryCount += 1;
@@ -117,10 +98,9 @@ describe("reports repository dashboard behavior", () => {
     vi.unmock("@/server/integrations/supabase/server");
   });
 
-  it("computes dashboard sales from paid orders when the sales summary RPC fails", async () => {
+  it("computes every dashboard number from the same store-day paid orders, without the UTC summary RPC", async () => {
     vi.resetModules();
-    const { paidOrdersQuery, paymentsQuery } = mockDashboardClient({
-      summaryResult: { data: null, error: { message: "missing function" } },
+    const { client, paidOrdersQuery, paymentsQuery } = mockDashboardClient({
       paidOrdersResult: {
         data: [
           { id: "order-1", total: "10.25", qr_order_source: true, order_number: "QR-0001" },
@@ -144,9 +124,15 @@ describe("reports repository dashboard behavior", () => {
     });
 
     const { getDashboardData } = await import("@/modules/reports/repository");
-    const dashboard = await getDashboardData("store-1");
+    // 00:30 น. วันที่ 23 เวลาไทย = 17:30Z วันที่ 22 — วันของร้านต้องเริ่มเที่ยงคืนไทย ไม่ใช่ 07:00
+    const dashboard = await getDashboardData("store-1", "Asia/Bangkok", 0, new Date("2026-12-22T17:30:00Z"));
 
-    expect(paidOrdersQuery.select).toHaveBeenCalledWith("id, total, qr_order_source, order_number, table_bill_key");
+    expect(client.rpc).not.toHaveBeenCalled();
+    expect(paidOrdersQuery.gte).toHaveBeenCalledWith("paid_at", "2026-12-22T17:00:00.000Z");
+    expect(paidOrdersQuery.lt).toHaveBeenCalledWith("paid_at", "2026-12-23T17:00:00.000Z");
+    expect(dashboard.todaySales).toMatchObject({ dateFrom: "2026-12-23", dateTo: "2026-12-23" });
+
+    expect(paidOrdersQuery.select).toHaveBeenCalledWith("id, total, qr_order_source, order_number, table_bill_key, paid_at");
     expect(paymentsQuery.select).toHaveBeenCalledWith("method, amount, orders!inner(store_id)");
     expect(dashboard.todaySales).toMatchObject({
       orderCount: 3,
@@ -177,7 +163,7 @@ describe("reports repository dashboard behavior", () => {
 
     const { getDashboardData } = await import("@/modules/reports/repository");
 
-    await expect(getDashboardData("store-1")).rejects.toThrow(
+    await expect(getDashboardData("store-1", "Asia/Bangkok", 0)).rejects.toThrow(
       "Unable to load dashboard order ids",
     );
   });
@@ -190,12 +176,12 @@ describe("reports repository dashboard behavior", () => {
 
     const { getDashboardData } = await import("@/modules/reports/repository");
 
-    await expect(getDashboardData("store-1")).rejects.toThrow(
+    await expect(getDashboardData("store-1", "Asia/Bangkok", 0)).rejects.toThrow(
       "Unable to load dashboard pending orders",
     );
   });
 
-  it("computes report sales from paid orders when aggregate RPCs fail", async () => {
+  it("computes report sales from paid orders", async () => {
     vi.resetModules();
     const paidOrdersQuery = chainResult({
       data: [
@@ -213,10 +199,6 @@ describe("reports repository dashboard behavior", () => {
     );
     const itemsQuery = chainResult({ data: [], error: null }, ["range"]);
     const client = {
-      rpc: vi
-        .fn()
-        .mockResolvedValueOnce({ data: null, error: { message: "missing summary function" } })
-        .mockResolvedValueOnce({ data: null, error: { message: "missing daily function" } }),
       from: vi.fn((table: string) => {
         if (table === "orders") return paidOrdersQuery;
         if (table === "payments") return paymentsQuery;
@@ -228,7 +210,7 @@ describe("reports repository dashboard behavior", () => {
 
     const { getReportData } = await import("@/modules/reports/repository");
 
-    const report = await getReportData("store-1", "2026-06-05", "2026-06-05");
+    const report = await getReportData("store-1", "2026-06-05", "2026-06-05", "Asia/Bangkok", 0);
 
     expect(paidOrdersQuery.select).toHaveBeenCalledWith("id, total, qr_order_source, order_number, paid_at, table_bill_key");
     expect(report.salesSummary).toMatchObject({
@@ -257,10 +239,6 @@ describe("reports repository dashboard behavior", () => {
     paymentsQuery.eq = vi.fn(() => (paymentsQuery.eq.mock.calls.length % 2 === 0 ? Promise.resolve({ data: [], error: null }) : paymentsQuery));
     const itemsQuery = chainResult({ data: [], error: null }, ["range"]);
     const client = {
-      rpc: vi
-        .fn()
-        .mockResolvedValueOnce({ data: null, error: { message: "missing summary function" } })
-        .mockResolvedValueOnce({ data: null, error: { message: "missing daily function" } }),
       from: vi.fn((table: string) => {
         if (table === "orders") return ordersQuery;
         if (table === "payments") return paymentsQuery;
@@ -271,7 +249,7 @@ describe("reports repository dashboard behavior", () => {
     mockSupabaseClient(client);
 
     const { getReportData } = await import("@/modules/reports/repository");
-    const report = await getReportData("store-1", "2026-06-05", "2026-06-05");
+    const report = await getReportData("store-1", "2026-06-05", "2026-06-05", "Asia/Bangkok", 0);
 
     expect(ordersQuery.range).toHaveBeenNthCalledWith(1, 0, 999);
     expect(ordersQuery.range).toHaveBeenNthCalledWith(2, 1000, 1999);

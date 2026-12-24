@@ -3,6 +3,9 @@ import { SubmitButton } from "@/shared/components/ui";
 import { listMusicLicenses } from "@/modules/music-requests/license-repository";
 import type { MusicLicenseStatus } from "@/modules/stores/types";
 import { updateMusicLicenseAction } from "./actions";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/music-licenses");
 
 export const dynamic = "force-dynamic";
 

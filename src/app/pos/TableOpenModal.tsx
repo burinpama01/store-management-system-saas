@@ -8,6 +8,7 @@ import { enqueueReceiptPrintJob } from "@/modules/printing/network-print-client"
 import { buildTableQrReceiptData } from "@/modules/printing/table-qr-slip";
 import { Button, useConfirm } from "@/shared/components/ui";
 import type { SavedOrderTicket } from "@/modules/pos/types";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 interface Props {
   onClose: () => void;
@@ -64,7 +65,7 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
         setError(res.error);
         return;
       }
-      const label = t.label ?? t.number;
+      const label = tableDisplayName(t);
       if (res.ticket) onTicketOpened?.(res.ticket);
       const ticketNote = res.ticket ? ` · เปิดตั๋ว ${res.ticket.ticketNumber} รอไว้` : "";
       try {
@@ -102,11 +103,11 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
     setError(null);
     // 1 โต๊ะ = 1 บิล: ปิดโต๊ะได้เมื่อเช็คบิลแล้วเท่านั้น (server ตรวจซ้ำรวมถึงตั๋วที่มีรายการ)
     if (t.unpaidCount > 0) {
-      setError(`โต๊ะ ${t.label ?? t.number} ยังมีบิลค้าง ${t.unpaidCount} รายการ — กด "เปิดบิล/เพิ่มรายการ" แล้วชำระเงินทั้งโต๊ะก่อนปิด`);
+      setError(`โต๊ะ ${tableDisplayName(t)} ยังมีบิลค้าง ${t.unpaidCount} รายการ — กด "เปิดบิล/เพิ่มรายการ" แล้วชำระเงินทั้งโต๊ะก่อนปิด`);
       return;
     }
     const ok = await confirm({
-      title: `ปิดโต๊ะ ${t.label ?? t.number}`,
+      title: `ปิดโต๊ะ ${tableDisplayName(t)}`,
       message: "ปิดโต๊ะและคืนโต๊ะว่าง?",
       confirmLabel: "ปิดโต๊ะ",
     });
@@ -151,7 +152,7 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
             <ul className="grid grid-cols-2 gap-2">
               {tables.map((t) => (
                 <li key={t.id} className={`rounded-xl border p-3 ${t.occupied ? "border-amber-200 bg-amber-50" : "border-gray-200"}`}>
-                  <p className="text-sm font-bold text-gray-900">โต๊ะ {t.label ?? t.number}</p>
+                  <p className="text-sm font-bold text-gray-900">โต๊ะ {tableDisplayName(t)}</p>
                   {t.occupied ? (
                     <>
                       <p className="text-xs text-amber-700">เปิดอยู่ · {t.noExpiry ? "ไม่จับเวลา" : remaining(t.expiresAt)}</p>
@@ -164,7 +165,7 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
                         <div className="mt-2 flex gap-1">
                           {onOpenBill && (
                             <button
-                              onClick={() => onOpenBill(t.id, t.label ?? t.number)}
+                              onClick={() => onOpenBill(t.id, tableDisplayName(t))}
                               disabled={isPending}
                               className="min-h-9 flex-1 rounded-md border border-teal-300 bg-teal-50 px-2 text-xs font-semibold text-teal-700 hover:bg-teal-100 disabled:opacity-50"
                             >
@@ -173,7 +174,7 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
                           )}
                           {onAddItems && (
                             <button
-                              onClick={() => onAddItems(t.id, t.label ?? t.number)}
+                              onClick={() => onAddItems(t.id, tableDisplayName(t))}
                               disabled={isPending}
                               className="min-h-9 flex-1 rounded-md border border-orange-300 bg-orange-50 px-2 text-xs font-semibold text-orange-700 hover:bg-orange-100 disabled:opacity-50"
                             >
@@ -203,7 +204,7 @@ export function TableOpenModal({ onClose, onSelectTable, onOpenBill, onAddItems,
                             ใช้กับตั๋ว
                           </button>
                         )}
-                        <Button onClick={() => close(t)} loading={isPending} className="min-h-9 px-2 text-xs text-red-500">ปิด</Button>
+                        <Button onClick={() => close(t)} loading={isPending} className="min-h-9 px-2 text-xs text-red-600">ปิด</Button>
                       </div>
                     </>
                   ) : (

@@ -10,6 +10,9 @@ import { buildStoreAdUrl, canUseAdSelfServe, DEFAULT_STORE_AD_OFFER } from "@/mo
 import { StoreAdOfferForm } from "./StoreAdOfferForm";
 import { StoreAdQrCard } from "./StoreAdQrCard";
 import { StoreAdOrdersList } from "./StoreAdOrdersList";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/ad-self-serve");
 
 export const dynamic = "force-dynamic";
 

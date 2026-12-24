@@ -6,6 +6,7 @@ import { buildTableQrUrl } from "@/modules/qr-ordering/printed-qr";
 import { QrCode } from "@/shared/components/ui/QrCode";
 import { nowMs } from "@/shared/utils/time";
 import { PrintButton } from "../payslip/PrintButton";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 export const dynamic = "force-dynamic";
 
@@ -60,12 +61,12 @@ export default async function TableReceiptPage({
 
       <h1 className="text-lg font-bold">{store.name}</h1>
       <p className="mt-1 text-sm text-gray-500">ใบเปิดโต๊ะ</p>
-      <p className="mt-3 text-2xl font-extrabold">โต๊ะ {table.label ?? table.number}</p>
+      <p className="mt-3 text-2xl font-extrabold">โต๊ะ {tableDisplayName(table)}</p>
 
       {active && table.sessionStartedAt && table.sessionExpiresAt ? (
         <div className="mt-3 text-sm">
           <p>เปิดโต๊ะ: {fmtTime(table.sessionStartedAt, store.timezone)} น.</p>
-          <p className="font-bold text-orange-600">ใช้ได้ถึง: {fmtTime(table.sessionExpiresAt, store.timezone)} น.</p>
+          <p className="font-bold text-orange-700">ใช้ได้ถึง: {fmtTime(table.sessionExpiresAt, store.timezone)} น.</p>
         </div>
       ) : (
         <p className="mt-3 text-sm text-red-600">โต๊ะนี้ยังไม่ได้เปิด / หมดเวลาแล้ว</p>

@@ -5,6 +5,9 @@ import { createEvidenceSignedUrls, getChecklistRun } from "@/modules/operations/
 import { CHECKLIST_PHASE_LABELS } from "@/modules/operations/types";
 import { loadMemberNames, loadOpsPageContext } from "../../shared";
 import { ChecklistRunForm } from "./ChecklistRunForm";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/ops/run/[runId]");
 
 export const dynamic = "force-dynamic";
 

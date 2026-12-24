@@ -211,7 +211,7 @@ export function ReceiveWizard({ products, suppliers, lots }: { products: ResaleP
             <span className="text-[var(--muted)]">แบบ</span>
             <div className="mt-1 flex gap-2">
               {modes.map((m) => (
-                <button key={m} type="button" onClick={() => start(supplierId, m)} className={`min-h-11 flex-1 rounded-lg border text-sm font-semibold ${mode === m ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white" : "border-[var(--border)]"}`}>
+                <button key={m} type="button" onClick={() => start(supplierId, m)} className={`min-h-11 flex-1 rounded-lg border text-sm font-semibold ${mode === m ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "border-[var(--border)]"}`}>
                   {m === "resale" ? "ซื้อขาด" : "ฝากขาย"}
                 </button>
               ))}
@@ -331,7 +331,7 @@ export function ReceiveWizard({ products, suppliers, lots }: { products: ResaleP
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-[var(--muted)]">จ่ายค่าของ {baht(receiveTotal)} บาท ด้วย</span>
               {(["cash", "transfer"] as const).map((m) => (
-                <button key={m} type="button" onClick={() => setPayMethod(m)} className={`min-h-10 rounded-full border px-3 ${payMethod === m ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white" : "border-[var(--border)]"}`}>
+                <button key={m} type="button" onClick={() => setPayMethod(m)} className={`min-h-10 rounded-full border px-3 ${payMethod === m ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "border-[var(--border)]"}`}>
                   {m === "cash" ? "เงินสด (ตัดลิ้นชัก)" : "โอน"}
                 </button>
               ))}

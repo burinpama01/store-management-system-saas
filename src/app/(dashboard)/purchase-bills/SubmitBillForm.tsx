@@ -186,7 +186,7 @@ export function SubmitBillForm({
               key={k}
               type="button"
               onClick={() => setKind(k)}
-              className={`min-h-10 rounded-full border px-3 text-sm ${kind === k ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white" : "border-[var(--border)]"}`}
+              className={`min-h-10 rounded-full border px-3 text-sm ${kind === k ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "border-[var(--border)]"}`}
             >
               {EVIDENCE_LABELS[k]}
             </button>
@@ -250,7 +250,7 @@ export function SubmitBillForm({
                 key={k}
                 type="button"
                 onClick={() => setPay(k)}
-                className={`min-h-10 rounded-full border px-3 ${pay === k ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white" : "border-[var(--border)]"}`}
+                className={`min-h-10 rounded-full border px-3 ${pay === k ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "border-[var(--border)]"}`}
               >
                 {label}
               </button>

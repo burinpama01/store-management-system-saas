@@ -7,6 +7,7 @@ import type { StoreTable } from "@/modules/buffet/repository";
 import { ModalDialog, Button, useConfirm } from "@/shared/components/ui";
 import { formatStoreTime } from "@/shared/utils/datetime";
 import { createSessionAction, updateGuestCountAction, closeSessionAction } from "./actions";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 function fmt(n: number) {
   return n.toLocaleString("th-TH", { minimumFractionDigits: 2 });
@@ -55,7 +56,7 @@ export function BuffetManager({ openSessions, closedToday, tables, canManage, st
   const tableLabel = (tableId: string | null) => {
     if (!tableId) return "—";
     const t = tables.find((t) => t.id === tableId);
-    return t ? `โต๊ะ ${t.number}${t.label ? ` (${t.label})` : ""}` : "—";
+    return t ? `โต๊ะ ${tableDisplayName(t)}` : "—";
   };
 
   return (
@@ -79,7 +80,7 @@ export function BuffetManager({ openSessions, closedToday, tables, canManage, st
               <button
                 type="button"
                 onClick={() => setSessionDialogOpen(true)}
-                className="w-full rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+                className="btn-primary w-full"
               >
                 เปิดเซสชันใหม่
               </button>
@@ -203,7 +204,7 @@ function BuffetSessionDialog({
             <option value="">— ไม่ระบุโต๊ะ —</option>
             {tables.map((t) => (
               <option key={t.id} value={t.id}>
-                โต๊ะ {t.number}{t.label ? ` (${t.label})` : ""}
+                โต๊ะ {tableDisplayName(t)}
               </option>
             ))}
           </select>
@@ -266,8 +267,9 @@ function BuffetSessionDialog({
 
         <Button
           type="submit"
+          variant="primary"
           loading={isPending}
-          className="w-full py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded transition-colors"
+          className="w-full"
         >
           เปิดเซสชัน
         </Button>
@@ -338,7 +340,8 @@ function BuffetGuestCountDialog({
           onClick={handleSubmit}
           loading={pending}
           loadingText="กำลังบันทึก..."
-          className="w-full py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded disabled:opacity-40 transition-colors"
+          variant="primary"
+          className="w-full"
         >
           บันทึกจำนวนคน
         </Button>
@@ -375,7 +378,7 @@ function SessionCard({
           </p>
         </div>
         <div className="text-right shrink-0">
-          <p className="text-lg font-semibold tabular-nums text-green-600">
+          <p className="text-lg font-semibold tabular-nums text-green-700">
             ฿{fmt(session.totalCharge)}
           </p>
           <p className="text-xs text-gray-400">

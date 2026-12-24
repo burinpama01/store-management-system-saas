@@ -60,6 +60,8 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.pathname === "/api/customer-display/pair/poll" ||
     request.nextUrl.pathname === "/api/customer-display/link" ||
     request.nextUrl.pathname === "/pricing" ||
+    // หน้าอธิบายแพ็กเกจ Enterprise อ่านได้ก่อนล็อกอิน (ส่งคำขอยังต้องล็อกอิน — ตรวจใน action)
+    request.nextUrl.pathname === "/enterprise" ||
     request.nextUrl.pathname === "/register" ||
     request.nextUrl.pathname === "/privacy-policy" ||
     request.nextUrl.pathname === "/terms-of-service" ||

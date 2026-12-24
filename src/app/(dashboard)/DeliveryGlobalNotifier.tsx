@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { requestPosLeave } from "@/shared/pos/leave-pos";
 import type { Printer } from "@/modules/stores/types";
 import { printKitchenForOrder, type StationPrinter } from "./delivery/print-kitchen";
 import { useRepeatingAlert } from "@/shared/notifications/alert-sound";
@@ -160,7 +161,8 @@ export function DeliveryGlobalNotifier({
           <button
             type="button"
             className="btn-primary min-h-11 px-4 text-sm"
-            onClick={() => {
+            onClick={async () => {
+              if (!(await requestPosLeave())) return;
               setOrders([]);
               router.push("/delivery");
             }}

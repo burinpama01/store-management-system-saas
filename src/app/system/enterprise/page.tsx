@@ -7,6 +7,9 @@ import {
 } from "@/modules/enterprise/repository";
 import { SubmitButton } from "@/shared/components/ui";
 import { updateEnterpriseStatusAction } from "./actions";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/enterprise");
 
 export const dynamic = "force-dynamic";
 

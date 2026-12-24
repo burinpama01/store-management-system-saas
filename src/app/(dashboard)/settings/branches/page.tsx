@@ -8,6 +8,9 @@ import {
 } from "@/modules/billing/types";
 import { listActiveStores } from "@/modules/stores/repository";
 import { BranchManager } from "./BranchManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/branches");
 
 export const dynamic = "force-dynamic";
 

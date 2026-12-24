@@ -33,7 +33,7 @@ export function ReceiptSettingsForm({ settings, storeName, canEdit, organization
             <button
               type="button"
               onClick={() => setReceiptDialogOpen(true)}
-              className="rounded bg-blue-600 px-3 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
+              className="btn-primary"
             >
               แก้ไขตั้งค่าใบเสร็จ
             </button>
@@ -364,7 +364,7 @@ function ReceiptSettingsDialog({
               type="submit"
               loading={pending}
               loadingText="กำลังบันทึก..."
-              className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded disabled:opacity-40 transition-colors"
+              variant="primary"
             >
               บันทึก
             </Button>

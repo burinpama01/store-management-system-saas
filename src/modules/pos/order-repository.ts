@@ -213,6 +213,16 @@ export async function createPosOrderWithCustomerRewardsIds(input: CreatePosOrder
   return { data: { id: orderId, orderNumber }, error: null };
 }
 
+/**
+ * บิลลูกค้าทั่วไป (ไม่มีสมาชิก/คูปอง): มีรหัสคำขอ → ใช้ RPC ที่จำรหัสไว้ เน็ตหลุดแล้วส่งซ้ำได้ออเดอร์เดิม
+ * (RPC ธรรมดาไม่รับรหัส ส่งซ้ำ = สองบิล)
+ */
+export async function createWalkInOrderIds(input: CreateOrderInput, idempotencyKey?: string | null) {
+  return idempotencyKey?.trim()
+    ? createPosOrderWithCustomerRewardsIds({ ...input, idempotencyKey })
+    : createOrderWithItemsIds(input);
+}
+
 export async function createPosOrderWithCustomerRewards(input: CreatePosOrderWithCustomerRewardsInput) {
   const created = await createPosOrderWithCustomerRewardsIds(input);
   if (created.error || !created.data) {

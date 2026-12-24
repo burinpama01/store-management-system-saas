@@ -337,6 +337,7 @@ export function KitchenStationsManager({
                     </div>
                     <select
                       className="form-input"
+                      aria-label={`ครัวที่ทำ ${product.name}`}
                       value={product.kitchenStationId ?? ""}
                       onChange={(event) => handleAssign(product.id, event.target.value)}
                       disabled={isPending}

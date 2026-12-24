@@ -214,7 +214,7 @@ function OptionRecipeForm({
               type="button"
               aria-label="ลบบรรทัด"
               onClick={() => setLines((c) => c.filter((_, i) => i !== index))}
-              className="min-h-9 px-2 text-xs font-semibold text-red-500"
+              className="min-h-9 px-2 text-xs font-semibold text-red-600"
             >
               ✕
             </button>

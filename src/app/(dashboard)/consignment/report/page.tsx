@@ -5,6 +5,9 @@ import type { DailyReportRow } from "@/modules/consignment/types";
 import { validateReportRange } from "@/modules/consignment/validate";
 import { listSuppliers } from "@/modules/inventory/repository";
 import { baht, ConsignmentHeader, ConsignmentLocked, inputClass, itemLabel, NotEnabledNotice } from "../ConsignmentChrome";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/consignment/report");
 
 export const dynamic = "force-dynamic";
 

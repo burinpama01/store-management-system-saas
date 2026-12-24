@@ -202,7 +202,7 @@ export function DaySwapPanel({
                 type="button"
                 onClick={() => onCancel(s.swapGroup)}
                 disabled={busy}
-                className="min-h-11 px-2 text-xs text-red-500 hover:underline disabled:opacity-40"
+                className="min-h-11 px-2 text-xs text-red-600 hover:underline disabled:opacity-40"
               >
                 ยกเลิก
               </button>

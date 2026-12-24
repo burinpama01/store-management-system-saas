@@ -9,6 +9,9 @@ import { listCashSessions, getCurrentCashDrawer } from "@/modules/cashflow/repos
 import { getStore } from "@/modules/stores/repository";
 import { AccountingManager } from "./AccountingManager";
 import { CashSessionsHistory } from "./CashSessionsHistory";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/accounting");
 
 export const dynamic = "force-dynamic";
 

@@ -38,6 +38,8 @@ export interface Store {
   dailySummaryEmailEnabled?: boolean;
   /** เวลาปิดร้าน "HH:MM" (เวลาสาขา) — เลยไป 1 ชม. ยังไม่มีสรุปยอด ระบบส่งให้เอง; ไม่ตั้ง = ไม่ใช้ */
   closingTime?: string;
+  /** ชั่วโมงเริ่มวันใหม่ของรายงานยอดขาย (0 = เที่ยงคืน) */
+  reportDayStartHour?: number;
   qrOrderingMode: QrOrderingMode;
   tableOpenPolicy: TableOpenPolicy;
   serviceButtons: ServiceButtonConfig[];

@@ -11,6 +11,9 @@ import {
   saveNetworkPrinterAction,
 } from "../receipt/actions";
 import { PrintHubManager } from "./PrintHubManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/print-hub");
 
 export const dynamic = "force-dynamic";
 

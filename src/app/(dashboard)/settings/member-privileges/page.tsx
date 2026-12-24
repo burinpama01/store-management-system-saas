@@ -7,6 +7,9 @@ import { canUseMemberPrivileges, MEMBER_PRIVILEGES_LOCK_MESSAGE } from "@/module
 import { isMemberCodeEnabled } from "@/modules/members/repository";
 import { isOpsManagerRole } from "@/modules/operations/access";
 import { MemberCodeToggle } from "./MemberCodeToggle";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/settings/member-privileges");
 
 export const dynamic = "force-dynamic";
 

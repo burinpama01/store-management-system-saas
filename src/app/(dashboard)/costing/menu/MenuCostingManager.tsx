@@ -304,7 +304,7 @@ export function MenuCostingManager({
                           เป้า {line.targetPct}% · {baht(line.targetAmount)}
                         </small>
                       </span>
-                      <span className={`tabular-nums ${line.offTarget ? "font-semibold text-orange-600" : "text-[var(--ink)]"}`}>
+                      <span className={`tabular-nums ${line.offTarget ? "font-semibold text-orange-700" : "text-[var(--ink)]"}`}>
                         {line.actualPct}% · {baht(line.actualAmount)}
                       </span>
                     </div>

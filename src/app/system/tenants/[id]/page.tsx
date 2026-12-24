@@ -8,6 +8,9 @@ import { SuspendControl } from "./SuspendControl";
 import { TenantPlanControl } from "./TenantPlanControl";
 import { EnterpriseOfferControl } from "./EnterpriseOfferControl";
 import { getEnterpriseOffer } from "@/modules/billing/enterprise-offer-repository";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/tenants/[id]");
 
 export const dynamic = "force-dynamic";
 

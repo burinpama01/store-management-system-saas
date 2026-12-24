@@ -67,7 +67,7 @@ export function SalaryAdvancesPanel({
         <h2 className="text-sm font-bold text-gray-900">
           คำขอเบิกเงิน {pending.length > 0 && <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">รออนุมัติ {pending.length}</span>}
         </h2>
-        <button type="button" onClick={() => setShowRecord((v) => !v)} className="min-h-11 text-sm text-orange-600">
+        <button type="button" onClick={() => setShowRecord((v) => !v)} className="min-h-11 text-sm text-orange-700">
           {showRecord ? "ปิด" : "+ บันทึกเบิกแทนพนักงาน"}
         </button>
       </div>

@@ -5,6 +5,9 @@ import { loadCostingWorkspace } from "@/modules/costing/repository";
 import { DEFAULT_ALLOCATION } from "@/modules/costing/types";
 import { CostingHeader, CostingLocked } from "../CostingChrome";
 import { MenuCostingManager, type MenuProduct } from "./MenuCostingManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/costing/menu");
 
 export const dynamic = "force-dynamic";
 

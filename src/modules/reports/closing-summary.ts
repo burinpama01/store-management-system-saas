@@ -7,7 +7,7 @@
 // วันให้ OT (โหมด OT เฉพาะวัน): ถ้าคนในรายชื่อ OT ของวันนั้นยังไม่กดออกงาน ให้รอก่อน
 // (สรุปตอนคน OT คนสุดท้ายออกงานจะได้ยอดครบทั้งวัน) — รอไม่เกินเพดาน OT ของวันนั้น
 
-import { storeDateTimeToUtc } from "@/shared/utils/datetime";
+import { formatDayStartHour, storeDateTimeToUtc } from "@/shared/utils/datetime";
 
 /** เลยเวลาปิดไปเท่านี้ค่อยส่ง — เผื่อเวลาให้พนักงานเก็บร้านแล้วกดออกเอง (ต้องตรงกับ SQL) */
 export const CLOSING_SUMMARY_GRACE_MINUTES = 60;
@@ -44,15 +44,20 @@ export function buildClosingSummaryTrigger(closingTime: string, openShiftNames: 
 /** รอคน OT ได้นานสุด (ชม.) — ต้องน้อยกว่าหน้าต่าง 12 ชม. ของ closing_summary_due_stores ไม่งั้นสรุปไม่ถูกส่งเลย */
 export const CLOSING_SUMMARY_OT_WAIT_MAX_HOURS = 11;
 
-/** เวลาที่ถึงกำหนดส่งสรุปจากเวลาปิดร้าน (ms) — ตรงกับ SQL: ปิดก่อน 05:00 = หลังเที่ยงคืน + 1 ชม. */
-export function closingSummaryDueAtMs(date: string, closingTime: string, timezone: string): number | null {
+/** เวลาที่ถึงกำหนดส่งสรุปจากเวลาปิดร้าน (ms) — ตรงกับ SQL: ปิดก่อน 05:00 หรือไม่เกินเวลาเริ่มวันใหม่ = เช้าวันถัดไป + 1 ชม. */
+export function closingSummaryDueAtMs(
+  date: string,
+  closingTime: string,
+  timezone: string,
+  dayStartHour = 0,
+): number | null {
   const hhmm = formatClosingTime(closingTime);
   if (!hhmm) return null;
   const iso = storeDateTimeToUtc(`${date}T${hhmm}`, timezone);
   if (!iso) return null;
   const base = new Date(iso).getTime();
   if (!Number.isFinite(base)) return null;
-  const afterMidnight = hhmm < "05:00" ? 24 * 60 * 60 * 1000 : 0;
+  const afterMidnight = hhmm < "05:00" || hhmm <= formatDayStartHour(dayStartHour) ? 24 * 60 * 60 * 1000 : 0;
   return base + afterMidnight + CLOSING_SUMMARY_GRACE_MINUTES * 60 * 1000;
 }
 

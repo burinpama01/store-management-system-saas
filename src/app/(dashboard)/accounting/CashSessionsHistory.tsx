@@ -54,7 +54,7 @@ export function CashSessionsHistory({
                     <td className="px-4 py-2 text-gray-700">{dt(s.openedAt)}</td>
                     <td className="px-4 py-2">
                       {s.status === "open" ? (
-                        <span className="inline-flex items-center gap-1 text-green-600 text-xs font-medium">
+                        <span className="inline-flex items-center gap-1 text-green-700 text-xs font-medium">
                           🟢 เปิดอยู่
                         </span>
                       ) : (
@@ -78,7 +78,7 @@ export function CashSessionsHistory({
                         s.status !== "closed"
                           ? "text-gray-400"
                           : variance === 0
-                            ? "text-green-600"
+                            ? "text-green-700"
                             : variance > 0
                               ? "text-blue-600"
                               : "text-red-600"

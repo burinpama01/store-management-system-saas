@@ -94,6 +94,24 @@ export async function getActiveRecordToday(
 }
 
 /**
+ * รายการของวันนี้สำหรับ "แสดงสถานะ" บนหน้าลงเวลา (ทุกสาขาใน org): กะที่เปิดอยู่ก่อน ไม่มีค่อยใช้กะล่าสุดที่ปิดแล้ว
+ * — แยกจาก getActiveRecordToday ซึ่งเป็นตัวตัดสินการลงเวลา/รอบเงินสด (ต้องเห็นเฉพาะกะที่เปิดอยู่)
+ */
+export async function getTodayStatusRecord(userId: string, organizationId: string, today: string) {
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase
+    .from("attendance_records")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("organization_id", organizationId)
+    .eq("date", today)
+    .order("clock_in_at", { ascending: false });
+  const rows = data ?? [];
+  const row = rows.find((r) => r.status === "active") ?? rows.find((r) => r.clock_out_at);
+  return row ? mapRecord(row) : null;
+}
+
+/**
  * ปิดรายการที่ค้างจากวันก่อน ๆ ของพนักงานคนนี้ให้เป็น "ขาดงาน" (ลืมกดออกงาน)
  *
  * ระบบไม่มี auto clock-out จังหวะเดียวที่รู้แน่ว่ากะเก่าจบไปแล้วคือตอนคนเดิม

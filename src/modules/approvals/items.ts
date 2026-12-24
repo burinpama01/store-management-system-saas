@@ -196,7 +196,7 @@ export function leaveDayCount(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
 }
 
-export function leaveToItem(r: LeaveInput, viewerUserId: string, timezone: string, overlap: string | null = null): ApprovalItem {
+export function leaveToItem(r: LeaveInput, viewerUserId: string, timezone: string, overlap: string | null = null, worked: LeaveWorkedInfo | null = null): ApprovalItem {
   const f = makeFormatters(timezone);
   const days = leaveDayCount(r.dateFrom, r.dateTo);
   const range = r.dateFrom === r.dateTo ? f.day(r.dateFrom) : `${f.day(r.dateFrom)} – ${f.day(r.dateTo)}`;
@@ -208,9 +208,11 @@ export function leaveToItem(r: LeaveInput, viewerUserId: string, timezone: strin
     state: r.status,
     title: LEAVE_TYPE_LABEL[r.leaveType],
     highlight: `${days} วัน`,
-    subtitle: `${range}${r.hasImage ? " · มีรูปแนบ" : ""}`,
+    subtitle: `${range}${r.hasImage ? " · มีรูปแนบ" : ""}${worked?.today ? ` · วันนี้เข้างาน ${worked.today}` : ""}`,
     fields: [
       { label: "วันที่ลา", value: `${range} (${days} วัน)` },
+      ...(worked?.today ? [{ label: "วันนี้เข้างาน", value: worked.today }] : []),
+      ...(worked?.earlier ? [{ label: "วันที่มาทำงาน", value: worked.earlier }] : []),
       { label: "เหตุผล", value: r.reason?.trim() || "—" },
       { label: "ส่งเมื่อ", value: f.dateTime(r.createdAt) },
     ],
@@ -221,6 +223,32 @@ export function leaveToItem(r: LeaveInput, viewerUserId: string, timezone: strin
     hasImage: r.hasImage,
     overlap,
   };
+}
+
+export interface LeaveWorkedInfo {
+  /** เช่น "09:02 ยังไม่ออกงาน" หรือ "09:02–12:30" */
+  today: string | null;
+  /** วันก่อนหน้านี้ในช่วงที่ขอลา ซึ่งมีการเข้างาน */
+  earlier: string | null;
+}
+
+/** วันที่ขอลาแต่มีการเข้างานอยู่แล้ว — ผู้อนุมัติต้องรู้ก่อนกด (null = ไม่มี) */
+export function describeLeaveWorked(
+  request: Pick<LeaveInput, "userId" | "dateFrom" | "dateTo">,
+  records: { userId: string; date: string; clockInAt: string; clockOutAt: string | null }[],
+  today: string,
+  timezone: string,
+): LeaveWorkedInfo | null {
+  const f = makeFormatters(timezone);
+  const mine = records
+    .filter((r) => r.userId === request.userId && r.date >= request.dateFrom && r.date <= request.dateTo && r.date <= today)
+    .sort((a, b) => a.clockInAt.localeCompare(b.clockInAt));
+  if (mine.length === 0) return null;
+  const span = (r: (typeof mine)[number]) =>
+    r.clockOutAt ? `${f.time(r.clockInAt)}–${f.time(r.clockOutAt)}` : `${f.time(r.clockInAt)} ${r.date === today ? "ยังไม่ออกงาน" : "ไม่ได้กดออกงาน"}`;
+  const todayText = mine.filter((r) => r.date === today).map(span).join(", ");
+  const earlierText = mine.filter((r) => r.date < today).map((r) => `${f.day(r.date)} ${span(r)}`).join(", ");
+  return { today: todayText || null, earlier: earlierText || null };
 }
 
 /**

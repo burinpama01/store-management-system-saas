@@ -21,6 +21,9 @@ import { listEmployeeSelfInfo, listPendingSelfInfoRequests } from "@/modules/hr/
 import { getStore } from "@/modules/stores/repository";
 import { getStoreLocalDate } from "@/modules/attendance/date";
 import { StaffManager } from "./StaffManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/staff");
 
 export const dynamic = "force-dynamic";
 

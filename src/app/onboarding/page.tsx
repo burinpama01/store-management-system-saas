@@ -7,6 +7,9 @@ import { getStepCopy } from "@/modules/onboarding/step-copy";
 import { getStore } from "@/modules/stores/repository";
 import { LineAddDialog } from "./LineAddDialog";
 import { SetupProfileForm } from "./SetupProfileForm";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/onboarding");
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +26,7 @@ export default async function OnboardingPage({
 }: {
   searchParams: Promise<Record<string, string>>;
 }) {
-  const { ctx, resolved } = await getResolvedCurrentPermissions();
+  const { user, ctx, resolved } = await getResolvedCurrentPermissions();
   if (!ctx) redirect("/login");
   const params = await searchParams;
   const addFriendUrl = resolveLineAddFriendUrl();
@@ -44,11 +47,23 @@ export default async function OnboardingPage({
   const snapshotRes = await getReadinessSnapshot(ctx.storeId, ctx.organizationId);
   const readiness = snapshotRes.data ? getStoreReadiness(snapshotRes.data, readinessProfile) : null;
   const membersCount = snapshotRes.data?.members ?? null;
+  const setupForm = (
+    <SetupProfileForm
+      canManage={canManage}
+      initial={{
+        businessMode: profile?.businessMode ?? "",
+        usesTables: profile?.usesTables ?? true,
+        needsPrinting: profile?.needsPrinting ?? true,
+        hasProfile: profile !== null,
+      }}
+    />
+  );
 
   return (
     <main className="min-h-screen bg-[var(--canvas)]">
       <LineAddDialog
         open={params.linePrompt === "1"}
+        userId={user.id}
         addFriendUrl={addFriendUrl}
         providerReady={providerReady}
       />
@@ -58,6 +73,9 @@ export default async function OnboardingPage({
         <p className="mt-2 text-[var(--ink-2)]">
           ร้าน <strong>{ctx.storeName}</strong> — ระบบดูสถานะจริงของร้านแล้วช่วยนำทางทีละขั้น
         </p>
+
+        {/* ยังไม่เคยตอบ: ถามก่อน เพราะคำตอบกำหนดว่าต้องทำขั้นไหนบ้าง */}
+        {profile === null ? <div className="mt-6">{setupForm}</div> : null}
 
         {snapshotRes.error && !readiness ? (
           <div className="mt-6 rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
@@ -98,7 +116,7 @@ export default async function OnboardingPage({
                   <span
                     className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-extrabold ${
                       step.status === "complete"
-                        ? "bg-green-600 text-white"
+                        ? "bg-green-700 text-white"
                         : "bg-[var(--tenant-primary-soft)] text-[var(--tenant-primary-strong)]"
                     }`}
                     aria-label={step.status === "complete" ? "เสร็จแล้ว" : `ขั้นที่ ${i + 1} ยังไม่เสร็จ`}
@@ -130,17 +148,19 @@ export default async function OnboardingPage({
           </div>
         ) : null}
 
-        <div className="mt-8">
-          <SetupProfileForm
-            canManage={canManage}
-            initial={{
-              businessMode: profile?.businessMode ?? "",
-              usesTables: profile?.usesTables ?? true,
-              needsPrinting: profile?.needsPrinting ?? true,
-              hasProfile: profile !== null,
-            }}
-          />
-        </div>
+        {profile !== null ? (
+          <details className="mt-8">
+            <summary className="flex min-h-11 cursor-pointer items-center font-bold text-[var(--ink-2)]">เปลี่ยนคำตอบ 3 ข้อของร้าน</summary>
+            <div className="mt-2">{setupForm}</div>
+          </details>
+        ) : null}
+
+        <p className="mt-6 text-sm text-[var(--ink-2)]">
+          อยากรับแจ้งเตือนทาง LINE?{" "}
+          <Link href="/settings/notifications?lineLink=1" className="inline-flex min-h-11 items-center font-bold underline">
+            ผูก LINE กับร้านนี้
+          </Link>
+        </p>
 
         <Link href="/dashboard" className="btn-primary mt-8 inline-block">
           ไปที่แดชบอร์ด

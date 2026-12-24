@@ -52,7 +52,7 @@ export function KitchenItemCard({ item, pending, onAdvance }: KitchenItemCardPro
             <p className="mt-0.5 truncate text-xs italic text-gray-400">“{item.note}”</p>
           ) : null}
           {isVoided && item.voidedReason ? (
-            <p className="mt-0.5 text-xs text-red-500">{item.voidedReason}</p>
+            <p className="mt-0.5 text-xs text-red-600">{item.voidedReason}</p>
           ) : null}
         </div>
         <span
@@ -86,7 +86,7 @@ export function KitchenItemCard({ item, pending, onAdvance }: KitchenItemCardPro
           className={`min-h-10 w-full rounded-lg px-3 py-1.5 text-sm font-semibold border transition-colors motion-reduce:transition-none ${
             pending
               ? "cursor-not-allowed border-gray-200 bg-gray-50 text-gray-400"
-              : "border-orange-500 bg-orange-500 text-white hover:bg-orange-600"
+              : "border-orange-700 bg-orange-700 text-white hover:bg-orange-800"
           }`}
         >
           {pending ? "กำลังบันทึก…" : transition.label}

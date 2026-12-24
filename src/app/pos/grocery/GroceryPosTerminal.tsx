@@ -32,6 +32,7 @@ import {
 } from "@/modules/grocery-pos/offline-sync";
 import { applyScannerKey, type ScannerBufferState } from "@/modules/grocery-pos/scanner";
 import { Button } from "@/shared/components/ui";
+import { useConfirm } from "@/shared/components/ui/useConfirm";
 import { formatPoints } from "@/shared/utils/points";
 import {
   closeGroceryOrderPaymentAction,
@@ -281,6 +282,7 @@ export function GroceryPosTerminal({
   const [quickAddDraft, setQuickAddDraft] = useState<QuickAddDraft>(() => emptyQuickAddDraft());
   const [quickAddMessage, setQuickAddMessage] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const { confirm, confirmDialog } = useConfirm();
   const scannerState = useRef<ScannerBufferState>({ value: "", updatedAtMs: 0 });
   const paidDisplayCartRef = useRef<Cart | null>(null);
   const paidCustomerNameRef = useRef<string | undefined>(undefined);
@@ -724,11 +726,19 @@ export function GroceryPosTerminal({
     }
   }
 
-  function handleVoidOrder() {
+  async function handleVoidOrder() {
     if (!checkoutOrder) {
       setCheckoutMessage("ยังไม่มีออร์เดอร์ให้ยกเลิก");
       return;
     }
+    const ok = await confirm({
+      title: `ยกเลิกออร์เดอร์ ${checkoutOrder.orderNumber}`,
+      message: `ยอด ${money(checkoutOrder.total, currency)} ยกเลิกแล้วกู้คืนไม่ได้`,
+      confirmLabel: "ยกเลิกออร์เดอร์นี้",
+      cancelLabel: "ไม่ยกเลิก",
+      danger: true,
+    });
+    if (!ok) return;
 
     startTransition(async () => {
       const result = await voidGroceryOrderAction(checkoutOrder.id, "ยกเลิกจาก Grocery POS");
@@ -910,7 +920,7 @@ export function GroceryPosTerminal({
           <a className="grocery-pos-link secondary" href="/pos/grocery/display">
             เปิดจอคู่ร้านของชำ
           </a>
-          {customerDisplayEnabled ? <DisplayPairingButton className="grocery-pos-link secondary" /> : null}
+          {customerDisplayEnabled ? <DisplayPairingButton className="btn-secondary" /> : null}
           <a className="grocery-pos-link secondary" href="/pos">
             กลับ POS เดิม
           </a>
@@ -954,7 +964,7 @@ export function GroceryPosTerminal({
             placeholder="ยิงบาร์โค้ด พิมพ์ชื่อสินค้า หรือ SKU"
             autoFocus
           />
-          <Button loading={isPending} onClick={handleManualSubmit}>
+          <Button variant="primary" loading={isPending} onClick={handleManualSubmit}>
             เพิ่มสินค้า
           </Button>
         </div>
@@ -1063,6 +1073,7 @@ export function GroceryPosTerminal({
           {canDiscount ? (
             <div className="grocery-pos-discount-row">
               <select
+                aria-label="ชนิดส่วนลดท้ายบิล"
                 value={billDiscountType}
                 onChange={(event) => setBillDiscountType(event.target.value === "percentage" ? "percentage" : "amount")}
               >
@@ -1075,7 +1086,7 @@ export function GroceryPosTerminal({
                 placeholder="0"
                 inputMode="decimal"
               />
-              <Button onClick={handleApplyBillDiscount}>ใช้ส่วนลด</Button>
+              <Button variant="secondary" onClick={handleApplyBillDiscount}>ใช้ส่วนลด</Button>
             </div>
           ) : null}
 
@@ -1134,7 +1145,7 @@ export function GroceryPosTerminal({
               onChange={(event) => setCustomerQuery(event.target.value)}
               placeholder="ค้นชื่อลูกค้าหรือเบอร์โทร"
             />
-            <Button loading={isPending} onClick={handleCustomerSearch}>
+            <Button variant="secondary" loading={isPending} onClick={handleCustomerSearch}>
               ค้นหา
             </Button>
           </div>
@@ -1177,7 +1188,7 @@ export function GroceryPosTerminal({
               }}
               placeholder="รหัสคูปอง"
             />
-            <Button loading={isPending} onClick={handleApplyCoupon}>
+            <Button variant="secondary" loading={isPending} onClick={handleApplyCoupon}>
               ใช้คูปอง
             </Button>
           </div>
@@ -1188,11 +1199,8 @@ export function GroceryPosTerminal({
             <h2>ชำระเงิน</h2>
             <span>{checkoutOrder?.orderNumber ?? "ยังไม่สร้างออร์เดอร์"}</span>
           </div>
-          <Button className="grocery-pos-primary" loading={isPending} onClick={handleCreateOrder} disabled={cart.items.length === 0}>
+          <Button variant="primary" className="mb-2.5 min-h-12 w-full" loading={isPending} onClick={handleCreateOrder} disabled={cart.items.length === 0}>
             สร้างออร์เดอร์ {money(displayCart.total, currency)}
-          </Button>
-          <Button loading={isPending} onClick={handleVoidOrder} disabled={!checkoutOrder || checkoutOrder.status === "paid"}>
-            ยกเลิกออร์เดอร์
           </Button>
           <div className="grocery-pos-inline">
             <input
@@ -1201,7 +1209,7 @@ export function GroceryPosTerminal({
               placeholder={money(displayCart.total, currency)}
               inputMode="decimal"
             />
-            <Button loading={isPending} onClick={handleCashPayment} disabled={!checkoutOrder}>
+            <Button variant="primary" loading={isPending} onClick={handleCashPayment} disabled={!checkoutOrder}>
               รับเงินสด
             </Button>
           </div>
@@ -1209,6 +1217,8 @@ export function GroceryPosTerminal({
             <p className="grocery-pos-change">เงินทอน {money(changePreview, currency)}</p>
           ) : null}
           <Button
+            variant="secondary"
+            className="mt-2.5 w-full"
             loading={isPending || isPrintingReceipt}
             onClick={() => handlePrintReceipt()}
             disabled={!checkoutOrder || checkoutOrder.status !== "paid"}
@@ -1216,6 +1226,14 @@ export function GroceryPosTerminal({
           >
             พิมพ์ใบเสร็จ
           </Button>
+          {/* แยกจากปุ่มรับเงิน กันกดพลาด — ขึ้นเฉพาะตอนมีออร์เดอร์ที่ยังไม่จ่าย */}
+          {checkoutOrder && checkoutOrder.status !== "paid" ? (
+            <div className="mt-4 border-t border-[var(--color-border)] pt-4">
+              <Button variant="danger" className="w-full" loading={isPending} onClick={handleVoidOrder}>
+                ยกเลิกออร์เดอร์
+              </Button>
+            </div>
+          ) : null}
           {checkoutMessage ? <p className="grocery-pos-message">{checkoutMessage}</p> : null}
         </div>
       </section>
@@ -1238,7 +1256,7 @@ export function GroceryPosTerminal({
                 ถึงวันที่
                 <input type="date" value={historyToDate} onChange={(event) => setHistoryToDate(event.target.value)} />
               </label>
-              <Button loading={isPending} onClick={() => loadHistory(historyFromDate, historyToDate)}>
+              <Button variant="secondary" loading={isPending} onClick={() => loadHistory(historyFromDate, historyToDate)}>
                 ค้นหา
               </Button>
             </div>
@@ -1261,6 +1279,7 @@ export function GroceryPosTerminal({
                   </div>
                   <strong>{money(order.total, currency)}</strong>
                   <Button
+                    variant="secondary"
                     loading={isPrintingReceipt}
                     disabled={order.status !== "paid"}
                     onClick={() => handlePrintReceipt(order, { reprint: true })}
@@ -1411,12 +1430,14 @@ export function GroceryPosTerminal({
             ))}
 
             {quickAddMessage ? <p className="grocery-pos-message">{quickAddMessage}</p> : null}
-            <Button className="grocery-pos-primary" loading={isPending} onClick={handleQuickAddSubmit}>
+            <Button variant="primary" className="mt-3 min-h-12 w-full" loading={isPending} onClick={handleQuickAddSubmit}>
               บันทึกสินค้า
             </Button>
           </div>
         </div>
       ) : null}
+
+      {confirmDialog}
 
       <style jsx>{`
         .grocery-pos-shell {
@@ -1476,7 +1497,7 @@ export function GroceryPosTerminal({
         .grocery-pos-link,
         .grocery-pos-scan-row button {
           background: var(--color-brand);
-          color: var(--color-text-inverse);
+          color: var(--tenant-on-primary);
           border-color: var(--color-brand);
         }
         .grocery-pos-link.secondary {
@@ -1519,7 +1540,7 @@ export function GroceryPosTerminal({
         }
         .grocery-pos-tier.active {
           background: var(--color-brand);
-          color: var(--color-text-inverse);
+          color: var(--tenant-on-primary);
           border-color: var(--color-brand);
         }
         .grocery-pos-tier:disabled {
@@ -1587,7 +1608,7 @@ export function GroceryPosTerminal({
         }
         .grocery-pos-unit-chip.pack {
           background: var(--color-brand);
-          color: var(--color-text-inverse);
+          color: var(--tenant-on-primary);
           border-color: var(--color-brand);
         }
         .grocery-pos-grid {
@@ -1723,17 +1744,6 @@ export function GroceryPosTerminal({
           border: 1px solid var(--color-border);
           border-radius: var(--radius-md);
           padding: 8px 10px;
-        }
-        .grocery-pos-primary {
-          width: 100%;
-          background: var(--color-brand);
-          color: var(--color-text-inverse);
-          border-color: var(--color-brand);
-          margin-bottom: 10px;
-        }
-        .grocery-pos-primary + button {
-          width: 100%;
-          margin-bottom: 10px;
         }
         .grocery-pos-selected-customer {
           display: flex;

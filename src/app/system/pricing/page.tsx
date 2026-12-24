@@ -10,6 +10,9 @@ import { getFreeTrialCampaign } from "@/modules/billing/platform-settings";
 import { listAllCreditPacks } from "@/modules/ai/credits";
 import { AI_MAX_OUTPUT_TOKENS, AI_MONTHLY_TOKEN_BUDGET } from "@/modules/ai/quota";
 import { PricingManager } from "./PricingManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/pricing");
 
 export const dynamic = "force-dynamic";
 

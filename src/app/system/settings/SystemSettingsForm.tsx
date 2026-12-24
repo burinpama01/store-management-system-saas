@@ -104,7 +104,7 @@ export function SystemSettingsForm({
         <p className="alert-danger mt-3">{logoState.error ?? logoResetState.error}</p>
       )}
       {(logoState.ok || logoResetState.ok) && (
-        <p className="mt-3 text-sm text-green-600">บันทึกโลโก้แล้ว</p>
+        <p className="mt-3 text-sm text-green-700">บันทึกโลโก้แล้ว</p>
       )}
     </section>
 

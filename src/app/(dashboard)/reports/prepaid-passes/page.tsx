@@ -3,6 +3,9 @@ import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { bangkokToday, INSIGHTS_PRESETS, resolveInsightsRange } from "@/modules/reports/insights";
 import { getPassReport } from "@/modules/prepaid-passes/report";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/reports/prepaid-passes");
 
 export const dynamic = "force-dynamic";
 

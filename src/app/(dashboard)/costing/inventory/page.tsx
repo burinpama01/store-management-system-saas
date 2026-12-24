@@ -2,6 +2,9 @@ import { getInventoryAccess } from "@/modules/inventory/access";
 import { listInventoryItems, listRecentMovements, listSuppliers } from "@/modules/inventory/repository";
 import { CostingHeader, CostingLocked } from "../CostingChrome";
 import { InventoryManager } from "./InventoryManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/costing/inventory");
 
 export const dynamic = "force-dynamic";
 

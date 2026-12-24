@@ -249,10 +249,13 @@ export async function deleteCategoryAction(id: string): Promise<{ error: string 
 
 // ─── Products ───────────────────────────────────────────────
 
+/** field = ช่องที่ผิด ให้ฟอร์มพาไปหาได้ */
+export type ProductFormResult = { error: string | null; field?: string };
+
 export async function createProductAction(
   _prev: { error: string | null },
   formData: FormData,
-): Promise<{ error: string | null }> {
+): Promise<ProductFormResult> {
   try {
     await requirePermission("catalog.manage");
     const ctx = await getStoreContext();
@@ -262,16 +265,16 @@ export async function createProductAction(
     const basePriceRaw = formData.get("basePrice") as string | null;
     const basePrice = basePriceRaw ? parseFloat(basePriceRaw) : 0;
 
-    if (!name) return { error: "กรุณาระบุชื่อสินค้า" };
-    if (!categoryId) return { error: "กรุณาเลือกหมวดหมู่" };
-    if (isNaN(basePrice) || basePrice < 0) return { error: "ราคาไม่ถูกต้อง" };
+    if (!name) return { error: "กรุณาระบุชื่อสินค้า", field: "name" };
+    if (!categoryId) return { error: "กรุณาเลือกหมวดหมู่", field: "categoryId" };
+    if (isNaN(basePrice) || basePrice < 0) return { error: "ราคาไม่ถูกต้อง", field: "basePrice" };
     const imageUrl = readOptionalUrl(formData, "imageUrl");
     if (imageUrl.error) return { error: imageUrl.error };
 
     const availableForQr = formData.get("availableForQr") === "on";
     const kitchenStationId = (formData.get("kitchenStationId") as string | null) || null;
     if (availableForQr && !kitchenStationId) {
-      return { error: "กรุณาเลือกครัว/บาร์สำหรับสินค้าที่ขายผ่าน QR (เพิ่มได้ที่ ตั้งค่า → Kitchen)" };
+      return { error: "กรุณาเลือกครัว/บาร์สำหรับสินค้าที่ขายผ่าน QR", field: "kitchenStationId" };
     }
     const deliveryPrice = readDeliveryPrice(formData);
     if (deliveryPrice.error) return { error: deliveryPrice.error };
@@ -322,7 +325,7 @@ export async function updateProductAction(
   id: string,
   _prev: { error: string | null },
   formData: FormData,
-): Promise<{ error: string | null }> {
+): Promise<ProductFormResult> {
   try {
     await requirePermission("catalog.manage");
     const ctx = await getStoreContext();
@@ -332,17 +335,17 @@ export async function updateProductAction(
     const basePriceRaw = formData.get("basePrice") as string | null;
     const basePrice = basePriceRaw ? parseFloat(basePriceRaw) : undefined;
 
-    if (!name) return { error: "กรุณาระบุชื่อสินค้า" };
-    if (!categoryId) return { error: "กรุณาเลือกหมวดหมู่" };
+    if (!name) return { error: "กรุณาระบุชื่อสินค้า", field: "name" };
+    if (!categoryId) return { error: "กรุณาเลือกหมวดหมู่", field: "categoryId" };
     if (basePrice !== undefined && (isNaN(basePrice) || basePrice < 0))
-      return { error: "ราคาไม่ถูกต้อง" };
+      return { error: "ราคาไม่ถูกต้อง", field: "basePrice" };
     const imageUrl = readOptionalUrl(formData, "imageUrl");
     if (imageUrl.error) return { error: imageUrl.error };
 
     const availableForQr = formData.get("availableForQr") === "on";
     const kitchenStationId = (formData.get("kitchenStationId") as string | null) || null;
     if (availableForQr && !kitchenStationId) {
-      return { error: "กรุณาเลือกครัว/บาร์สำหรับสินค้าที่ขายผ่าน QR (เพิ่มได้ที่ ตั้งค่า → Kitchen)" };
+      return { error: "กรุณาเลือกครัว/บาร์สำหรับสินค้าที่ขายผ่าน QR", field: "kitchenStationId" };
     }
 
     const deliveryPrice = readDeliveryPrice(formData);

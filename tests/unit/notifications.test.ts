@@ -642,7 +642,7 @@ describe("notification dispatcher", () => {
     expect(qrActions).toContain("type: \"new_buffet_order\"");
     expect(qrActions).toContain("type: \"service_request\"");
     expect(qrActions).not.toContain("message: `โต๊ะ ${tableId}");
-    expect(qrActions).toContain("tableNumber: table.number");
+    expect(qrActions).toContain("tableNumber: tableDisplayName(table)");
     expect(attendanceActions).toContain("notifyOwnerSafely");
     expect(attendanceActions).toContain("type: \"attendance_clock_in\"");
     expect(attendanceActions).toContain("type: \"attendance_clock_out\"");

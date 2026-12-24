@@ -2,6 +2,7 @@ import { cache } from "react";
 import { resignedMembershipIds } from "@/modules/hr/employment-status";
 import { getNativeRequestContext } from '@/modules/native-pos/request-context';
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
+import { normalizeDayStartHour } from "@/shared/utils/datetime";
 import { DEFAULT_THEME } from "@/modules/theme/presets";
 import { cookies } from "next/headers";
 import type { Database } from "@/server/integrations/supabase/database.types";
@@ -16,6 +17,8 @@ export interface StoreContext {
   storeId: string;
   storeName: string;
   storeTimezone: string;
+  /** ชั่วโมงเริ่มวันใหม่ของรายงาน (0 = เที่ยงคืน) — ใช้กับยอดขายเท่านั้น ไม่ใช้กับวันลงเวลา/เงินเดือน */
+  reportDayStartHour: number;
   themePresetId: string;
   themePrimaryColor: string;
   themePrimaryStrongColor: string;
@@ -171,6 +174,7 @@ export async function resolveCurrentStore(
     storeId: store.id,
     storeName: store.name,
     storeTimezone: store.timezone,
+    reportDayStartHour: normalizeDayStartHour(store.report_day_start_hour),
     themePresetId: store.theme_preset_id ?? DEFAULT_THEME.presetId,
     themePrimaryColor: store.theme_primary_color ?? DEFAULT_THEME.primaryColor,
     themePrimaryStrongColor: store.theme_primary_strong_color ?? DEFAULT_THEME.primaryStrongColor,

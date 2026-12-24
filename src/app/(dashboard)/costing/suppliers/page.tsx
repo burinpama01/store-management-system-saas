@@ -2,6 +2,9 @@ import { getInventoryAccess } from "@/modules/inventory/access";
 import { listSuppliers } from "@/modules/inventory/repository";
 import { CostingHeader, CostingLocked } from "../CostingChrome";
 import { SuppliersManager } from "./SuppliersManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/costing/suppliers");
 
 export const dynamic = "force-dynamic";
 

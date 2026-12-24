@@ -411,7 +411,7 @@ export function AdvancedPayrollPanel({
                   });
                   if (ok) run(() => archiveStoreSkillAction(s.id), "เลิกใช้ทักษะแล้ว");
                 }}
-                className="min-h-8 px-1 text-xs text-red-500 disabled:opacity-40"
+                className="min-h-8 px-1 text-xs text-red-600 disabled:opacity-40"
                 aria-label={`เลิกใช้ทักษะ ${s.name}`}
               >
                 ✕

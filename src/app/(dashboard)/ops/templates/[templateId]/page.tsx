@@ -5,6 +5,9 @@ import { listStoreMemberships } from "@/modules/settings/repository";
 import type { TemplateInput } from "@/modules/operations/types";
 import { loadOpsPageContext } from "../../shared";
 import { TemplateEditor } from "./TemplateEditor";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/ops/templates/[templateId]");
 
 export const dynamic = "force-dynamic";
 

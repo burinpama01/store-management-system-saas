@@ -109,7 +109,7 @@ export function DisplayPairingPanel() {
           type="button"
           disabled={!ready}
           onClick={pair}
-          className="min-h-12 rounded-xl bg-green-600 px-5 text-base font-semibold text-white hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-40"
+          className="min-h-12 rounded-xl bg-green-700 px-5 text-base font-semibold text-white hover:bg-green-800 disabled:cursor-not-allowed disabled:opacity-40"
         >
           {busy ? "กำลังทำ…" : "จับคู่"}
         </button>

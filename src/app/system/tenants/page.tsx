@@ -3,6 +3,9 @@ import { requireSystemAccess } from "@/modules/auth/guards";
 import { listTenantOverview } from "@/modules/system/repository";
 import { PLAN_LABELS } from "@/modules/billing/types";
 import type { BillingStatus } from "@/modules/billing/types";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/tenants");
 
 export const dynamic = "force-dynamic";
 

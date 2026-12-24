@@ -43,7 +43,8 @@ describe("service request reason chooser", () => {
     expect(app).toContain("onService");
     // service buttons are now store-configurable (label + enable/disable)
     expect(app).toContain("serviceButtons");
-    expect(app).toContain("enabledButtons");
+    const panel = read("src/app/qr/[storeSlug]/[tableId]/TableServicePanel.tsx");
+    expect(panel).toContain("buttons.filter((button) => button.enabled)");
     expect(app).toContain("เรียกพนักงาน");
 
     // default button labels (incl. water / condiment) live in the shared config

@@ -147,7 +147,7 @@ export function OnlineOrderTicketList({ orders, onOpen }: { orders: OnlineOrderV
       <div className="flex items-center justify-between gap-2">
         <p className="text-[11px] font-semibold text-gray-500">🌐 ออนไลน์ ({orders.length})</p>
         {waiting > 0 && (
-          <span className="rounded-full bg-orange-600 px-2 py-0.5 text-[10px] font-semibold text-white">รอรับ {waiting}</span>
+          <span className="rounded-full bg-orange-700 px-2 py-0.5 text-[10px] font-semibold text-white">รอรับ {waiting}</span>
         )}
       </div>
       <ul className="space-y-2">
@@ -486,7 +486,7 @@ export function OnlineOrderAlertBanner({ orders, onOpen }: { orders: { id: strin
     <button
       type="button"
       onClick={() => onOpen(first.id)}
-      className="fixed left-1/2 top-3 z-[45] flex min-h-12 -translate-x-1/2 items-center gap-2 rounded-full bg-orange-600 px-5 text-sm font-bold text-white shadow-2xl ring-4 ring-orange-200 animate-pulse"
+      className="fixed left-1/2 top-3 z-[45] flex min-h-12 -translate-x-1/2 items-center gap-2 rounded-full bg-orange-700 px-5 text-sm font-bold text-white shadow-2xl ring-4 ring-orange-200 animate-pulse"
       data-testid="online-order-alert"
     >
       🌐 ออเดอร์ออนไลน์ใหม่ {first.orderCode}
@@ -528,7 +528,7 @@ export function CodCashHeldBanner({
     <button
       type="button"
       onClick={() => onOpen(first.id)}
-      className={`fixed left-1/2 z-[44] flex min-h-11 max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full bg-emerald-600 px-5 text-sm font-bold text-white shadow-xl ring-4 ring-emerald-200 ${belowAlert ? "top-[4.25rem]" : "top-3"}`}
+      className={`fixed left-1/2 z-[44] flex min-h-11 max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-full bg-emerald-700 px-5 text-sm font-bold text-white shadow-xl ring-4 ring-emerald-200 ${belowAlert ? "top-[4.25rem]" : "top-3"}`}
       data-testid="cod-cash-held-alert"
     >
       <span className="truncate">

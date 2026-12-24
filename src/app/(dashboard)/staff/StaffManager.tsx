@@ -174,25 +174,25 @@ export function StaffManager({
       <div className="flex gap-2">
         <button
           onClick={() => setTab("employees")}
-          className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${tab === "employees" ? "bg-[var(--tenant-primary)] text-white" : "bg-[var(--surface-muted)] text-[var(--ink-2)]"}`}
+          className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${tab === "employees" ? "bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "bg-[var(--surface-muted)] text-[var(--ink-2)]"}`}
         >
           พนักงาน
         </button>
         <button
           onClick={() => setTab("payroll")}
-          className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${tab === "payroll" ? "bg-[var(--tenant-primary)] text-white" : "bg-[var(--surface-muted)] text-[var(--ink-2)]"}`}
+          className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${tab === "payroll" ? "bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "bg-[var(--surface-muted)] text-[var(--ink-2)]"}`}
         >
           เงินเดือน
         </button>
         <button
           onClick={() => setTab("policy")}
-          className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${tab === "policy" ? "bg-[var(--tenant-primary)] text-white" : "bg-[var(--surface-muted)] text-[var(--ink-2)]"}`}
+          className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${tab === "policy" ? "bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "bg-[var(--surface-muted)] text-[var(--ink-2)]"}`}
         >
           นโยบาย HR
         </button>
         <button
           onClick={() => setTab("features")}
-          className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${tab === "features" ? "bg-[var(--tenant-primary)] text-white" : "bg-[var(--surface-muted)] text-[var(--ink-2)]"}`}
+          className={`min-h-11 rounded-lg px-4 text-sm font-semibold ${tab === "features" ? "bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "bg-[var(--surface-muted)] text-[var(--ink-2)]"}`}
         >
           ฟีเจอร์เงินเดือน{advanced.entitled ? "" : " 🔒"}
         </button>
@@ -656,7 +656,7 @@ export function StaffManager({
                     <tr key={l.userId} className="border-b border-gray-50 last:border-0">
                       <td className="px-3 py-2 text-gray-800">
                         {l.employeeName}
-                        {!l.hasProfile && <span className="ml-1 text-xs text-amber-500">(ยังไม่ตั้งค่าจ้าง)</span>}
+                        {!l.hasProfile && <span className="ml-1 text-xs text-amber-700">(ยังไม่ตั้งค่าจ้าง)</span>}
                         {l.paidWeekly && <span className="block text-[10px] text-sky-600">จ่ายรายสัปดาห์ (แยกรอบ) — ไม่อยู่ในงวด/สลิปนี้</span>}
                       </td>
                       <td className="px-3 py-2 text-gray-500">{PAY_TYPE_LABEL[l.payType]}</td>
@@ -671,14 +671,14 @@ export function StaffManager({
                       </td>
                       <td className="px-3 py-2 text-right text-gray-700">{l.totalHours}</td>
                       <td className="px-3 py-2 text-right text-gray-700">{fmt(l.basePay, currency)}</td>
-                      <td className="px-3 py-2 text-right text-green-600">{l.otPay ? `+${fmt(l.otPay, currency)}` : "—"}<span className="block text-[10px] text-gray-400">{l.otHours ? `${l.otHours} ชม.` : ""}</span></td>
+                      <td className="px-3 py-2 text-right text-green-700">{l.otPay ? `+${fmt(l.otPay, currency)}` : "—"}<span className="block text-[10px] text-gray-400">{l.otHours ? `${l.otHours} ชม.` : ""}</span></td>
                       <td className="px-3 py-2 text-right text-red-600">{l.latePenalty ? `−${fmt(l.latePenalty, currency)}` : "—"}</td>
                       <td className="px-3 py-2 text-right text-yellow-700">
                         {l.halfDayDeduction ? `−${fmt(l.halfDayDeduction, currency)}` : l.halfDays ? "จ่ายครึ่ง" : "—"}
                         <span className="block text-[10px] text-gray-400">{l.halfDayDeduction ? `${l.halfDayDeductionDays} วัน` : l.halfDays ? `${l.halfDays} วัน` : ""}</span>
                       </td>
                       <td className="px-3 py-2 text-right text-red-600">{l.absentPenalty ? `−${fmt(l.absentPenalty, currency)}` : "—"}<span className="block text-[10px] text-gray-400">{l.absentDays ? `${l.absentDays} วัน` : ""}</span></td>
-                      <td className="px-3 py-2 text-right text-green-600">
+                      <td className="px-3 py-2 text-right text-green-700">
                         {(() => {
                           const extra = l.bonusTotal + (l.skillPay ?? 0) + (l.seniorityPay ?? 0) + (l.salesBonus ?? 0) + (l.monthlySalesBonus ?? 0);
                           return extra ? `+${fmt(extra, currency)}` : "—";
@@ -717,7 +717,7 @@ export function StaffManager({
                           href={`/payslip?userId=${l.userId}&${payslipQuery}`}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-xs text-orange-600 hover:underline"
+                          className="text-xs text-orange-700 hover:underline"
                         >
                           PDF
                         </a>
@@ -794,7 +794,7 @@ export function StaffManager({
                   <li key={a.id} className="flex items-center justify-between gap-3 py-2 text-sm">
                     <span className="min-w-0 truncate text-gray-700">
                       <span className="text-gray-400">{a.date}</span> · {a.employeeName} ·{" "}
-                      <span className={DEDUCTION_TYPES.includes(a.type) ? "text-red-600" : "text-green-600"}>
+                      <span className={DEDUCTION_TYPES.includes(a.type) ? "text-red-600" : "text-green-700"}>
                         {ADJUSTMENT_LABEL[a.type]} {DEDUCTION_TYPES.includes(a.type) ? "−" : "+"}
                         {fmt(a.amount, currency)}
                       </span>
@@ -818,7 +818,7 @@ export function StaffManager({
                         run(() => deleteAdjustmentAction(a.id));
                       }}
                       loading={isPending}
-                      className="shrink-0 text-xs text-red-500 hover:underline"
+                      className="shrink-0 text-xs text-red-600 hover:underline"
                     >
                       ลบ
                     </Button>

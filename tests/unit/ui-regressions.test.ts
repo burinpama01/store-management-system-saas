@@ -730,7 +730,7 @@ describe("UX/UI regression guards", () => {
     expect(page).toContain("getOrganizationBillingState");
     expect(page).toContain("getPlanFeatures");
     expect(page).toContain("features.qrOrdering");
-    expect(page).toContain("แพ็กเกจของร้านนี้ยังไม่เปิดใช้ QR Ordering");
+    expect(page).toContain("ร้านนี้ยังไม่รับออร์เดอร์ผ่าน QR");
     expect(action).toContain("getOrganizationBillingState");
     expect(action).toContain("getPlanFeatures");
     expect(action).toContain("features.qrOrdering");
@@ -805,17 +805,20 @@ describe("UX/UI regression guards", () => {
     expect(guards).toContain("getStoreLocalDate");
     expect(guards).toContain('return "/attendance"');
     expect(layout).toContain("shouldStartAtAttendance");
-    expect(layout).toContain('path !== "/attendance"');
+    // redirect ใน layout เฉพาะตอนเปิดหน้าเต็ม (router.refresh ทำให้วนไม่จบ) — ที่เหลือเป็นหน้าที่ ClockInGate
+    expect(layout).toContain('mustClockIn && isDocumentRequest(requestHeaders.get("accept"))');
+    expect(layout).toContain("<ClockInGate required={clockInRequired} />");
     expect(dashboard.indexOf("shouldStartAtAttendance")).toBeGreaterThanOrEqual(0);
-    expect(dashboard.indexOf('redirect("/attendance")')).toBeLessThan(
-      dashboard.indexOf("getDashboardData(ctx.storeId)"),
+    expect(dashboard.indexOf("redirect(ATTENDANCE_REQUIRED_HREF)")).toBeGreaterThanOrEqual(0);
+    expect(dashboard.indexOf("redirect(ATTENDANCE_REQUIRED_HREF)")).toBeLessThan(
+      dashboard.indexOf("getDashboardData(ctx.storeId, ctx.storeTimezone, ctx.reportDayStartHour)"),
     );
   });
 
   it("dashboard KPI queries require dashboard.view before loading sensitive metrics", () => {
     const source = read("src/app/(dashboard)/dashboard/page.tsx");
     const guardIndex = source.indexOf("dashboard.view");
-    const dashboardQueryIndex = source.indexOf("getDashboardData(ctx.storeId)");
+    const dashboardQueryIndex = source.indexOf("getDashboardData(ctx.storeId, ctx.storeTimezone, ctx.reportDayStartHour)");
     const cashQueryIndex = source.indexOf("getCurrentCashDrawer(ctx.storeId)");
 
     expect(source).toContain("getResolvedCurrentPermissions");

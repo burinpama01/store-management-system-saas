@@ -197,6 +197,7 @@ export function TeamSettings({
 
                     {canManageUsers && !isSelf ? (
                       <select
+                        aria-label={`บทบาทของ ${member.email}`}
                         value={member.role}
                         onChange={(e) => handleRoleChange(member, e.target.value)}
                         disabled={!!busy}
@@ -269,7 +270,7 @@ export function TeamSettings({
                               <span className={`text-xs ${isGranted ? "text-gray-700" : "text-gray-400"}`}>
                                 {p.label}
                                 {hasOverride && (
-                                  <span className={`ml-1 text-xs ${override!.granted ? "text-green-600" : "text-red-500"}`}>
+                                  <span className={`ml-1 text-xs ${override!.granted ? "text-green-700" : "text-red-600"}`}>
                                     {override!.granted ? "★" : "✕"}
                                   </span>
                                 )}
@@ -287,7 +288,7 @@ export function TeamSettings({
                               );
                             }
                           }}
-                          className="mt-2 text-xs text-orange-600 hover:underline"
+                          className="mt-2 text-xs text-orange-700 hover:underline"
                         >
                           รีเซ็ตสิทธิ์ทั้งหมดให้ตรง role
                         </button>

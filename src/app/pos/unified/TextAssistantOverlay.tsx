@@ -498,7 +498,7 @@ export function TextAssistantOverlay({
             <button
               type="submit"
               disabled={!canSubmit}
-              className="min-h-11 rounded-lg bg-orange-600 px-3 text-sm font-semibold text-white transition-colors hover:bg-orange-700 disabled:cursor-not-allowed disabled:bg-gray-300 motion-reduce:transition-none"
+              className="min-h-11 rounded-lg bg-orange-700 px-3 text-sm font-semibold text-white transition-colors hover:bg-orange-800 disabled:cursor-not-allowed disabled:bg-gray-300 motion-reduce:transition-none"
             >
               ส่ง
             </button>
@@ -530,7 +530,7 @@ export function TextAssistantOverlay({
             aria-pressed={liveActive}
             className={`min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold transition-colors motion-reduce:transition-none disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-400 ${
               liveActive
-                ? "border border-orange-600 bg-orange-600 text-white hover:bg-orange-700"
+                ? "border border-orange-700 bg-orange-700 text-white hover:bg-orange-800"
                 : "border border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
             }`}
           >

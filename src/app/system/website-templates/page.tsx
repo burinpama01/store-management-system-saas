@@ -3,6 +3,9 @@ import { listCustomDomainsForAdmin } from "@/modules/store-website/repository";
 import { isVercelDomainsConfigured } from "@/modules/store-website/vercel-domains";
 import { BUSINESS_LABELS, STYLE_LABELS, WEBSITE_TEMPLATES } from "@/modules/store-website/templates";
 import { saveLibraryTemplateAction, setDomainStatusAction } from "./actions";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/website-templates");
 
 export const dynamic = "force-dynamic";
 

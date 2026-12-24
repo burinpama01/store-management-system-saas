@@ -10,6 +10,9 @@ import { isOpsManagerRole } from "@/modules/operations/access";
 import { listPassPlans } from "@/modules/prepaid-passes/repository";
 import { DEFAULT_PREPAID_PASS_TERMS } from "@/modules/prepaid-passes/rules";
 import { PassPlanManager } from "./PassPlanManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/customers/passes");
 
 export const dynamic = "force-dynamic";
 

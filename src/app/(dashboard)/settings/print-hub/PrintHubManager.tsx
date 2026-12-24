@@ -445,7 +445,7 @@ function StepCard({
         <span
           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
             done
-              ? "bg-emerald-500 text-white"
+              ? "bg-emerald-700 text-white"
               : "bg-[var(--surface-muted)] text-[var(--ink)] border border-[var(--border)]"
           }`}
         >

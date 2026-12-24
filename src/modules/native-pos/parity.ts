@@ -118,6 +118,7 @@ import type {
   NativeTableSettleResult,
   NativeSalesTarget,
 } from './parity-contracts';
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 const id = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const money = z.number().int().min(0).max(10000000000);
@@ -274,7 +275,7 @@ export function receiptHeader(settings: NonNullable<Awaited<ReturnType<typeof ge
 function tableDto(table: Awaited<ReturnType<typeof listTablesForOpenAction>>['tables'][number]): NativeTable {
   return {
     id: table.id,
-    label: table.label ?? table.number,
+    label: tableDisplayName(table),
     occupied: table.occupied,
     noExpiry: table.noExpiry,
     expiresAt: table.expiresAt,
@@ -697,7 +698,7 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       if (result.error) return fail(result.error, 409);
       const opened: NativeTableOpen = {
         tableId: table.id,
-        label: table.label ?? table.number,
+        label: tableDisplayName(table),
         qrUrl: result.qrUrl,
         qrImageUri: result.qrUrl ? await qrImage(result.qrUrl) : null,
         expiresAt: result.expiresAt,

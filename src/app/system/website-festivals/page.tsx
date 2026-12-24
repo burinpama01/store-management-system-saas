@@ -1,6 +1,9 @@
 import { FESTIVALS, LUNAR_FESTIVAL_KEYS } from "@/modules/store-website/festivals";
 import { listFestivalDates } from "@/modules/store-website/festival-dates-repository";
 import { saveFestivalDateAction } from "./actions";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/system/website-festivals");
 
 export const dynamic = "force-dynamic";
 

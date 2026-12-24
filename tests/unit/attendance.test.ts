@@ -56,7 +56,7 @@ describe("multi-branch clock-out fix (source assertions)", () => {
   });
 
   it("attendance page shows today's record org-wide so clock-out appears at any branch", () => {
-    expect(page).toContain("getActiveRecordToday(user.id, ctx.organizationId, today)");
+    expect(page).toContain("getTodayStatusRecord(user.id, ctx.organizationId, today)");
   });
 
   it("staff (below admin, can clock) land on the attendance page", () => {

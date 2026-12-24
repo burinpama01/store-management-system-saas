@@ -39,7 +39,7 @@ function Stamps({ progress, target }: { progress: number; target: number }) {
             key={i}
             className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
               done
-                ? "bg-[var(--color-brand)] text-white"
+                ? "bg-[var(--color-brand)] text-[var(--tenant-on-primary)]"
                 : last
                   ? "border-2 border-[var(--color-brand)] text-[var(--color-brand)]"
                   : "border-2 border-dashed border-[var(--border-strong)] text-[var(--quiet)]"

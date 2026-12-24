@@ -14,6 +14,9 @@ import {
 } from "@/modules/loyalty/stats-repository";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { LoyaltyPointsStatsView } from "./LoyaltyPointsStatsView";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/customers/stats");
 
 export const dynamic = "force-dynamic";
 

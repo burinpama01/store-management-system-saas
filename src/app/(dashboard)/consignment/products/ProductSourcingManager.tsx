@@ -143,7 +143,7 @@ export function ProductSourcingManager({
                   type="button"
                   disabled={current.usesVariantStock && m !== "made"}
                   onClick={() => setDraft({ ...draft, mode: m })}
-                  className={`min-h-12 rounded-lg border px-2 text-sm font-semibold ${draft.mode === m ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white" : "border-[var(--border)] bg-white text-[var(--ink)]"} disabled:opacity-40`}
+                  className={`min-h-12 rounded-lg border px-2 text-sm font-semibold ${draft.mode === m ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "border-[var(--border)] bg-white text-[var(--ink)]"} disabled:opacity-40`}
                 >
                   {SOURCING_LABEL[m]}
                 </button>
@@ -245,7 +245,7 @@ export function ProductSourcingManager({
         {sourcedCount > 0 && (
           <div className="flex gap-1">
             {(["sourced", "all"] as const).map((f) => (
-              <button key={f} type="button" onClick={() => setFilter(f)} className={`min-h-10 rounded-full border px-3 text-sm ${filter === f ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white" : "border-[var(--border)]"}`}>
+              <button key={f} type="button" onClick={() => setFilter(f)} className={`min-h-10 rounded-full border px-3 text-sm ${filter === f ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "border-[var(--border)]"}`}>
                 {f === "sourced" ? `ซื้อมาขาย/ฝากขาย (${sourcedCount})` : "ทุกเมนู"}
               </button>
             ))}

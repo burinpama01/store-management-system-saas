@@ -150,7 +150,7 @@ export function RiderApp({ storeName, browserMapsKey, mapId }: { storeName: stri
                 </button>
               )}
               {!job.mine && !job.awaitingShop && (
-                <button type="button" disabled={busyId === job.id} onClick={() => void claim(job)} className="min-h-11 flex-1 rounded-lg bg-orange-600 px-4 font-semibold text-white disabled:opacity-50">
+                <button type="button" disabled={busyId === job.id} onClick={() => void claim(job)} className="min-h-11 flex-1 rounded-lg bg-orange-700 px-4 font-semibold text-white disabled:opacity-50">
                   {busyId === job.id ? "กำลังรับ…" : "รับงานนี้"}
                 </button>
               )}
@@ -160,7 +160,7 @@ export function RiderApp({ storeName, browserMapsKey, mapId }: { storeName: stri
                     type="button"
                     disabled={!job.dest}
                     onClick={() => setDriving(job)}
-                    className="min-h-11 flex-1 rounded-lg bg-orange-600 px-4 font-semibold text-white disabled:opacity-50"
+                    className="min-h-11 flex-1 rounded-lg bg-orange-700 px-4 font-semibold text-white disabled:opacity-50"
                   >
                     🧭 นำทาง{job.dest ? "" : " (ลูกค้าไม่ได้ปักหมุด)"}
                   </button>

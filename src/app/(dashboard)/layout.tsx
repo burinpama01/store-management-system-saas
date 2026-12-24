@@ -7,6 +7,8 @@ import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import type { PermissionKey } from "@/modules/tenants/types";
 import { getResolvedCurrentPermissions, shouldStartAtAttendance } from "@/modules/auth/guards";
+import { ATTENDANCE_REQUIRED_HREF, isDocumentRequest, isOpenBeforeClockIn } from "@/modules/attendance/clock-in-gate";
+import { ClockInGate } from "./ClockInGate";
 import { getUserStores } from "@/modules/auth/session";
 import { buildThemeStyle } from "@/modules/theme/presets";
 import { parseSetupProfileOrNull } from "@/modules/onboarding/setup-profile";
@@ -38,6 +40,9 @@ import { decideCostingAccess } from "@/modules/costing/access-policy";
 import { isConsignmentNavVisible } from "@/modules/consignment/access-policy";
 import { isOnlineOrderingEnabled } from "@/modules/online-orders/repository";
 import { countPendingApprovals } from "@/modules/approvals/load";
+import { loadSetupNextStep } from "@/modules/onboarding/next-step";
+import { SetupNextStepBar } from "./SetupNextStepBar";
+import { TopbarTitle } from "./TopbarTitle";
 
 export const dynamic = "force-dynamic";
 
@@ -56,11 +61,13 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     installedAppVersion && isOutdated(installedAppVersion, ANDROID_VERSION_NAME)
       ? installedAppVersion
       : null;
-  // ขอลา/อนุมัติ ต้องเปิดได้แม้ยังไม่ลงเวลา (คนป่วยอยู่บ้านไม่มีทางลงเวลาก่อน)
-  const openBeforeClockIn = path === "/my-leave" || path === "/approvals";
-  if (path !== "/attendance" && !openBeforeClockIn && (await shouldStartAtAttendance({ user, ctx: storeContext, resolved }))) {
-    redirect("/attendance");
-  }
+  // ค่าที่ส่งให้ ClockInGate ต้องไม่ขึ้นกับหน้าที่เปิดอยู่: layout ไม่ render ใหม่ตอนเปลี่ยนหน้า
+  // ถ้าคำนวณจาก path เปิด /attendance ก่อนแล้วกดไปหน้าอื่นจะหลุดการตรวจ
+  const clockInRequired = await shouldStartAtAttendance({ user, ctx: storeContext, resolved });
+  const mustClockIn = clockInRequired && !isOpenBeforeClockIn(path);
+  // redirect() ใน layout ได้เฉพาะตอนเปิดหน้าเต็ม: ระหว่าง server action หรือ router.refresh() (กดรับออเดอร์ /
+  // บอร์ดรีเฟรชเอง) เบราว์เซอร์จะวน redirect ไม่จบ จอว่าง — เข้าแบบไม่โหลดหน้าเต็มให้ ClockInGate พาไปแทน
+  if (mustClockIn && isDocumentRequest(requestHeaders.get("accept"))) redirect(ATTENDANCE_REQUIRED_HREF);
   const { stores } = await getUserStores();
   const can = (permission: PermissionKey) => resolved.can(permission);
   const canManageQr = can("orders.manage_qr");
@@ -104,6 +111,10 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // F1: profile-driven nav hiding — legacy stores (no profile) keep the legacy nav;
   // permission checks still gate every route, hiding is presentation only.
   const setupProfile = parseSetupProfileOrNull(currentStoreRow?.setup_profile);
+  // ร้านใหม่: แถบ "ขั้นต่อไป" จนขายบิลแรก — เฉพาะคนที่ตั้งค่าร้านได้
+  const setupNextStep = can("settings.manage_store")
+    ? await loadSetupNextStep(storeContext.storeId, storeContext.organizationId, setupProfile)
+    : null;
   const qrOrdersVisible = canManageQr && setupProfile?.usesTables !== false;
   const musicRequestsVisible =
     canManageQr &&
@@ -188,6 +199,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
   return (
     <div className="storeos-app" style={themeStyle}>
+      <ClockInGate required={clockInRequired} />
       <aside className="storeos-sidebar hidden md:flex">
         <div className="brand">
           <div className="brand-mark brand-mark--logo" aria-hidden="true" />
@@ -234,15 +246,14 @@ export default async function DashboardLayout({ children }: { children: ReactNod
 
       <div className="storeos-main">
         <header className="topbar gap-3">
-          <div className="min-w-0">
-            <div className="page-title">ระบบจัดการร้าน</div>
+          <div className="min-w-0 flex-1">
+            <TopbarTitle />
             <div className="page-kicker truncate">
               {storeContext
                 ? `${storeContext.storeName} · ${storeContext.role}`
                 : "ไม่มีร้านค้า — โปรดติดต่อผู้ดูแลระบบ"}
             </div>
           </div>
-          <div className="flex-1" />
           {storeContext && (
             <span className="badge badge-brand hidden sm:inline-flex">
               {storeContext.orgName}
@@ -269,7 +280,9 @@ export default async function DashboardLayout({ children }: { children: ReactNod
             <StoreSwitcher stores={stores} currentStoreId={storeContext.storeId} />
           </div>
         )}
-        <main className="scroll-area">{children}</main>
+        {setupNextStep && <SetupNextStepBar step={setupNextStep} />}
+        {/* หน้าที่ไม่มีปุ่มข้างใน (เช่น ภาพรวม) ต้องเลื่อนด้วยคีย์บอร์ดได้ */}
+        <main className="scroll-area" tabIndex={0}>{children}</main>
         <nav className="shrink-0 overflow-x-auto border-t border-[var(--border)] bg-[var(--surface)] md:hidden">
           <SideNav items={navItems} orientation="horizontal" />
         </nav>

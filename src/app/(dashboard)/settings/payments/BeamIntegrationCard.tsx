@@ -264,7 +264,7 @@ export function BeamIntegrationCard({
           <button
             type="submit"
             disabled={saving}
-            className="min-h-11 rounded-lg bg-[var(--tenant-primary)] px-4 text-sm font-semibold text-white disabled:opacity-50"
+            className="min-h-11 rounded-lg bg-[var(--tenant-primary)] px-4 text-sm font-semibold text-[var(--tenant-on-primary)] disabled:opacity-50"
           >
             {saving ? "กำลังบันทึก..." : "บันทึก Beam"}
           </button>

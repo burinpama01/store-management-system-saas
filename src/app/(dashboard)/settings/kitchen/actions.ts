@@ -60,7 +60,7 @@ function parseStation(formData: FormData): ParsedStation {
   };
 }
 
-export async function saveStationAction(formData: FormData): Promise<{ error: string | null }> {
+export async function saveStationAction(formData: FormData): Promise<{ error: string | null; id?: string }> {
   try {
     await requirePermission("settings.manage_store");
     const ctx = await getStoreContext();
@@ -79,7 +79,7 @@ export async function saveStationAction(formData: FormData): Promise<{ error: st
     if (result.error) return { error: result.error.userMessage };
 
     revalidateKitchen();
-    return { error: null };
+    return { error: null, id: result.data?.id };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Unexpected error" };
   }

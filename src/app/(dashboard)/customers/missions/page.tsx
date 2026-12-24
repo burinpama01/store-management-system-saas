@@ -9,6 +9,9 @@ import { isMemberCodeEnabled } from "@/modules/members/repository";
 import { getMissionSmsUsage, isMissionsEnabled, listStoreMissions } from "@/modules/missions/repository";
 import { isOpsManagerRole } from "@/modules/operations/access";
 import { MissionManager } from "./MissionManager";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/customers/missions");
 
 export const dynamic = "force-dynamic";
 

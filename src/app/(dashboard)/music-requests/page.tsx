@@ -6,6 +6,9 @@ import { DEFAULT_BILLING_STATE, getPlanFeatures } from "@/modules/billing/types"
 import { getStore } from "@/modules/stores/repository";
 import { listStoreMusicQueue } from "@/modules/music-requests/repository";
 import { MusicRequestsBoard } from "./MusicRequestsBoard";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/music-requests");
 
 export const dynamic = "force-dynamic";
 

@@ -333,7 +333,7 @@ export function PurchaseBillsManager({
         )}
         <div className="flex flex-wrap gap-1">
           {(["all", "pending", "unpaid", "recover"] as const).map((f) => (
-            <button key={f} type="button" onClick={() => setFilter(f)} className={`min-h-10 rounded-full border px-3 text-sm ${filter === f ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white" : "border-[var(--border)]"}`}>
+            <button key={f} type="button" onClick={() => setFilter(f)} className={`min-h-10 rounded-full border px-3 text-sm ${filter === f ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "border-[var(--border)]"}`}>
               {f === "all"
                 ? "ทั้งหมด"
                 : f === "pending"
@@ -465,7 +465,7 @@ export function PurchaseBillsManager({
                       setPayMethod(k.slice(5) as PayMethod);
                     }
                   }}
-                  className={`min-h-10 rounded-full border px-3 ${active ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white" : "border-[var(--border)]"}`}
+                  className={`min-h-10 rounded-full border px-3 ${active ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]" : "border-[var(--border)]"}`}
                 >
                   {label}
                 </button>

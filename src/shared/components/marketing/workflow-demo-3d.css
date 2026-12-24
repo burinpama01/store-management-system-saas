@@ -19,7 +19,7 @@
   min-height: 420px;
   perspective: 1100px;
   color: #284538;
-  font-family: var(--font-geist-sans), Tahoma, sans-serif;
+  font-family: var(--font-geist-sans),var(--font-thai),Tahoma, sans-serif;
   isolation: isolate;
 }
 .wf-demo-ground {
@@ -58,12 +58,12 @@
 }
 .wf-window-bar { display: flex; align-items: center; gap: 10px; height: 43px; padding: 0 14px; border-bottom: 1px solid #e8eadd; border-radius: 18px 18px 0 0; background: #f7f7ed; }
 .wf-window-bar strong { font-size: 11px; }
-.wf-window-bar > span:last-child { margin-left: auto; font-size: 9px; color: #6c7b61; }
+.wf-window-bar > span:last-child { margin-left: auto; font-size: 9px; color: #5c6a52; }
 .wf-window-dots { display: flex; gap: 4px; }
 .wf-window-dots i { width: 5px; height: 5px; background: #d38362; border-radius: 50%; }
 .wf-window-dots i:nth-child(2) { background: #e0c772; }
 .wf-window-dots i:nth-child(3) { background: #8aa279; }
-.wf-label { font-size: 10px; color: #6b775c; line-height: 1.7; }
+.wf-label { font-size: 10px; color: #5d684f; line-height: 1.7; }
 .wf-demo-caption { position: relative; width: 100%; display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px 10px; font-size: 10px; color: #647153; }
 .wf-motion-control { min-height: 44px; padding: 4px 10px; border: 1px solid #cbd4b9; border-radius: 99px; color: #395b3f; background: #f8faec; cursor: pointer; font: inherit; }
 .wf-motion-control:hover { background: #e2ebcf; }

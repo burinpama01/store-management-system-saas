@@ -1,4 +1,5 @@
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
+import { addCalendarDays, normalizeDayStartHour, storeBusinessDate, storeDayRange, storeDayStartUtc } from "@/shared/utils/datetime";
 import type {
   SalesSummary,
   PaymentMethodSummary,
@@ -9,30 +10,13 @@ import type {
   BranchSalesSummary,
 } from "./types";
 
-type SalesAggregateRow = {
-  order_count: number | string | null;
-  revenue: number | string | null;
-  avg_order_value: number | string | null;
-  qr_order_count: number | string | null;
-  pos_order_count: number | string | null;
-  delivery_order_count: number | string | null;
-  qr_revenue: number | string | null;
-  pos_revenue: number | string | null;
-  delivery_revenue: number | string | null;
-};
-
-type DailySalesAggregateRow = {
-  date: string;
-  order_count: number | string | null;
-  revenue: number | string | null;
-};
-
 type DashboardOrderRow = {
   id: string;
   total: number | string | null;
   qr_order_source: boolean | null;
   order_number: string | null;
   table_bill_key?: string | null;
+  paid_at?: string | null;
 };
 
 /** บิลรวมโต๊ะในชุดออเดอร์ที่จ่ายแล้ว (นับอยู่ในยอด QR อยู่แล้ว — ใช้ระบุ ไม่ใช่แยกช่องทาง) */
@@ -57,10 +41,13 @@ type PaymentRow = {
 type BranchStoreRow = {
   id: string;
   name: string;
+  timezone: string | null;
+  report_day_start_hour: number | null;
 };
 
 type BranchOrderRow = {
   store_id: string;
+  paid_at: string;
   total: number | string | null;
   qr_order_source: boolean | null;
   order_number: string | null;
@@ -93,12 +80,6 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function addUtcDays(date: string, days: number): string {
-  const value = new Date(`${date}T00:00:00.000Z`);
-  value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString();
-}
-
 function toNumber(value: number | string | null | undefined): number {
   return Number(value ?? 0);
 }
@@ -112,37 +93,7 @@ function orderChannel(row: { qr_order_source: boolean | null; order_number: stri
   return "pos";
 }
 
-function mapSalesSummary(
-  row: SalesAggregateRow | null | undefined,
-  dateFrom: string,
-  dateTo: string,
-): SalesSummary {
-  return {
-    dateFrom,
-    dateTo,
-    orderCount: toNumber(row?.order_count),
-    revenue: toNumber(row?.revenue),
-    avgOrderValue: toNumber(row?.avg_order_value),
-    qrOrderCount: toNumber(row?.qr_order_count),
-    posOrderCount: toNumber(row?.pos_order_count),
-    deliveryOrderCount: toNumber(row?.delivery_order_count),
-    qrRevenue: toNumber(row?.qr_revenue),
-    posRevenue: toNumber(row?.pos_revenue),
-    deliveryRevenue: toNumber(row?.delivery_revenue),
-    tableBillCount: 0,
-    tableBillRevenue: 0,
-  };
-}
-
-function mapDailySales(rows: DailySalesAggregateRow[] | null | undefined): DailySales[] {
-  return (rows ?? []).map((row) => ({
-    date: row.date,
-    orderCount: toNumber(row.order_count),
-    revenue: toNumber(row.revenue),
-  }));
-}
-
-function mapDashboardSalesFallback(
+function summarizeSales(
   rows: DashboardOrderRow[],
   dateFrom: string,
   dateTo: string,
@@ -175,28 +126,34 @@ function mapDashboardSalesFallback(
   };
 }
 
-function mapReportSalesFallback(
+/** ยอดรายวันตามวันของร้าน — เทียบกับเวลาเริ่มวันที่คำนวณไว้ครั้งเดียว ไม่แปลงเขตเวลาทีละบิล */
+function groupDailySales(
   rows: ReportOrderRow[],
   dateFrom: string,
   dateTo: string,
-): SalesSummary {
-  return mapDashboardSalesFallback(rows, dateFrom, dateTo);
-}
-
-function mapDailySalesFallback(rows: ReportOrderRow[]): DailySales[] {
-  const byDate = new Map<string, { orderCount: number; revenue: number }>();
-  for (const row of rows) {
-    const date = row.paid_at?.slice(0, 10);
-    if (!date) continue;
-    const existing = byDate.get(date) ?? { orderCount: 0, revenue: 0 };
-    existing.orderCount += 1;
-    existing.revenue = round2(existing.revenue + toNumber(row.total));
-    byDate.set(date, existing);
+  timeZone: string,
+  dayStartHour: number,
+): DailySales[] {
+  const paid = rows
+    .map((row) => ({ at: Date.parse(row.paid_at ?? ""), total: toNumber(row.total) }))
+    .filter((row) => !Number.isNaN(row.at))
+    .sort((a, b) => a.at - b.at);
+  if (paid.length === 0) return [];
+  // เริ่มที่วันของบิลแรก — ช่วงวันที่ยาวมากไม่ต้องวนวันว่าง; วันที่ไม่มีบิลไม่อยู่ในผลลัพธ์
+  const firstDate = storeBusinessDate(timeZone, new Date(paid[0].at), dayStartHour);
+  const days: DailySales[] = [];
+  let index = 0;
+  for (let date = firstDate > dateFrom ? firstDate : dateFrom; date <= dateTo && index < paid.length; date = addCalendarDays(date, 1)) {
+    const dayEnd = Date.parse(storeDayStartUtc(addCalendarDays(date, 1), timeZone, dayStartHour));
+    let orderCount = 0;
+    let revenue = 0;
+    for (; index < paid.length && paid[index].at < dayEnd; index += 1) {
+      orderCount += 1;
+      revenue = round2(revenue + paid[index].total);
+    }
+    if (orderCount > 0) days.push({ date, orderCount, revenue });
   }
-
-  return Array.from(byDate.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, value]) => ({ date, ...value }));
+  return days;
 }
 
 function aggregateTopProducts(
@@ -299,7 +256,7 @@ async function fetchBranchStoresInPages(organizationId: string): Promise<BranchS
   for (let offset = 0; ; offset += QUERY_PAGE_SIZE) {
     const result = await supabase
       .from("stores")
-      .select("id, name")
+      .select("id, name, timezone, report_day_start_hour")
       .eq("organization_id", organizationId)
       .eq("is_active", true)
       .order("name")
@@ -319,8 +276,8 @@ async function fetchBranchStoresInPages(organizationId: string): Promise<BranchS
 async function fetchBranchOrdersInBatches(
   storeIds: string[],
   organizationId: string,
-  dateFrom: string,
-  nextDayExclusive: string,
+  from: string,
+  toExclusive: string,
 ): Promise<BranchOrderRow[]> {
   const supabase = await createSupabaseServerClient();
   const orders: BranchOrderRow[] = [];
@@ -329,12 +286,12 @@ async function fetchBranchOrdersInBatches(
     for (let offset = 0; ; offset += QUERY_PAGE_SIZE) {
       const result = await supabase
         .from("orders")
-        .select("store_id, total, qr_order_source, order_number")
+        .select("store_id, paid_at, total, qr_order_source, order_number")
         .eq("organization_id", organizationId)
         .in("store_id", batchStoreIds)
         .eq("status", "paid")
-        .gte("paid_at", dateFrom)
-        .lt("paid_at", nextDayExclusive)
+        .gte("paid_at", from)
+        .lt("paid_at", toExclusive)
         .order("id")
         .range(offset, offset + QUERY_PAGE_SIZE - 1);
       if (result.error) {
@@ -348,37 +305,32 @@ async function fetchBranchOrdersInBatches(
   return orders;
 }
 
+/**
+ * รายงานช่วงวันที่ โดย "วัน" เริ่มตามเวลาที่ร้านเลือก — ทุกตัวเลขมาจากบิลชุดเดียวกัน
+ * ไม่ใช้ RPC get_report_sales_summary/get_report_daily_sales เพราะตัดวันตาม UTC ตายตัว
+ */
 export async function getReportData(
   storeId: string,
   dateFrom: string,
   dateTo: string,
+  timeZone: string,
+  dayStartHour: number,
 ): Promise<ReportData> {
   const supabase = await createSupabaseServerClient();
-  const nextDayExclusive = addUtcDays(dateTo, 1);
+  const rangeStart = storeDayStartUtc(dateFrom, timeZone, dayStartHour);
+  const rangeEnd = storeDayStartUtc(addCalendarDays(dateTo, 1), timeZone, dayStartHour);
 
-  const [summaryResult, dailyResult, orderIdsResult] = await Promise.all([
-    supabase.rpc("get_report_sales_summary", {
-      p_store_id: storeId,
-      p_date_from: dateFrom,
-      p_date_to: dateTo,
-    }),
-    supabase.rpc("get_report_daily_sales", {
-      p_store_id: storeId,
-      p_date_from: dateFrom,
-      p_date_to: dateTo,
-    }),
-    fetchAllPages((from, to) =>
-      supabase
-        .from("orders")
-        .select("id, total, qr_order_source, order_number, paid_at, table_bill_key")
-        .eq("store_id", storeId)
-        .eq("status", "paid")
-        .gte("paid_at", dateFrom)
-        .lt("paid_at", nextDayExclusive)
-        .order("id")
-        .range(from, to),
-    ),
-  ]);
+  const orderIdsResult = await fetchAllPages((from, to) =>
+    supabase
+      .from("orders")
+      .select("id, total, qr_order_source, order_number, paid_at, table_bill_key")
+      .eq("store_id", storeId)
+      .eq("status", "paid")
+      .gte("paid_at", rangeStart)
+      .lt("paid_at", rangeEnd)
+      .order("id")
+      .range(from, to),
+  );
 
   // ตรวจ error ก่อนใช้ข้อมูล — หน้ากลางพังแล้ว data จะมีแค่บางส่วน
   if (orderIdsResult.error) {
@@ -387,15 +339,8 @@ export async function getReportData(
   const reportOrders = (orderIdsResult.data ?? []) as ReportOrderRow[];
   const orderIds = reportOrders.map((o) => o.id);
 
-  const salesSummary = withTableBills(
-    summaryResult.error
-      ? mapReportSalesFallback(reportOrders, dateFrom, dateTo)
-      : mapSalesSummary(summaryResult.data?.[0] as SalesAggregateRow | undefined, dateFrom, dateTo),
-    reportOrders,
-  );
-  const dailySales = dailyResult.error
-    ? mapDailySalesFallback(reportOrders)
-    : mapDailySales(dailyResult.data as DailySalesAggregateRow[] | null | undefined);
+  const salesSummary = withTableBills(summarizeSales(reportOrders, dateFrom, dateTo), reportOrders);
+  const dailySales = groupDailySales(reportOrders, dateFrom, dateTo, timeZone, dayStartHour);
 
   if (orderIds.length === 0) {
     return { salesSummary, paymentMethods: [], topProducts: [], dailySales };
@@ -417,17 +362,30 @@ export async function getBranchReportData(
   dateFrom: string,
   dateTo: string,
 ): Promise<BranchSalesSummary[]> {
-  const nextDayExclusive = addUtcDays(dateTo, 1);
-
   const stores = await fetchBranchStoresInPages(organizationId);
   const storeIds = stores.map((store) => store.id);
   if (storeIds.length === 0) return [];
 
+  // แต่ละสาขาเริ่มวันใหม่ไม่เท่ากันได้ — ดึงช่วงที่กว้างที่สุดครั้งเดียว แล้วตัดตามเวลาของสาขานั้น
+  const windows = new Map(
+    stores.map((store) => {
+      const zone = store.timezone ?? "";
+      const hour = normalizeDayStartHour(store.report_day_start_hour);
+      return [
+        store.id,
+        {
+          from: Date.parse(storeDayStartUtc(dateFrom, zone, hour)),
+          to: Date.parse(storeDayStartUtc(addCalendarDays(dateTo, 1), zone, hour)),
+        },
+      ] as const;
+    }),
+  );
+  const bounds = Array.from(windows.values());
   const branchOrders = await fetchBranchOrdersInBatches(
     storeIds,
     organizationId,
-    dateFrom,
-    nextDayExclusive,
+    new Date(Math.min(...bounds.map((bound) => bound.from))).toISOString(),
+    new Date(Math.max(...bounds.map((bound) => bound.to))).toISOString(),
   );
 
   const summaries = new Map<string, BranchSalesSummary>();
@@ -447,7 +405,9 @@ export async function getBranchReportData(
 
   for (const order of branchOrders) {
     const summary = summaries.get(order.store_id);
-    if (!summary) continue;
+    const window = windows.get(order.store_id);
+    const paidAt = Date.parse(order.paid_at);
+    if (!summary || !window || paidAt < window.from || paidAt >= window.to) continue;
     summary.orderCount += 1;
     summary.revenue = round2(summary.revenue + toNumber(order.total));
     const channel = orderChannel(order);
@@ -470,27 +430,28 @@ export async function getBranchReportData(
     .sort((a, b) => b.revenue - a.revenue || a.storeName.localeCompare(b.storeName, "th"));
 }
 
-export async function getDashboardData(storeId: string): Promise<DashboardData> {
-  // today uses UTC date — orders near midnight Bangkok (UTC+7) may appear on the adjacent day.
-  // See ISSUE-059 for planned timezone-aware fix.
-  const today = new Date().toISOString().split("T")[0];
+/**
+ * ภาพรวม "วันนี้" ตามเวลาร้าน (เริ่มวันตามเวลาที่ร้านเลือก) — ทุกตัวเลขมาจากบิลชุดเดียวกันจึงตรงกับกราฟรายชั่วโมงเสมอ
+ * ไม่ใช้ RPC get_report_sales_summary เพราะตัดวันตาม UTC: บิล 00:00–06:59 เวลาไทยจะไปตกอยู่เมื่อวาน
+ */
+export async function getDashboardData(
+  storeId: string,
+  timeZone: string,
+  dayStartHour: number,
+  now = new Date(),
+): Promise<DashboardData> {
+  const { date: today, from: dayStart, toExclusive: dayEnd } = storeDayRange(timeZone, now, dayStartHour);
   const supabase = await createSupabaseServerClient();
-  const tomorrowExclusive = addUtcDays(today, 1);
 
-  const [summaryResult, orderIdsResult, countResult] = await Promise.all([
-    supabase.rpc("get_report_sales_summary", {
-      p_store_id: storeId,
-      p_date_from: today,
-      p_date_to: today,
-    }),
+  const [orderIdsResult, countResult] = await Promise.all([
     fetchAllPages((from, to) =>
       supabase
         .from("orders")
-        .select("id, total, qr_order_source, order_number, table_bill_key")
+        .select("id, total, qr_order_source, order_number, table_bill_key, paid_at")
         .eq("store_id", storeId)
         .eq("status", "paid")
-        .gte("paid_at", today)
-        .lt("paid_at", tomorrowExclusive)
+        .gte("paid_at", dayStart)
+        .lt("paid_at", dayEnd)
         .order("id")
         .range(from, to),
     ),
@@ -509,17 +470,12 @@ export async function getDashboardData(storeId: string): Promise<DashboardData> 
   if (countResult.error) {
     throw new Error("Unable to load dashboard pending orders");
   }
-  const todaySales = withTableBills(
-    summaryResult.error
-      ? mapDashboardSalesFallback(dashboardOrders, today, today)
-      : mapSalesSummary(summaryResult.data?.[0] as SalesAggregateRow | undefined, today, today),
-    dashboardOrders,
-  );
+  const todaySales = withTableBills(summarizeSales(dashboardOrders, today, today), dashboardOrders);
 
   const pendingOrderCount = countResult.count ?? 0;
 
   if (orderIds.length === 0) {
-    return { todaySales, pendingOrderCount, paymentMethodsToday: [], topProductsToday: [] };
+    return { todaySales, pendingOrderCount, paymentMethodsToday: [], topProductsToday: [], paidOrdersToday: [] };
   }
 
   const [allPayments, items] = await Promise.all([
@@ -529,5 +485,5 @@ export async function getDashboardData(storeId: string): Promise<DashboardData> 
   const paymentMethodsToday = aggregatePaymentMethods(allPayments);
   const topProductsToday = aggregateTopProducts(items, 5);
 
-  return { todaySales, pendingOrderCount, paymentMethodsToday, topProductsToday };
+  return { todaySales, pendingOrderCount, paymentMethodsToday, topProductsToday, paidOrdersToday: dashboardOrders };
 }

@@ -7,7 +7,7 @@ import {
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getUserStores } from "@/modules/auth/session";
 import {
-  getActiveRecordToday,
+  getTodayStatusRecord,
   listAttendanceRecords,
   computePayrollSummaries,
   getAttendanceSettings,
@@ -34,6 +34,9 @@ import { SalesTargetBar } from "@/shared/components/SalesTargetBar";
 import { AttendanceManager } from "./AttendanceManager";
 import type { AttendanceRecord, PayrollSummary } from "@/modules/attendance/types";
 import type { PayrollAdjustment } from "@/modules/hr/types";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/attendance");
 
 export const dynamic = "force-dynamic";
 
@@ -61,8 +64,9 @@ export default async function AttendancePage({
   // ย้อนหลังได้ไม่เกิน 35 วัน — ครอบคลุมเดือนก่อนหน้าช่วงต้นเดือน
   const lookbackFrom = new Date(Date.parse(today) - 35 * 86_400_000).toISOString().slice(0, 10);
   const [todayRecord, attendanceSettingsResult, hrSettings, backdatedUsed, myRecRes, myRecentRes, myRequestsRes] = await Promise.all([
-    // Org-wide active record: show the clock-out button wherever the shift was opened.
-    getActiveRecordToday(user.id, ctx.organizationId, today),
+    // Org-wide: show the clock-out button wherever the shift was opened; after clocking out keep
+    // showing "ออกงานแล้ว" instead of falling back to "ยังไม่เข้างาน".
+    getTodayStatusRecord(user.id, ctx.organizationId, today),
     getAttendanceSettings(ctx.storeId, ctx.organizationId),
     getStoreHrSettings(ctx.storeId, ctx.organizationId),
     countBackdateRequestsInMonth(user.id, ctx.storeId, monthStart, nextMonthStart(today)),
@@ -171,8 +175,8 @@ export default async function AttendancePage({
   let teamSwapDays: { userId: string; date: string; kind: "off" | "work" }[] = [];
   let swapPanel: SwapPanelData | null = null;
 
+  const params = await searchParams;
   if (canManage) {
-    const params = await searchParams;
     if (isValidDate(params.dateFrom ?? "")) dateFrom = params.dateFrom!;
     if (isValidDate(params.dateTo ?? "")) dateTo = params.dateTo!;
     if (dateFrom > dateTo) [dateFrom, dateTo] = [dateTo, dateFrom];
@@ -333,6 +337,7 @@ export default async function AttendancePage({
       mySwapDays={mySwapDays}
       teamSwapDays={teamSwapDays}
       swapPanel={swapPanel}
+      clockInRequired={params.required === "1"}
     />
     </>
   );

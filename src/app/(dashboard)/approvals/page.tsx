@@ -3,6 +3,9 @@ import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getAdvancedPayrollAccess } from "@/modules/hr/advanced/store-payroll";
 import { loadApprovals } from "@/modules/approvals/load";
 import { ApprovalCenter } from "./ApprovalCenter";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/approvals");
 
 export const dynamic = "force-dynamic";
 

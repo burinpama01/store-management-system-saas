@@ -10,6 +10,9 @@ import { normalizeSlug } from "@/modules/store-website/schema";
 import { listAvailableTemplates } from "@/modules/store-website/template-library";
 import { WebsiteSetup } from "./WebsiteSetup";
 import { WebsiteEditor } from "./WebsiteEditor";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/website");
 
 export const dynamic = "force-dynamic";
 

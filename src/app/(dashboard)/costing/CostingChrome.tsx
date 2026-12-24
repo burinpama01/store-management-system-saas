@@ -25,7 +25,7 @@ export function CostingHeader({ active, title, description }: { active: (typeof 
             aria-current={tab.href === active ? "page" : undefined}
             className={`inline-flex min-h-10 items-center rounded-full border px-4 text-sm font-semibold ${
               tab.href === active
-                ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-white"
+                ? "border-[var(--tenant-primary)] bg-[var(--tenant-primary)] text-[var(--tenant-on-primary)]"
                 : "border-[var(--border)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-muted)]"
             }`}
           >

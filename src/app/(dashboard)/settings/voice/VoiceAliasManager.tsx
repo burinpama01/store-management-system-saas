@@ -247,7 +247,7 @@ export function VoiceAliasManager({
 
         {/* ปุ่มบันทึกซ้ำท้ายรายการ — บนมือถือผู้ใช้ติ๊กจบล่างสุดแล้วกดได้เลย ไม่ต้องเลื่อนขึ้น */}
         {suggestions.length > 0 ? (
-          <div className="sticky bottom-2 z-10 mt-3 flex justify-end md:hidden">
+          <div className="sticky bottom-2 z-10 mt-3 flex justify-end pr-16 md:hidden">
             <Button
               variant="primary"
               type="button"

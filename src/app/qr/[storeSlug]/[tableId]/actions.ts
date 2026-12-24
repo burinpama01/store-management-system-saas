@@ -32,11 +32,13 @@ import {
 import { UNIFIED_POS_ERROR_CODES } from "@/modules/unified-pos/contracts";
 import {
   composeStaleCancelMessage,
-  CUSTOMER_STAGE_LABEL,
+  customerOrderLabel,
   isCancelRejectionMessage,
   mapOrderToCustomerTimeline,
   type CustomerOrderView,
 } from "@/modules/qr-ordering/timeline";
+import { isVisitPaid, type VisitOrderRow } from "@/modules/qr-ordering/table-visit";
+import { tableDisplayName } from "@/shared/utils/table-name";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function isUUID(s: string): boolean {
@@ -448,12 +450,12 @@ async function submitTableOrder(
         organizationId: store.organization_id,
         storeId,
         title: "มีออเดอร์บุฟเฟต์ใหม่",
-        message: `โต๊ะ ${table.number} ส่งออเดอร์ ${createdOrderNumber} ยอด ${subtotal.toFixed(2)}`,
+        message: `โต๊ะ ${tableDisplayName(table)} ส่งออเดอร์ ${createdOrderNumber} ยอด ${subtotal.toFixed(2)}`,
         metadata: {
           orderId: createdOrderId,
           orderNumber: createdOrderNumber,
           tableId,
-          tableNumber: table.number,
+          tableNumber: tableDisplayName(table),
           total: subtotal,
           source: "qr",
         },
@@ -464,12 +466,12 @@ async function submitTableOrder(
         organizationId: store.organization_id,
         storeId,
         title: "มีออเดอร์ QR ใหม่",
-        message: `โต๊ะ ${table.number} ส่งออเดอร์ ${createdOrderNumber} ยอด ${subtotal.toFixed(2)}`,
+        message: `โต๊ะ ${tableDisplayName(table)} ส่งออเดอร์ ${createdOrderNumber} ยอด ${subtotal.toFixed(2)}`,
         metadata: {
           orderId: createdOrderId,
           orderNumber: createdOrderNumber,
           tableId,
-          tableNumber: table.number,
+          tableNumber: tableDisplayName(table),
           total: subtotal,
           source: "qr",
         },
@@ -576,10 +578,27 @@ async function submitTableOrder(
 // --- Customer order tracking + service requests ---
 
 const ORDER_SELECT =
-  "id, order_number, status, prep_status, table_id, table_number, total, note, created_at, paid_at";
+  "id, order_number, status, prep_status, table_id, table_number, total, note, created_at, paid_at, merged_into_order_id";
 /** U12: เพิ่ม fulfillment_status (รูปแบบใหม่) — แถวก่อน migration จะได้ default 'new' */
 const ITEM_SELECT =
   "id, order_id, product_name, variant_name, kitchen_station_id, kitchen_station_name, modifiers, quantity, unit_price, total_price, note, voided, voided_reason, fulfillment_status";
+
+/** คำขอพนักงานที่ร้านยังไม่ปิด (เฉพาะข้อมูลที่ลูกค้าควรเห็น) */
+export interface CustomerServiceRequest {
+  type: ServiceRequestType;
+  label: string;
+  createdAt: string;
+}
+
+export interface TableOrdersResult {
+  orders: CustomerOrderView[];
+  requests: CustomerServiceRequest[];
+  /** ออเดอร์ของลูกค้าจ่ายครบแล้ว (รวมที่ถูกย้ายไปบิลโต๊ะ) */
+  paid: boolean;
+  error: string | null;
+}
+
+const NO_TABLE_ORDERS: TableOrdersResult = Object.freeze({ orders: [], requests: [], paid: false, error: null });
 
 /** แถว orders ที่ action อ่าน (โครงตรงกับ ORDER_SELECT) */
 interface QrOrderRow {
@@ -593,6 +612,7 @@ interface QrOrderRow {
   note: string | null;
   created_at: string;
   paid_at: string | null;
+  merged_into_order_id: string | null;
 }
 
 /** แถว order_items ที่ action อ่าน (โครงตรงกับ ITEM_SELECT) */
@@ -640,6 +660,7 @@ function buildCustomerOrderView(row: QrOrderRow, itemRows: QrOrderItemRow[]): Cu
     status: row.status,
     paidAt: row.paid_at,
     prepStatus: row.prep_status,
+    mergedIntoTableBill: Boolean(row.merged_into_order_id),
     items: itemRows.map((it) => ({
       voided: it.voided,
       voidedReason: it.voided_reason,
@@ -663,6 +684,7 @@ function buildCustomerOrderView(row: QrOrderRow, itemRows: QrOrderItemRow[]): Cu
     createdAt: row.created_at,
     paidAt: row.paid_at ?? undefined,
     stage: timeline.stage,
+    outcome: timeline.outcome,
     canCancel: timeline.canCancel,
     items,
   };
@@ -716,8 +738,8 @@ export async function getTableOrdersAction(
   storeId: string,
   tableId: string,
   orderIds: string[],
-): Promise<{ orders: CustomerOrderView[]; error: string | null }> {
-  if (!isUUID(storeId) || !isUUID(tableId)) return { orders: [], error: "Invalid request" };
+): Promise<TableOrdersResult> {
+  if (!isUUID(storeId) || !isUUID(tableId)) return { ...NO_TABLE_ORDERS, error: "Invalid request" };
   const ids = [...new Set(orderIds)].filter(isUUID).slice(0, 50);
 
   const supabase = await createSupabaseServiceClient();
@@ -744,7 +766,9 @@ export async function getTableOrdersAction(
     if (sessionStartedAt) q = q.gte("created_at", sessionStartedAt);
     return q;
   };
-  const [openRes, mineRes] = await Promise.all([
+  // คำขอที่ร้านยังไม่ปิดของรอบนี้ — โชว์ให้ลูกค้ารู้ว่ากดไปแล้ว แม้รีเฟรชหน้า
+  const requestsSince = sessionStartedAt ?? new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const [openRes, mineRes, requestsRes] = await Promise.all([
     sessionStartedAt
       ? supabase
           .from("orders")
@@ -757,15 +781,30 @@ export async function getTableOrdersAction(
           .order("created_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
     ids.length > 0 ? buildMineQuery() : Promise.resolve({ data: [], error: null }),
+    supabase
+      .from("service_requests")
+      .select("type, note, created_at")
+      .eq("store_id", storeId)
+      .eq("table_id", tableId)
+      .eq("status", "pending")
+      .gte("created_at", requestsSince)
+      .order("created_at", { ascending: true }),
   ]);
+  const requests: CustomerServiceRequest[] = (requestsRes.data ?? []).map((row) => ({
+    type: row.type as ServiceRequestType,
+    label: row.note?.trim() || SERVICE_REQUEST_LABEL[row.type as ServiceRequestType] || "เรียกพนักงาน",
+    createdAt: row.created_at,
+  }));
 
-  if (openRes.error && mineRes.error) return { orders: [], error: "ไม่สามารถโหลดออร์เดอร์ได้" };
+  if (openRes.error && mineRes.error) return { ...NO_TABLE_ORDERS, requests, error: "ไม่สามารถโหลดออร์เดอร์ได้" };
   const byId = new Map<string, QrOrderRow>();
   for (const row of [...(openRes.data ?? []), ...(mineRes.data ?? [])]) {
     byId.set(row.id, row as QrOrderRow);
   }
   const rows = [...byId.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
-  if (rows.length === 0) return { orders: [], error: null };
+  if (rows.length === 0) return { ...NO_TABLE_ORDERS, requests };
+  // อ่านชุดใดชุดหนึ่งไม่ได้ = ยังไม่รู้ว่ามีบิลค้างไหม ห้ามบอกว่าจ่ายครบ
+  const paid = openRes.error || mineRes.error ? false : isVisitPaid(rows, await loadMergedBills(supabase, storeId, rows), Date.now());
 
   const { data: itemRows } = await supabase
     .from("order_items")
@@ -775,7 +814,34 @@ export async function getTableOrdersAction(
   const itemsByOrder = groupItemsByOrder((itemRows ?? []) as QrOrderItemRow[]);
   const orders = rows.map((row) => buildCustomerOrderView(row, itemsByOrder.get(row.id) ?? []));
 
-  return { orders, error: null };
+  return { orders, requests, paid, error: null };
+}
+
+/** บิลปลายทางของออเดอร์ที่ถูกรวม (ถอยแล้วเช็คบิลซ้ำได้ จึงอาจต่อกันหลายชั้น) */
+async function loadMergedBills(
+  supabase: Awaited<ReturnType<typeof createSupabaseServiceClient>>,
+  storeId: string,
+  rows: readonly VisitOrderRow[],
+): Promise<VisitOrderRow[]> {
+  const known = new Set(rows.map((row) => row.id));
+  const bills: VisitOrderRow[] = [];
+  let frontier: readonly VisitOrderRow[] = rows;
+  for (let depth = 0; depth < 10; depth += 1) {
+    const next = [...new Set(frontier.flatMap((row) => row.merged_into_order_id ?? []))].filter((id) => !known.has(id));
+    if (next.length === 0) break;
+    const { data, error } = await supabase
+      .from("orders")
+      .select("id, status, paid_at, merged_into_order_id")
+      .eq("store_id", storeId)
+      .in("id", next);
+    // ตามไม่ครบ = isVisitPaid ตอบว่ายังไม่จ่าย (ปลอดภัย) แล้วรอบ poll ถัดไปลองใหม่
+    if (error) console.warn("[qr-order] merged bill lookup failed", { storeId, depth, error: error.message });
+    if (!data || data.length === 0) break;
+    for (const row of data) known.add(row.id);
+    bills.push(...data);
+    frontier = data;
+  }
+  return bills;
 }
 
 export async function requestServiceAction(
@@ -832,10 +898,10 @@ export async function requestServiceAction(
     organizationId: store.organization_id,
     storeId,
     title: type === "request_bill" ? "ลูกค้าขอเช็คบิล" : "ลูกค้าเรียกพนักงาน",
-    message: `โต๊ะ ${table.number}: ${requestLabel}`,
+    message: `โต๊ะ ${tableDisplayName(table)}: ${requestLabel}`,
     metadata: {
       tableId,
-      tableNumber: table.number,
+      tableNumber: tableDisplayName(table),
       requestType: type,
       note,
       source: "qr",
@@ -871,7 +937,7 @@ function staleCancelResult(
   if (!currentOrder) return { ok: false, error: rpcMessage };
   return {
     ok: false,
-    error: composeStaleCancelMessage(rpcMessage, CUSTOMER_STAGE_LABEL[currentOrder.stage]),
+    error: composeStaleCancelMessage(rpcMessage, customerOrderLabel(currentOrder)),
     currentOrder,
   };
 }

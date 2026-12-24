@@ -1,15 +1,21 @@
 import { redirect } from "next/navigation";
 import type { CSSProperties } from "react";
-import { getResolvedCurrentPermissions, shouldStartAtAttendance } from "@/modules/auth/guards";
+import { getResolvedCurrentPermissions, isServerActionRequest, shouldStartAtAttendance } from "@/modules/auth/guards";
+import { ATTENDANCE_REQUIRED_HREF } from "@/modules/attendance/clock-in-gate";
 import type { PermissionKey } from "@/modules/tenants/types";
 import { getDashboardData } from "@/modules/reports/repository";
 import type { PaymentMethodSummary } from "@/modules/reports/types";
-import { getCurrentCashDrawer } from "@/modules/cashflow/repository";
+import { hourlySales, type HourlySales } from "@/modules/reports/hourly-sales";
+import { getCurrentCashDrawer, getOpenCashSession } from "@/modules/cashflow/repository";
+import { formatDayStartHour, formatStoreTime } from "@/shared/utils/datetime";
 import { countPaidOrders, getReadinessSnapshot } from "@/modules/onboarding/repository";
 import { getStoreReadiness } from "@/modules/onboarding/readiness";
 import { getStepCopy } from "@/modules/onboarding/step-copy";
 import { getStore } from "@/modules/stores/repository";
 import Link from "next/link";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/dashboard");
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +34,7 @@ function sumPaymentMethods(paymentMethods: PaymentMethodSummary[], methods: Set<
 
 export default async function DashboardPage() {
   const { user, ctx, resolved } = await getResolvedCurrentPermissions();
-  if (await shouldStartAtAttendance({ user, ctx, resolved })) redirect("/attendance");
+  if (!(await isServerActionRequest()) && (await shouldStartAtAttendance({ user, ctx, resolved }))) redirect(ATTENDANCE_REQUIRED_HREF);
   if (!resolved.can("dashboard.view")) {
     const fallback = firstAllowedRoute((permission) => resolved.can(permission));
     if (fallback) redirect(fallback);
@@ -44,9 +50,10 @@ export default async function DashboardPage() {
     );
   }
 
-  const [dashData, cashBalance] = await Promise.all([
-    getDashboardData(ctx.storeId),
+  const [dashData, cashBalance, cashSession] = await Promise.all([
+    getDashboardData(ctx.storeId, ctx.storeTimezone, ctx.reportDayStartHour),
     getCurrentCashDrawer(ctx.storeId),
+    getOpenCashSession(ctx.storeId),
   ]);
 
   // การ์ดเตรียมร้าน: ประตูราคาถูกก่อน — ร้านที่ปิดบิลจริงแล้วไม่ต้องโหลด snapshot เต็ม
@@ -55,6 +62,7 @@ export default async function DashboardPage() {
 
   const { todaySales, pendingOrderCount, paymentMethodsToday, topProductsToday } = dashData;
   const cashSalesToday = sumPaymentMethods(paymentMethodsToday, "cash");
+  const salesByHour = hourlySales(dashData.paidOrdersToday, ctx.storeTimezone);
   const transferSalesToday = sumPaymentMethods(paymentMethodsToday, TRANSFER_PAYMENT_METHODS);
 
   return (
@@ -62,12 +70,15 @@ export default async function DashboardPage() {
       <div className="page-header">
         <div>
           <h1 className="page-title">ภาพรวมวันนี้</h1>
-          <p className="page-kicker">ยอดขาย เงินสด และสถานะหน้าร้านแบบ real-time สำหรับทีมปฏิบัติการ</p>
+          <p className="page-kicker">ยอดขาย เงินสด และสถานะหน้าร้านแบบ real-time สำหรับทีมปฏิบัติการ{ctx.reportDayStartHour > 0 ? ` · นับวันใหม่ตั้งแต่ ${formatDayStartHour(ctx.reportDayStartHour)} น.` : ""}</p>
         </div>
-        <div className="hidden items-center gap-2 md:flex">
-          <span className="badge badge-success">เปิดร้าน</span>
-          <span className="badge">กะเช้า 08:00</span>
-        </div>
+        {cashSession.error ? null : cashSession.data ? (
+          <span className="badge badge-success shrink-0">
+            เปิดรอบเงิน {formatStoreTime(cashSession.data.openedAt, ctx.storeTimezone)} น.
+          </span>
+        ) : (
+          <span className="badge shrink-0">ยังไม่เปิดรอบเงิน</span>
+        )}
       </div>
 
       {setupPrompt ? (
@@ -75,7 +86,7 @@ export default async function DashboardPage() {
           href="/onboarding"
           className="flex items-center gap-4 rounded-[var(--radius-lg)] border border-[var(--tenant-primary)] bg-[var(--tenant-primary-soft)] p-4 transition-opacity hover:opacity-90"
         >
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--tenant-primary)] text-sm font-extrabold text-white tabular-nums">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--tenant-primary)] text-sm font-extrabold text-[var(--tenant-on-primary)] tabular-nums">
             {setupPrompt.completed}/{setupPrompt.total}
           </span>
           <span className="min-w-0">
@@ -94,43 +105,39 @@ export default async function DashboardPage() {
           value={`฿${fmt(todaySales.revenue)}`}
           sub={`${todaySales.orderCount} ออร์เดอร์`}
           accent="var(--tenant-primary)"
-          spark={[42, 48, 34, 58, 50, 68, 61, 78]}
         />
         <KpiCard
           label="ยอดขายเงินสด"
           value={`฿${fmt(cashSalesToday)}`}
           sub="รับเงินจริงจาก POS"
           accent="var(--cat-tea)"
-          spark={[24, 32, 29, 40, 38, 44, 41, 48]}
         />
         <KpiCard
           label="ยอดขายเงินโอน"
           value={`฿${fmt(transferSalesToday)}`}
           sub="QR PromptPay / โอนเงิน"
           accent="var(--cat-cold)"
-          spark={[22, 28, 35, 38, 36, 45, 50, 56]}
         />
         <KpiCard
           label="เงินสดในลิ้นชัก"
           value={`฿${fmt(cashBalance)}`}
           accent={cashBalance >= 0 ? "var(--cat-cold)" : "var(--color-danger)"}
-          spark={[28, 36, 35, 44, 39, 42, 40, 46]}
         />
         <KpiCard
           label="ออร์เดอร์รอดำเนินการ"
           value={String(pendingOrderCount)}
           sub="รายการ"
           accent="var(--cat-bakery)"
-          spark={[22, 30, 24, 35, 31, 38, 33, 41]}
         />
         <KpiCard
           label="ค่าเฉลี่ย/ออร์เดอร์"
           value={`฿${fmt(todaySales.avgOrderValue)}`}
           sub={`QR ${todaySales.qrOrderCount}${todaySales.tableBillCount > 0 ? ` (บิลรวมโต๊ะ ${todaySales.tableBillCount})` : ""} / POS ${todaySales.posOrderCount} / JDC ${todaySales.deliveryOrderCount}`}
           accent="var(--cat-tea)"
-          spark={[30, 33, 37, 34, 40, 39, 43, 42]}
         />
       </div>
+
+      <SalesByHour hours={salesByHour} />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="panel overflow-hidden">
@@ -177,7 +184,6 @@ export default async function DashboardPage() {
               <h2 className="panel-title">สถานะหน้าร้าน</h2>
               <p className="label-muted">Operational pulse</p>
             </div>
-            <span className="badge badge-success">พร้อมขาย</span>
           </div>
           <div className="space-y-3">
             <StatusRow
@@ -215,26 +221,56 @@ function KpiCard({
   value,
   sub,
   accent,
-  spark,
 }: {
   label: string;
   value: string;
   sub?: string;
   accent: string;
-  spark: number[];
 }) {
-  const max = Math.max(...spark, 1);
   return (
     <div className="metric-card metric-card-accent p-4" style={{ "--accent": accent } as CSSProperties}>
       <p className="label-muted mb-1">{label}</p>
       <p className="text-xl font-extrabold tabular-nums text-[var(--ink)]">{value}</p>
       {sub && <p className="mt-1 text-xs text-[var(--color-text-muted)]">{sub}</p>}
-      <div className="spark-row mt-4" aria-hidden="true">
-        {spark.map((v, i) => (
-          <span key={i} className="spark-bar" style={{ height: `${Math.max(18, (v / max) * 100)}%` }} />
-        ))}
-      </div>
     </div>
+  );
+}
+
+/** ยอดขายจริงจากบิลที่จ่ายแล้ววันนี้ — ยังไม่มียอดก็ไม่วาดกราฟ */
+function SalesByHour({ hours }: { hours: HourlySales[] }) {
+  if (hours.length === 0) return null;
+  const max = Math.max(...hours.map((hour) => hour.total));
+  const peak = hours.find((hour) => hour.total === max)!;
+  return (
+    <section className="panel p-4" aria-label="ยอดขายวันนี้รายชั่วโมง">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="panel-title">ยอดขายวันนี้รายชั่วโมง</h2>
+        <p className="text-sm text-[var(--ink-2)]">
+          สูงสุด {peak.label} น. ฿{fmt(max)}
+        </p>
+      </div>
+      <ol className="flex h-36 items-end gap-1">
+        {hours.map((hour, i) => (
+          <li
+            key={i}
+            className="flex h-full min-w-0 max-w-16 flex-1 flex-col justify-end"
+            title={`${hour.label} น. ฿${fmt(hour.total)}`}
+          >
+            <span className="sr-only">
+              {hour.label} น. ฿{fmt(hour.total)}
+            </span>
+            <span
+              aria-hidden="true"
+              className="rounded-t bg-[var(--tenant-primary)]"
+              style={{ height: `${(hour.total / max) * 100}%` }}
+            />
+            <span aria-hidden="true" className="mt-1 h-4 text-center text-[11px] tabular-nums text-[var(--ink-2)]">
+              {hours.length <= 8 || i % Math.ceil(hours.length / 8) === 0 ? hour.label.slice(0, 2) : ""}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 

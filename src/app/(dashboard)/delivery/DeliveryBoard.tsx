@@ -160,9 +160,7 @@ function OrderCard({
               type="button"
               disabled={pending}
               onClick={() => run(a.next)}
-              className={`rounded px-3 py-1.5 text-xs font-medium text-white disabled:opacity-40 ${
-                a.danger ? "bg-red-500 hover:bg-red-600" : "bg-blue-600 hover:bg-blue-700"
-              }`}
+              className={a.danger ? "btn-danger" : "btn-primary"}
             >
               {pending ? "..." : a.label}
             </button>

@@ -195,6 +195,10 @@ export async function createTrueMoneyManualPending(input: {
         code: PaymentErrorCodes.ALREADY_PAID,
       };
     }
+    if (["CANCELLED", "EXPIRED", "FAILED"].includes(existing.data.status)) {
+      // รายการเดิมปิดไปแล้ว (เช่น เจ้าของกดยกเลิกในหน้าตั้งค่า) — ยืนยันรับเงินไม่ได้อีก ต้องเปิดรายการถัดไป
+      return createTrueMoneyManualPending({ ...input, idempotencyKey: `${reference}:${existing.data.id}` });
+    }
     if (!amountsEqualMajor(existing.data.amount, amount)) {
       return {
         ok: false,

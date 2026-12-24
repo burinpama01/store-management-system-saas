@@ -14,6 +14,9 @@ import { getSalesInsights } from "@/modules/reports/insights-repository";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { CostingHeader, CostingLocked } from "../CostingChrome";
 import { BreakEvenPlanner, type PlannerProduct } from "./BreakEvenPlanner";
+import { pageMetadata } from "@/shared/navigation/page-titles";
+
+export const metadata = pageMetadata("/costing/break-even");
 
 export const dynamic = "force-dynamic";
 
