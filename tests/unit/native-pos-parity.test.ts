@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
   clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(), salesTarget: vi.fn(), logError: vi.fn(), qrPending: vi.fn(),
   displayApprove: vi.fn(), displayList: vi.fn(), displayRevoke: vi.fn(),
-  decide: vi.fn(), cap: vi.fn(), leaveImage: vi.fn(), requestLeave: vi.fn(), cancelLeave: vi.fn(), cancelAdvance: vi.fn(), loadApprovals: vi.fn(), loadMine: vi.fn(), countApprovals: vi.fn(), payroll: vi.fn(),
+  activeToday: vi.fn(), decide: vi.fn(), cap: vi.fn(), leaveImage: vi.fn(), requestLeave: vi.fn(), cancelLeave: vi.fn(), cancelAdvance: vi.fn(), loadApprovals: vi.fn(), loadMine: vi.fn(), countApprovals: vi.fn(), payroll: vi.fn(),
 }));
 vi.mock('@/app/(dashboard)/approvals/actions', () => ({ decideApprovalAction: m.decide, getAdvanceCapAction: m.cap, getLeaveImageAction: m.leaveImage }));
 vi.mock('@/app/(dashboard)/my-leave/actions', () => ({ requestLeaveAction: m.requestLeave, cancelLeaveAction: m.cancelLeave }));
@@ -28,7 +28,8 @@ vi.mock('@/app/api/print/direct-claim/route', () => ({ POST: m.claim }));
 vi.mock('@/app/api/print/direct-result/route', () => ({ POST: m.result }));
 vi.mock('@/modules/stores/repository', () => ({ getReceiptSettings: m.receipt, listStoreTables: m.storeTables, getStore: m.getStore }));
 vi.mock('@/app/(dashboard)/attendance/actions', () => ({ clockInAction: m.clockIn, clockOutAction: m.clockOut, selfBackdatedClockAction: m.backdate, decideBackdateRequestAction: m.decideBackdate }));
-vi.mock('@/modules/attendance/my-view', () => ({ loadMyAttendanceView: m.myView }));
+vi.mock('@/modules/attendance/my-view', async (original) => ({ ...(await original<typeof import('@/modules/attendance/my-view')>()), loadMyAttendanceView: m.myView }));
+vi.mock('@/modules/attendance/repository', async (original) => ({ ...(await original<typeof import('@/modules/attendance/repository')>()), getActiveRecordToday: m.activeToday }));
 vi.mock('@/modules/payments/beam-service', () => ({ getBeamPosOptions: m.beamOptions }));
 vi.mock('@/modules/billing/billing-service', () => ({ getOrganizationBillingState: m.billing }));
 vi.mock('@/modules/billing/types', () => ({ DEFAULT_BILLING_STATE: {}, canUseFeature: (_: unknown, feature: string) => feature !== 'nothing', isExpiringState: () => false }));
@@ -479,7 +480,11 @@ describe('รออนุมัติ + ขอลา (ในแอป)', () => {
 
   it('คำขอของฉัน + ยกเลิกไปที่ตัวยกเลิกของแต่ละเรื่อง', async () => {
     m.loadMine.mockResolvedValue([item]);
-    expect((await call('my-requests', 'GET', undefined, '', clockOnly))?.body).toMatchObject({ today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), requests: [{ id: requestId }] });
+    expect((await call('my-requests', 'GET', undefined, '', clockOnly))?.body).toMatchObject({ today: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), requests: [{ id: requestId }], workingSince: null });
+    // กะที่ยังเปิดอยู่ = ส่งเวลาเข้างานตามเวลาร้านให้แอปเตือน
+    m.activeToday.mockResolvedValue({ clockInAt: '2026-12-24T01:58:00.000Z' });
+    expect((await call('my-requests', 'GET', undefined, '', clockOnly))?.body).toMatchObject({ workingSince: '08:58' });
+    expect(m.activeToday).toHaveBeenLastCalledWith(clockOnly.userId, clockOnly.organizationId, expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
     for (const fn of [m.cancelLeave, m.cancelAdvance, m.decideBackdate]) fn.mockResolvedValue({ error: null });
     for (const kind of ['leave', 'advance', 'backdate']) expect((await call('my-request-cancel', 'POST', { kind, id: requestId }, '', clockOnly))?.status).toBe(200);
     expect(m.cancelLeave).toHaveBeenCalledWith(requestId);

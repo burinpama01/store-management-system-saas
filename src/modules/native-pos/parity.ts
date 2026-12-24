@@ -61,7 +61,8 @@ import { countPendingApprovals, loadApprovals, loadMyRequests } from '@/modules/
 import type { ApprovalItem } from '@/modules/approvals/items';
 import { getAdvancedPayrollAccess } from '@/modules/hr/advanced/store-payroll';
 import { getStoreLocalDate } from '@/modules/attendance/date';
-import { loadMyAttendanceView } from '@/modules/attendance/my-view';
+import { getActiveRecordToday } from '@/modules/attendance/repository';
+import { loadMyAttendanceView, storeClock } from '@/modules/attendance/my-view';
 import { getStore } from '@/modules/stores/repository';
 import { registerPushTokenAction } from '@/app/(dashboard)/push-actions';
 import { deleteOwnDevicePushToken } from '@/modules/notifications/repository';
@@ -1068,8 +1069,9 @@ export async function nativeParity(operation: string, method: string, url: URL, 
     case 'my-requests': {
       const target = await approvalScope(scope);
       if (!target) return fail('โหลดข้อมูลร้านไม่สำเร็จ', 502);
-      const requests = await loadMyRequests(target);
-      return ok({ today: getStoreLocalDate(target.timezone), requests: requests.map(approvalDto) } satisfies NativeMyRequests);
+      const today = getStoreLocalDate(target.timezone);
+      const [requests, active] = await Promise.all([loadMyRequests(target), getActiveRecordToday(scope.userId, scope.organizationId, today)]);
+      return ok({ today, requests: requests.map(approvalDto), workingSince: active ? storeClock(active.clockInAt, target.timezone) : null } satisfies NativeMyRequests);
     }
     case 'my-request-cancel': {
       const parsed = z.object({ kind: approvalKind, id }).strict().safeParse(body);

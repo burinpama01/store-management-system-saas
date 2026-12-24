@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import type { NativeApprovalItem, NativeMyRequests } from '../../../src/modules/native-pos/parity-contracts';
-import { LEAVE_TYPES, MAX_LEAVE_IMAGE_BASE64, STATE_LABEL, canPickLeaveDate, canShowMonth, leaveDays, monthTh, pickLeaveDate, shiftMonth, type LeaveRange, type LeaveType } from './domain/approvals';
+import { LEAVE_TYPES, MAX_LEAVE_IMAGE_BASE64, STATE_LABEL, canPickLeaveDate, canShowMonth, leaveDays, monthTh, pickLeaveDate, shiftMonth, workingTodayWarning, type LeaveRange, type LeaveType } from './domain/approvals';
 import { WEEKDAYS_TH, dateTh, monthGrid } from './domain/attendance';
 import { STATE_COLOR } from './Approvals';
 import { Btn, ui } from './ParityUi';
@@ -41,6 +41,7 @@ export function MyLeave({ request, busy, perform }: Props) {
   if (!data || !range || !month) return <View style={{ gap: 14 }}><Text style={ui.title}>ขอลา</Text>{message ? <><Text accessibilityRole="alert" style={ui.error}>{message.text}</Text><Btn secondary label="ลองใหม่" disabled={busy} onPress={() => void act(async () => { await load(); })} /></> : <Text style={ui.muted}>กำลังโหลด…</Text>}</View>;
 
   const days = leaveDays(range.from, range.to);
+  const working = workingTodayWarning(range, data.today, data.workingSince);
   const attach = async () => {
     setMessage(null);
     try {
@@ -77,6 +78,7 @@ export function MyLeave({ request, busy, perform }: Props) {
       })}</View>)}
       <Text style={ui.bold}>{range.from === range.to ? dateTh(range.from) : `${dateTh(range.from)} – ${dateTh(range.to)}`} รวม {days} วัน</Text>
       <Text style={ui.small}>{range.open ? 'ลาหลายวัน แตะวันสุดท้ายต่อได้เลย' : 'แตะวันแรก แล้วแตะวันสุดท้าย (ไม่เกิน 31 วัน)'}</Text>
+      {working && <Text accessibilityLiveRegion="polite" style={st.warning}>{working}</Text>}
       <TextInput accessibilityLabel="เหตุผล" placeholder="เหตุผล (ไม่บังคับ)" placeholderTextColor={theme.muted} maxLength={200} value={reason} onChangeText={setReason} style={ui.input} />
       {image ? <View style={ui.rowBetween}><Image accessibilityLabel="รูปที่แนบ" source={{ uri: image.uri }} style={st.thumb} /><Btn secondary danger label="เอารูปออก" disabled={busy} onPress={() => setImage(null)} /></View> : <Btn secondary label="แนบรูป เช่น ใบรับรองแพทย์" disabled={busy} onPress={() => void attach()} />}
       <Text style={ui.small}>รูปไม่บังคับ เห็นเฉพาะคุณกับผู้อนุมัติ</Text>
@@ -97,5 +99,6 @@ const st = StyleSheet.create({
   type: { flex: 1, minHeight: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.soft }, on: { backgroundColor: theme.primary },
   week: { flexDirection: 'row', gap: 4 }, cell: { flex: 1, alignItems: 'center', justifyContent: 'center' }, head: { color: theme.muted, fontSize: 12, textAlign: 'center' },
   day: { minHeight: 44, borderRadius: 10, backgroundColor: '#f8f4ee' }, today: { borderWidth: 2, borderColor: theme.primary },
+  warning: { color: '#5e3d00', backgroundColor: '#fff3d6', padding: 12, borderRadius: 10, lineHeight: 22 },
   thumb: { width: 72, height: 72, borderRadius: 10 }, request: { flexDirection: 'row', gap: 10, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 10 },
 });

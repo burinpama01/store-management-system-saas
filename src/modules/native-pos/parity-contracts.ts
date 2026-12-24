@@ -79,7 +79,12 @@ export interface NativeApprovalItem {
 export interface NativeApprovals { pending: NativeApprovalItem[]; done: NativeApprovalItem[]; errors: string[]; kinds: Array<NativeApprovalItem['kind']> }
 export interface NativeApprovalsCount { pending: number }
 export interface NativeAdvanceCap { availableSatang: number | null; cashShort: boolean }
-export interface NativeMyRequests { today: string; requests: NativeApprovalItem[] }
+export interface NativeMyRequests {
+  today: string;
+  requests: NativeApprovalItem[];
+  /** เวลาเข้างานวันนี้ (HH:mm ตามเวลาร้าน) เมื่อยังไม่ได้กดออกงาน — เซิร์ฟเวอร์รุ่นเก่าไม่ส่งมา */
+  workingSince?: string | null;
+}
 
 export interface NativePromptPayQr { imageUri: string; totalSatang: number }
 
