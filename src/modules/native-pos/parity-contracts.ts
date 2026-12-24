@@ -1,6 +1,8 @@
 // สัญญาข้อมูลระหว่างแอป StoreOS POS (native) กับ mobile API — ฟีเจอร์เทียบเว็บ v2 (N1–N5)
 // ตัวเลขเงินเป็นสตางค์ (จำนวนเต็ม) ทั้งหมด
 
+import type { NativeDeliveryApp } from './contracts';
+
 /** สวิตช์ฟีเจอร์ของร้านนี้ (คิดที่เซิร์ฟเวอร์ตามแพ็กเกจ/สิทธิ์/การตั้งค่า เหมือนหน้า POS เว็บ) */
 export interface NativeParityConfig {
   promptpay: boolean;
@@ -32,6 +34,8 @@ export interface NativeParityConfig {
   appUpdateAndroid?: NativeAppUpdate;
   /** หัว/ท้ายใบเสร็จจากตั้งค่าใบเสร็จของร้าน (เหมือนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   receipt?: NativeReceiptHeader;
+  /** ปุ่มหักค่า GP แอปเดลิเวอรีที่ร้านตั้งไว้ (ว่าง = ไม่มีปุ่ม หรือผู้ใช้ไม่มีสิทธิ์ลดราคา); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  deliveryApps?: NativeDeliveryApp[];
 }
 
 export interface NativeAppUpdate {

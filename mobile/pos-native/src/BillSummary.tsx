@@ -9,11 +9,11 @@ const money = (n: number) => `฿${(n / 100).toLocaleString('th-TH', { minimumFr
  * ยอดสรุปท้ายบิลแบบเว็บ วางติดกับยอดสุทธิ: ยอดรวม → ส่วนลดท้ายบิล → คูปอง → ยอดสุทธิ (ตัวใหญ่)
  * แสดงบรรทัดส่วนลด/คูปองเฉพาะเมื่อมี เพื่อให้เห็นชัดว่าบิลนี้ลดไปเท่าไหร่
  */
-export function BillSummary({ summary, totalLabel = 'ยอดสุทธิ', large = false }: { summary: Summary; totalLabel?: string; large?: boolean }) {
+export function BillSummary({ summary, totalLabel = 'ยอดสุทธิ', discountLabel = 'ส่วนลดท้ายบิล', large = false }: { summary: Summary; totalLabel?: string; discountLabel?: string; large?: boolean }) {
   const hasDiscount = summary.manualDiscountSatang > 0 || !!summary.couponCode;
   return <View style={s.box}>
     {hasDiscount ? <View style={s.row}><Text style={s.label}>ยอดรวม</Text><Text style={s.value}>{money(summary.subtotalSatang)}</Text></View> : null}
-    {summary.manualDiscountSatang > 0 ? <View style={s.row}><Text style={s.discount}>ส่วนลดท้ายบิล</Text><Text style={s.discount}>-{money(summary.manualDiscountSatang)}</Text></View> : null}
+    {summary.manualDiscountSatang > 0 ? <View style={s.row}><Text style={s.discount}>{discountLabel}</Text><Text style={s.discount}>-{money(summary.manualDiscountSatang)}</Text></View> : null}
     {summary.couponCode ? <View style={s.row}><Text style={s.discount}>คูปอง {summary.couponCode}</Text><Text style={s.discount}>{summary.couponDiscountSatang === null ? 'ตรวจตอนรับชำระ' : `-${money(summary.couponDiscountSatang)}`}</Text></View> : null}
     <View style={[s.row, hasDiscount && s.totalRow]}>
       <Text style={s.totalLabel}>{totalLabel}</Text>

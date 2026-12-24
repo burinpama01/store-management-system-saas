@@ -41,10 +41,10 @@ describe("POS เต็มจอ — ไม่มีการเลื่อน�
     expect(tileButton).toBeGreaterThan(scrollClose);
   });
 
-  it("shell เป็นคอลัมน์เต็มความสูง แถบหัวแถวเดียวคงที่", () => {
+  it("shell เป็นคอลัมน์เต็มความสูง แถบหัวไม่ยืด และขึ้นแถวใหม่ได้เมื่อปุ่มไม่พอที่", () => {
     expect(workspace).toContain('className="unified-pos-workspace flex h-full min-h-0 min-w-0 flex-col overflow-hidden"');
     expect(workspace).toContain(
-      'className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 px-2 py-1 sm:flex-nowrap"',
+      'className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 px-2 py-1"',
     );
   });
 
@@ -132,7 +132,7 @@ describe("POS เต็มจอ — ไม่มีการเลื่อน�
     expect(voice).toContain("sm:min-h-11 sm:min-w-11");
     // justify-end + overflow-x-auto ดันส่วนที่ล้นไปทางซ้ายซึ่งเลื่อนไปหาไม่ได้
     expect(workspace).toContain(
-      'className="flex min-w-0 flex-1 basis-[200px] items-center gap-2 overflow-x-auto sm:ml-auto sm:basis-0 sm:justify-end"',
+      'className="flex min-w-0 flex-1 basis-[200px] items-center gap-2 overflow-x-auto sm:ml-auto sm:max-w-full sm:flex-none"',
     );
   });
 

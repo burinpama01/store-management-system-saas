@@ -1,3 +1,5 @@
+import type { DeliveryGpSummary } from "@/modules/delivery-apps/repository";
+
 export interface SalesSummary {
   dateFrom: string;
   dateTo: string;
@@ -55,6 +57,8 @@ export interface ReportData {
   paymentMethods: PaymentMethodSummary[];
   topProducts: TopProduct[];
   dailySales: DailySales[];
+  /** บิลที่กดปุ่มหักค่า GP แอปเดลิเวอรี แยกตามแอป (ยอดหลังหักอยู่ในยอดขายรวมแล้ว) */
+  deliveryGp: DeliveryGpSummary[];
 }
 
 export interface DashboardData {

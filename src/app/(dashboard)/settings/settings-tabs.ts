@@ -19,6 +19,7 @@ export function buildSettingsTabs(
   if (resolved.can("settings.manage_store")) {
     tabs.push(
       { href: "/settings/tables", label: "โต๊ะ & QR" },
+      { href: "/settings/delivery-apps", label: "แอปเดลิเวอรี (GP)" },
       { href: "/settings/kitchen", label: "Kitchen" },
       { href: "/settings/voice", label: "สั่งงานด้วยเสียง" },
       { href: "/settings/buffet", label: "บุฟเฟต์" },
