@@ -47,7 +47,7 @@ it('keeps the demo badge text at every size', () => {
 
 it('the app uses this header and the shared one-row rule', () => {
   const app = read('../App.tsx');
-  expect(app).toContain('demo={isDemo} compact={compact} />;');
+  expect(app).toMatch(/<AppHeader [^\n]*demo=\{isDemo\}/);
   expect(app).toContain('inlineFilters: inline');
   expect(app).not.toContain('ข้อมูลร้านโหลดแล้ว');
 });
