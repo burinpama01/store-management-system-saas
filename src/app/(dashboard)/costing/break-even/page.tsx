@@ -7,8 +7,8 @@ import {
   loadActualFixedCosts,
   loadLatestPayroll,
 } from "@/modules/costing/break-even-repository";
-import { plateIngredientCost } from "@/modules/costing/math";
 import { loadCostingWorkspace } from "@/modules/costing/repository";
+import { soldUnitCost, typicalPlate } from "@/modules/costing/typical-options";
 import { bangkokToday } from "@/modules/reports/insights";
 import { getSalesInsights } from "@/modules/reports/insights-repository";
 import { logSystemEvent } from "@/modules/system/event-log";
@@ -65,23 +65,23 @@ export default async function BreakEvenPage() {
 
   const ingredientsById = new Map(data.ingredients.map((i) => [i.id, i]));
   const packagingBy = new Map(data.productSettings.map((s) => [s.productId, s.packagingCost]));
-  const unitCostOf = (productId: string): number | null => {
-    const ingredient = plateIngredientCost(data.recipeLines, ingredientsById, productId, null);
-    return ingredient === null ? null : ingredient + (packagingBy.get(productId) ?? 0);
-  };
+  // ราคาและต้นทุนของตัวเลือกเริ่มต้น (เนื้อ/นม/ความหวานที่ผูกไว้ใต้ตัวเลือกต้องถูกนับด้วย)
+  const products: PlannerProduct[] = (productsRes.data ?? []).map((product) => {
+    const plate = typicalPlate(product, data.recipeLines, ingredientsById);
+    return {
+      id: product.id,
+      name: product.name,
+      price: plate.price,
+      unitCost: plate.ingredientCost === null ? null : plate.ingredientCost + (packagingBy.get(product.id) ?? 0),
+    };
+  });
+  const unitCostBy = new Map(products.map((p) => [p.id, p.unitCost]));
 
   // สัดส่วนเมนูที่ขายจริง 30 วัน (ราคาเฉลี่ยจริง = ยอดก่อนส่วนลดท้ายบิล ÷ จำนวน)
   const mix: MixRow[] = (insights.data?.products ?? []).flatMap((p) => {
     if (!p.productId || !(p.qty > 0)) return [];
-    return [{ productId: p.productId, name: p.name, qty: p.qty, price: p.revenue / p.qty, unitCost: unitCostOf(p.productId) }];
+    return [{ productId: p.productId, name: p.name, qty: p.qty, price: p.revenue / p.qty, unitCost: soldUnitCost(p, unitCostBy.get(p.productId) ?? null) }];
   });
-
-  const products: PlannerProduct[] = (productsRes.data ?? []).map((product) => ({
-    id: product.id,
-    name: product.name,
-    price: product.basePrice,
-    unitCost: unitCostOf(product.id),
-  }));
 
   return (
     <section className="page-shell max-w-5xl space-y-5">

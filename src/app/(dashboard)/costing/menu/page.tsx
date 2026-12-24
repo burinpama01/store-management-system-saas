@@ -33,7 +33,9 @@ export default async function CostingMenuPage() {
       .map((g) => ({
         id: g.id,
         name: g.name,
-        options: g.options.map((o) => ({ id: o.id, name: o.name, priceAdjustment: o.priceAdjustment })),
+        isRequired: g.isRequired,
+        minSelections: g.minSelections,
+        options: g.options.map((o) => ({ id: o.id, name: o.name, priceAdjustment: o.priceAdjustment, isDefault: o.isDefault })),
       })),
   }));
   const storeTemplate = effectiveAllocation(data.templates, null);

@@ -251,6 +251,11 @@ export function BreakEvenPlanner(props: Props) {
           </label>
         </div>
         <div className="mt-2">{answer}</div>
+        <p className="mt-2 text-xs text-[var(--muted)]">
+          {basis === "mix"
+            ? `ต้นทุนวัตถุดิบเฉลี่ยจากที่บันทึกตอนขาย ${props.windowDays} วัน ตามตัวเลือกที่ลูกค้าสั่ง · เมนูที่บันทึกไม่ครบใช้สูตรปัจจุบันของตัวเลือกเริ่มต้น`
+            : "คิดจากราคาและสูตรปัจจุบันของตัวเลือกเริ่มต้น"}
+        </p>
       </section>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
