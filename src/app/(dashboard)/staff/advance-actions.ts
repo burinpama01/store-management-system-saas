@@ -9,7 +9,7 @@ import { requirePermission } from "@/modules/auth/guards";
 import { getCurrentUser, getUserStores, resolveCurrentStore } from "@/modules/auth/session";
 import { listStoreMemberships } from "@/modules/settings/repository";
 import { logSystemEvent } from "@/modules/system/event-log";
-import { getAdvanceAvailability } from "@/modules/hr/advanced/salary-advance-service";
+import { getAdvanceAvailability, listAdvanceSummaries, type EmployeeAdvanceSummary } from "@/modules/hr/advanced/salary-advance-service";
 import { getAdvancedPayrollAccess } from "@/modules/hr/advanced/store-payroll";
 import {
   getCashOnHand,
@@ -34,6 +34,29 @@ async function context() {
   const access = await getAdvancedPayrollAccess(ctx.organizationId, ctx.storeId);
   if (!access.entitled || !access.settings.switches.salaryAdvance) throw new Error("ต้องเปิด \"พนักงานเบิกเงินล่วงหน้า\" ก่อน");
   return { user, ctx };
+}
+
+/** ตารางสรุปการเบิกรายคน (เจ้าของ/ผู้จัดการ) — โหลดเมื่อเปิดแท็บเงินเดือน ไม่หน่วงหน้า /staff */
+export async function getAdvanceSummariesAction(): Promise<{ maxPercent: number; rows: EmployeeAdvanceSummary[]; error: string | null }> {
+  try {
+    const { user, ctx } = await context();
+    try {
+      return { ...(await listAdvanceSummaries({ organizationId: ctx.organizationId, storeId: ctx.storeId })), error: null };
+    } catch (e) {
+      await logSystemEvent({
+        level: "error",
+        source: "hr.salary-advance",
+        action: "getAdvanceSummariesAction",
+        message: `คำนวณสรุปการเบิกรายคนไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`,
+        organizationId: ctx.organizationId,
+        storeId: ctx.storeId,
+        actorUserId: user.id,
+      }).catch(() => undefined);
+      return { maxPercent: 100, rows: [], error: "คำนวณสรุปการเบิกไม่สำเร็จ ลองใหม่อีกครั้ง" };
+    }
+  } catch (e) {
+    return { maxPercent: 100, rows: [], error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };
+  }
 }
 
 function done() {
