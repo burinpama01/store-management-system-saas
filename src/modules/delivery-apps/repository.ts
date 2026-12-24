@@ -182,6 +182,8 @@ export interface DeliveryGpSummary {
   appId: string;
   appName: string;
   orderCount: number;
+  /** ส่วนลดรายสินค้าที่ลดไปก่อนคิด GP — grossAmount หักยอดนี้ออกแล้ว */
+  itemDiscountAmount: number;
   grossAmount: number;
   gpAmount: number;
   netAmount: number;
@@ -193,14 +195,51 @@ export interface DeliveryGpSummary {
   appTransferAmount: number;
 }
 
+const REPORT_PAGE_SIZE = 1000;
+
+const gpKey = (appId: unknown, appName: unknown) => `${String(appId)}:${String(appName)}`;
+
+/** ส่วนลดรายสินค้าในบิลแอปที่จ่ายแล้ว รวมต่อแอป (สตางค์) — ไม่นับรายการที่ยกเลิก */
+async function sumItemDiscounts(supabase: LooseClient, storeId: string, from: string, toExclusive: string): Promise<Map<string, number>> {
+  const totals = new Map<string, number>();
+  for (let offset = 0; ; offset += REPORT_PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("order_items")
+      .select("discount_amount, orders!inner(store_id, status, paid_at, order_delivery_gp!inner(delivery_app_id, app_name))")
+      .eq("orders.store_id", storeId)
+      .eq("orders.status", "paid")
+      .gte("orders.paid_at", from)
+      .lt("orders.paid_at", toExclusive)
+      .eq("voided", false)
+      .gt("discount_amount", 0)
+      .order("id")
+      .range(offset, offset + REPORT_PAGE_SIZE - 1);
+    if (error) throw new Error(`Unable to load delivery GP item discounts (${error.code}: ${error.message})`);
+    const rows = (data ?? []) as unknown as {
+      discount_amount: number | string;
+      orders: { order_delivery_gp: { delivery_app_id: string; app_name: string } };
+    }[];
+    for (const row of rows) {
+      const gp = row.orders.order_delivery_gp;
+      const key = gpKey(gp.delivery_app_id, gp.app_name);
+      totals.set(key, (totals.get(key) ?? 0) + Math.round(Number(row.discount_amount) * 100));
+    }
+    if (rows.length < REPORT_PAGE_SIZE) return totals;
+  }
+}
+
 export async function getDeliveryGpReport(storeId: string, from: string, toExclusive: string): Promise<DeliveryGpSummary[]> {
   const supabase = (await createSupabaseServerClient()) as unknown as LooseClient;
   const { data, error } = await supabase.rpc("report_delivery_gp", { p_store_id: storeId, p_from: from, p_to: toExclusive });
   if (error) throw new Error(`Unable to load delivery GP report (${error.code}: ${error.message})`);
-  return ((data ?? []) as Record<string, unknown>[]).map((row) => ({
+  const rows = (data ?? []) as Record<string, unknown>[];
+  if (rows.length === 0) return [];
+  const itemDiscounts = await sumItemDiscounts(supabase, storeId, from, toExclusive);
+  return rows.map((row) => ({
     appId: String(row.delivery_app_id),
     appName: String(row.app_name),
     orderCount: Number(row.order_count),
+    itemDiscountAmount: (itemDiscounts.get(gpKey(row.delivery_app_id, row.app_name)) ?? 0) / 100,
     grossAmount: Number(row.gross_amount),
     gpAmount: Number(row.gp_amount),
     netAmount: Number(row.net_amount),
