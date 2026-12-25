@@ -356,11 +356,18 @@ export async function downloadEvidenceImage(storagePath: string): Promise<Uint8A
   return new Uint8Array(await data.arrayBuffer());
 }
 
-/** สวิตช์แนบบิลในรายจ่าย (v6) — อ่านไม่ได้ = ปิด */
-export async function isExpenseBillsEnabled(storeId: string): Promise<boolean> {
-  const service: LooseClient = await createSupabaseServiceClient();
-  const { data, error } = await service.from("stores").select("expense_bills_enabled").eq("id", storeId).maybeSingle();
-  return !error && data?.expense_bills_enabled === true;
+/**
+ * สวิตช์แนบบิลในรายจ่าย (v6) — null = อ่านไม่สำเร็จ ห้ามถือว่าปิด
+ * (ถือว่าปิด = รายจ่ายวัตถุดิบลงตรงได้ แล้วเงินถูกตัดซ้ำเมื่อส่งบิลเดิมภายหลัง)
+ */
+export async function readExpenseBillsEnabled(storeId: string): Promise<boolean | null> {
+  try {
+    const service: LooseClient = await createSupabaseServiceClient();
+    const { data, error } = await service.from("stores").select("expense_bills_enabled").eq("id", storeId).maybeSingle();
+    return !error && typeof data?.expense_bills_enabled === "boolean" ? data.expense_bills_enabled : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function setExpenseBillsEnabled(storeId: string, enabled: boolean): Promise<Result<boolean>> {

@@ -20,13 +20,14 @@ import { BILL_SCAN_MAX_OUTPUT_TOKENS, buildScannedDraft, type ScannedBillDraft }
 import { extractBillFromImage } from "@/modules/purchasing/bill-scan-ai";
 import { getInventoryAccess } from "@/modules/inventory/access";
 import { getPurchaseSubmitAccess } from "@/modules/purchasing/access";
+import { EXPENSE_BILLS_UNREADABLE } from "@/modules/purchasing/access-policy";
 import {
   approvePurchaseBill,
   downloadEvidenceImage,
   findPossibleDuplicates,
   fixPurchaseBillLine,
   getVisibleEvidenceImage,
-  isExpenseBillsEnabled,
+  readExpenseBillsEnabled,
   loadPriceContext,
   loadScanContext,
   payPurchaseBill,
@@ -82,7 +83,9 @@ function revalidateAll() {
 async function editor() {
   const access = await getInventoryAccess();
   if (!access.decision.allowed) return { error: access.decision.message } as const;
-  if (!access.decision.enabled && !(await isExpenseBillsEnabled(access.ctx.storeId))) {
+  const expenseBills = access.decision.enabled ? true : await readExpenseBillsEnabled(access.ctx.storeId);
+  if (expenseBills === null) return { error: EXPENSE_BILLS_UNREADABLE } as const;
+  if (!expenseBills) {
     return { error: "สาขานี้ยังไม่ได้เปิดแนบบิลในรายจ่ายหรือคลังวัตถุดิบ — เจ้าของเปิดได้ที่หน้าบิลซื้อ" } as const;
   }
   if (!access.decision.canEdit) return { error: "ต้องมีสิทธิ์จัดการเมนูจึงจะบันทึกบิลซื้อได้" } as const;

@@ -12,16 +12,19 @@ export const PURCHASE_OWNER_ROLES = ["super_admin", "owner"] as const;
 export const isPurchaseManager = (role: string) => (PURCHASE_MANAGER_ROLES as readonly string[]).includes(role);
 export const isPurchaseOwner = (role: string) => (PURCHASE_OWNER_ROLES as readonly string[]).includes(role);
 
+export const EXPENSE_BILLS_UNREADABLE = "อ่านการตั้งค่าแนบบิลไม่สำเร็จ — ลองใหม่อีกครั้ง";
+
 export type PurchaseSubmitDecision = { allowed: true; isManager: boolean; isOwner: boolean; stockOn: boolean; expenseMode: boolean } | { allowed: false; message: string };
 
 export function decidePurchaseSubmit(input: {
   hasStockManagement: boolean;
   inventoryEnabled: boolean;
-  /** โหมดแนบบิลจากรายจ่าย (v6): อัปเดตราคาได้โดยไม่ต้องเปิดนับสต็อก */
-  expenseBillsEnabled: boolean;
+  /** โหมดแนบบิลจากรายจ่าย (v6): อัปเดตราคาได้โดยไม่ต้องเปิดนับสต็อก · null = อ่านสวิตช์ไม่สำเร็จ */
+  expenseBillsEnabled: boolean | null;
   role: string;
 }): PurchaseSubmitDecision {
   if (!input.hasStockManagement) return { allowed: false, message: "การส่งบิลซื้ออยู่ในแพ็กเกจที่มีระบบสต็อก" };
+  if (input.expenseBillsEnabled === null) return { allowed: false, message: EXPENSE_BILLS_UNREADABLE };
   if (!input.inventoryEnabled && !input.expenseBillsEnabled) {
     return { allowed: false, message: "สาขานี้ยังไม่ได้เปิดแนบบิลในรายจ่ายหรือคลังวัตถุดิบ — เจ้าของเปิดได้ที่ ต้นทุน → บิลซื้อ" };
   }
