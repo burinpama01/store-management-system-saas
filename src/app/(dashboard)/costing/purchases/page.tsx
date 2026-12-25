@@ -1,6 +1,7 @@
 import { getInventoryAccess } from "@/modules/inventory/access";
 import { listInventoryItems, listSuppliers } from "@/modules/inventory/repository";
-import { isExpenseBillsEnabled, listExpenseCategories, listPurchaseBills, loadRememberedLines } from "@/modules/purchasing/repository";
+import { EXPENSE_BILLS_UNREADABLE } from "@/modules/purchasing/access-policy";
+import { listExpenseCategories, listPurchaseBills, loadRememberedLines, readExpenseBillsEnabled } from "@/modules/purchasing/repository";
 import { CostingHeader, CostingLocked } from "../CostingChrome";
 import { getStoreTaxProfile } from "@/modules/tax/repository";
 import { ExpenseBillsSwitch } from "./ExpenseBillsSwitch";
@@ -22,10 +23,11 @@ export default async function CostingPurchasesPage() {
     listExpenseCategories(ctx.storeId),
     loadRememberedLines(ctx.storeId),
     getStoreTaxProfile(ctx.storeId),
-    isExpenseBillsEnabled(ctx.storeId),
+    readExpenseBillsEnabled(ctx.storeId),
   ]);
   const error = billsRes.error ?? itemsRes.error ?? suppliersRes.error ?? categoriesRes.error ?? rememberedRes.error ?? taxRes.error;
   if (error) return <CostingLocked message={error} />;
+  if (expenseMode === null) return <CostingLocked message={EXPENSE_BILLS_UNREADABLE} />;
 
   return (
     <section className="page-shell max-w-5xl space-y-5">

@@ -16,7 +16,7 @@ export type Environment = "development" | "test" | "production";
 export type Risk = "read" | "safe_write" | "sensitive" | "critical";
 export type ErrorCode = "INVALID_REQUEST" | "UNKNOWN_TOOL" | "INVALID_ARGS" | "PERMISSION_DENIED" | "FEATURE_DISABLED" | "MUTATIONS_DISABLED" | "RISK_BLOCKED" | "CONTEXT_UNAVAILABLE" | "DURABLE_STORAGE_REQUIRED" | "IDEMPOTENCY_CONFLICT" | "IDEMPOTENCY_PENDING" | "CAPACITY_EXCEEDED" | "EXECUTION_FAILED"
   // P1 — ชั้นยืนยัน
-  | "PROPOSAL_UNAVAILABLE" | "PROPOSAL_NOT_FOUND" | "PROPOSAL_STALE" | "PREREQUISITE_REQUIRED";
+  | "SETTING_UNAVAILABLE" | "PROPOSAL_UNAVAILABLE" | "PROPOSAL_NOT_FOUND" | "PROPOSAL_STALE" | "PREREQUISITE_REQUIRED";
 
 /** การ์ดยืนยันที่ส่งกลับให้ผู้ใช้ดูก่อนลงมือ — ยังไม่มีอะไรถูกเขียน ณ จุดนี้ */
 export interface ProposalView extends ProposalDraft {
@@ -173,6 +173,9 @@ function canonical(value: unknown): string {
   return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(",")}}`;
 }
 export const fail = (code: ErrorCode): Result => ({ ok: false, code });
+
+/** tool อ่านการตั้งค่าที่ต้องใช้ตัดสินไม่สำเร็จ และยังไม่ได้เขียนอะไร — ผู้ใช้สั่งใหม่ได้ */
+export class SettingUnavailableError extends Error {}
 
 /** ขอบเขตโควตาของแต่ละ claim — store แยก ledger ตาม scope และใช้ expiresAt หา entry ที่ evict ได้ */
 export interface IdempotencyClaimMeta {
@@ -430,7 +433,7 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
           const raw = await tool.execute(executeArgs, ctx, cartBinding, confirmedAnswers);
           const output = tool.result.safeParse(raw);
           return output.success ? { ok: true, data: structuredClone(output.data) } : fail("EXECUTION_FAILED");
-        } catch { return fail("EXECUTION_FAILED"); }
+        } catch (error) { return fail(error instanceof SettingUnavailableError ? "SETTING_UNAVAILABLE" : "EXECUTION_FAILED"); }
       });
       return audit(result, { proposalId: confirmedProposalId, confirmed: confirmedProposalId !== undefined });
     } catch { return audit(fail("CONTEXT_UNAVAILABLE")); }
