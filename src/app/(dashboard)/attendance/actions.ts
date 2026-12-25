@@ -45,6 +45,7 @@ import {
 import { buildDailySummaryMessage } from "@/modules/reports/daily-summary";
 import { logActionError, logSystemEvent } from "@/modules/system/event-log";
 import { decideBackdateRequest, submitBackdateRequest } from "@/modules/attendance/backdate-requests";
+import { pushPayrollNotification } from "@/modules/hr/advanced/notify";
 import { loadAttendanceGpsPolicy } from "@/modules/attendance/gps-policy-loader";
 import { getStore } from "@/modules/stores/repository";
 import { checkClockOutChecklistGate } from "@/modules/operations/clock-out-gate";
@@ -778,6 +779,19 @@ export async function decideBackdateRequestAction(
       context: { requestId, employee: result.data?.employeeName ?? null, date: result.data?.date ?? null, error: result.rawError ?? result.error },
     });
     if (result.error) return { error: result.error };
+    // แจ้งผลถึงพนักงานเจ้าของคำขอ (ยกเลิกเอง/ผู้อนุมัติเป็นเจ้าของคำขอ = รู้ผลอยู่แล้ว) — ส่งไม่ถึงต้องไม่ทำให้การอนุมัติล้ม
+    if (action !== "cancel" && result.data && result.data.userId !== user.id) {
+      const cleanNote = note?.trim().slice(0, 200);
+      await pushPayrollNotification({
+        organizationId: ctx.organizationId,
+        storeId: result.data.storeId,
+        userIds: [result.data.userId],
+        kind: action === "approve" ? "backdate_approved" : "backdate_rejected",
+        dedupeKey: requestId,
+        title: action === "approve" ? "อนุมัติคำขอลงเวลาย้อนหลังแล้ว" : "คำขอลงเวลาย้อนหลังไม่ได้รับอนุมัติ",
+        message: `วันที่ ${result.data.date}${action === "reject" && cleanNote ? ` · ${cleanNote}` : ""}`,
+      }).catch(() => undefined);
+    }
     if (action === "approve") revalidateAttendancePayrollPaths();
     else revalidatePath("/attendance", "page");
     return { error: null };

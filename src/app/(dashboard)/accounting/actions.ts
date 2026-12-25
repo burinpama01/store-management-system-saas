@@ -131,7 +131,7 @@ export async function createTransactionAction(
     if (category.type !== type) return { error: "ประเภทไม่ตรงกับหมวดหมู่" };
     if (type === "expense") {
       const blocked = await ingredientExpenseBlock(ctx, category.name);
-      if (blocked) return { error: blocked };
+      if (blocked) return { error: blocked.message };
     }
 
     const txRes = await createTransaction({

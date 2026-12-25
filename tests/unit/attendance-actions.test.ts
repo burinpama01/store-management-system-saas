@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   logSystemEvent: vi.fn(),
   logActionError: vi.fn(),
   revalidatePath: vi.fn(),
+  decideBackdateRequest: vi.fn(),
+  pushPayrollNotification: vi.fn(),
 }));
 
 vi.mock("next/cache", () => ({
@@ -102,6 +104,15 @@ vi.mock("@/modules/operations/clock-out-gate", () => ({
 vi.mock("@/modules/system/event-log", () => ({
   logSystemEvent: mocks.logSystemEvent,
   logActionError: mocks.logActionError,
+}));
+
+vi.mock("@/modules/attendance/backdate-requests", () => ({
+  decideBackdateRequest: mocks.decideBackdateRequest,
+  submitBackdateRequest: vi.fn(),
+}));
+
+vi.mock("@/modules/hr/advanced/notify", () => ({
+  pushPayrollNotification: mocks.pushPayrollNotification,
 }));
 
 function fd(values: Record<string, string>) {
@@ -689,5 +700,55 @@ describe("attendance manager actions", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("แจ้งผลคำขอลงเวลาย้อนหลังถึงพนักงาน", () => {
+    const REQUEST_ID = "44444444-4444-4444-8444-444444444444";
+    beforeEach(() => {
+      mocks.decideBackdateRequest.mockResolvedValue({
+        data: { id: REQUEST_ID, storeId: "store-1", userId: USER_ID, employeeName: "staff", date: "2026-12-20" },
+        error: null,
+      });
+      mocks.pushPayrollNotification.mockResolvedValue({ sent: 1, devices: 1 });
+    });
+
+    it("อนุมัติ → แจ้งเฉพาะเจ้าของคำขอ", async () => {
+      const { decideBackdateRequestAction } = await import("@/app/(dashboard)/attendance/actions");
+      expect(await decideBackdateRequestAction(REQUEST_ID, "approve")).toEqual({ error: null });
+      expect(mocks.pushPayrollNotification).toHaveBeenCalledTimes(1);
+      expect(mocks.pushPayrollNotification).toHaveBeenCalledWith({
+        organizationId: "org-1",
+        storeId: "store-1",
+        userIds: [USER_ID],
+        kind: "backdate_approved",
+        dedupeKey: REQUEST_ID,
+        title: "อนุมัติคำขอลงเวลาย้อนหลังแล้ว",
+        message: "วันที่ 2026-12-20",
+      });
+    });
+
+    it("ปฏิเสธ → แจ้งพร้อมเหตุผล", async () => {
+      const { decideBackdateRequestAction } = await import("@/app/(dashboard)/attendance/actions");
+      await decideBackdateRequestAction(REQUEST_ID, "reject", " เวลาไม่ตรง ");
+      expect(mocks.pushPayrollNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "backdate_rejected", userIds: [USER_ID], message: "วันที่ 2026-12-20 · เวลาไม่ตรง" }),
+      );
+    });
+
+    it("พนักงานยกเลิกเอง / จัดการคำขอตัวเอง / ทำรายการไม่สำเร็จ → ไม่แจ้ง", async () => {
+      const { decideBackdateRequestAction } = await import("@/app/(dashboard)/attendance/actions");
+      await decideBackdateRequestAction(REQUEST_ID, "cancel");
+      mocks.getCurrentUser.mockResolvedValue({ id: USER_ID, email: "staff@example.com" });
+      await decideBackdateRequestAction(REQUEST_ID, "reject");
+      mocks.decideBackdateRequest.mockResolvedValue({ data: null, error: "คำขอนี้ถูกดำเนินการไปแล้ว" });
+      expect(await decideBackdateRequestAction(REQUEST_ID, "approve")).toEqual({ error: "คำขอนี้ถูกดำเนินการไปแล้ว" });
+      expect(mocks.pushPayrollNotification).not.toHaveBeenCalled();
+    });
+
+    it("ส่งแจ้งเตือนล้ม → การอนุมัติยังสำเร็จ", async () => {
+      mocks.pushPayrollNotification.mockRejectedValue(new Error("fcm down"));
+      const { decideBackdateRequestAction } = await import("@/app/(dashboard)/attendance/actions");
+      expect(await decideBackdateRequestAction(REQUEST_ID, "approve")).toEqual({ error: null });
+    });
   });
 });

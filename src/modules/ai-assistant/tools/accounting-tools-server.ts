@@ -9,6 +9,7 @@ import {
   listTransactions,
 } from "@/modules/accounting/repository";
 import { ingredientExpenseBlock } from "@/modules/purchasing/access";
+import { SettingUnavailableError } from "../foundation";
 import type { AccountingToolDeps } from "./accounting-tools";
 
 export function createServerAccountingToolDeps(): AccountingToolDeps {
@@ -27,7 +28,7 @@ export function createServerAccountingToolDeps(): AccountingToolDeps {
     },
     async createTransaction(input) {
       const blocked = input.type === "expense" ? await ingredientExpenseBlock(input, input.categoryName) : null;
-      if (blocked) throw new Error(blocked);
+      if (blocked) throw blocked.retry ? new SettingUnavailableError(blocked.message) : new Error(blocked.message);
       const result = await createTransaction({
         storeId: input.storeId,
         organizationId: input.organizationId,
