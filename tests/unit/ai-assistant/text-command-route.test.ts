@@ -104,6 +104,7 @@ function createFakeActionsDb() {
   const client = {
     from(table: string) {
       if (table === "ai_assistant_sessions") return makeSessionChain();
+      if (table === "ai_assistant_proposals") return makeProposalChain();
       if (table !== "ai_assistant_actions") throw Error(`fake db: unexpected table ${table}`);
       const state: { op: "select" | "insert" | "update" | "delete"; values: Partial<FakeRow> | undefined; filters: Filter[]; selected: boolean; single: boolean; maybeSingle: boolean; limitCount: number | undefined } = { op: "select", values: undefined, filters: [], selected: false, single: false, maybeSingle: false, limitCount: undefined };
       const chain = makeChain(state);
@@ -157,6 +158,26 @@ function createFakeActionsDb() {
       maybeSingle: () => chain,
       then: (onFulfilled?: (value: unknown) => unknown, onRejected?: (reason: unknown) => unknown) =>
         Promise.resolve().then(run).then(onFulfilled, onRejected),
+    };
+    return chain;
+  }
+
+  const proposalRows: Record<string, unknown>[] = [];
+  function makeProposalChain() {
+    let id: unknown;
+    let patch: Record<string, unknown> | null = null;
+    const chain = {
+      insert: async (values: Record<string, unknown>) => { proposalRows.push({ consumed_at: null, ...values }); return { error: null }; },
+      update: (values: Record<string, unknown>) => { patch = values; return chain; },
+      select: () => chain,
+      eq: (_col: string, value: unknown) => { id = value; return chain; },
+      is: () => chain,
+      maybeSingle: async () => {
+        const row = proposalRows.find((item) => item.id === id && item.consumed_at === null);
+        const data = row ? { ...row } : null;
+        if (row && patch) Object.assign(row, patch);
+        return { data, error: null };
+      },
     };
     return chain;
   }
@@ -307,6 +328,29 @@ describe("text command route gates", () => {
     const response = await route.route.POST(post(textBody));
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ reason: "assistant_disabled" });
+  });
+
+  it("แผงหลังร้าน: สั่งลงรายจ่าย → ได้การ์ด → กดยืนยัน → บันทึก (body เดียวกับหน้าเว็บ)", async () => {
+    const createTransaction = vi.fn().mockResolvedValue({ id: "t1" });
+    vi.doMock("@/modules/ai-assistant/tools/accounting-tools-server", () => ({
+      createServerAccountingToolDeps: () => ({
+        listCategories: async () => [{ id: "c1", name: "วัตถุดิบ", type: "expense" }],
+        listRecentTransactions: async () => [{ id: "t0", type: "expense", categoryId: "c1", categoryName: "วัตถุดิบ", amount: 450, note: "น้ำแข็ง", date: "2026-12-20" }],
+        createTransaction,
+      }),
+    }));
+    try {
+      const { route } = await loadRoute({ mutationsEnabled: true });
+      const card = await (await route.POST(post({ requestId: "req-propose-1", text: "ลงค่าน้ำแข็ง 450", scope: "back_office" }))).json();
+      expect(card.outcomes[0]).toMatchObject({ kind: "proposal", ok: true });
+      expect(createTransaction).not.toHaveBeenCalled();
+      const { id, tool } = card.outcomes[0].proposal;
+      const done = await (await route.POST(post({ requestId: "req-confirm-1", confirm: { tool, proposalId: id, answers: {} } }))).json();
+      expect(done.outcomes[0]).toMatchObject({ kind: "tool", ok: true });
+      expect(createTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 450, categoryId: "c1" }));
+    } finally {
+      vi.doUnmock("@/modules/ai-assistant/tools/accounting-tools-server");
+    }
   });
 
   it("rejects malformed bodies and ambiguous modes", async () => {

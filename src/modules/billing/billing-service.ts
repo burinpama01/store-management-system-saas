@@ -1,24 +1,24 @@
 import { cache } from "react";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { mapError } from "@/shared/utils/error";
-import type { BillingState, BillingPlan, BillingStatus } from "./types";
+import { DEFAULT_BILLING_STATE, type BillingState, type BillingPlan, type BillingStatus } from "./types";
 import { normalizeBusinessConfig } from "./business-plan";
 import { randomUUID } from "node:crypto";
 
 // cache(): memoized per request — guards, feature gates, and pages all consult
 // the same organization's billing state within a single request.
-export const getOrganizationBillingState = cache(async (
+const readSubscription = cache(async (
   organizationId: string,
-): Promise<BillingState | null> => {
+): Promise<{ state: BillingState | null; failed: boolean }> => {
   const supabase = await createSupabaseServiceClient();
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("subscriptions")
     .select(
       "plan, status, current_period_end, cancel_at_period_end, trial_end, promo_trial_code, enterprise_limited, business_seats, business_stores, business_features",
     )
     .eq("organization_id", organizationId)
     .maybeSingle();
-  if (!data) return null;
+  if (!data) return { state: null, failed: Boolean(error) };
   const business =
     data.plan === "business"
       ? normalizeBusinessConfig({
@@ -27,7 +27,7 @@ export const getOrganizationBillingState = cache(async (
           features: data.business_features,
         })
       : null;
-  return {
+  const state: BillingState = {
     plan: data.plan as BillingPlan,
     status: data.status as BillingStatus,
     currentPeriodEnd: data.current_period_end,
@@ -37,7 +37,23 @@ export const getOrganizationBillingState = cache(async (
     enterpriseLimited: Boolean((data as Record<string, unknown>).enterprise_limited),
     business,
   };
+  return { state, failed: false };
 });
+
+/** null = ไม่มีแถวแพ็กเกจ หรืออ่านไม่สำเร็จ (แยกกันไม่ได้) — ต้องแยกให้ใช้ readBillingStateStrict */
+export async function getOrganizationBillingState(organizationId: string): Promise<BillingState | null> {
+  return (await readSubscription(organizationId)).state;
+}
+
+/** เหมือนด้านบนแต่แยกได้: ไม่มีแถว = แพ็กเกจฟรี · null = อ่านไม่สำเร็จ (ผู้เรียกต้องให้ลองใหม่ ห้ามนับเป็นฟรี) */
+export async function readBillingStateStrict(organizationId: string): Promise<BillingState | null> {
+  try {
+    const { state, failed } = await readSubscription(organizationId);
+    return failed ? null : state ?? DEFAULT_BILLING_STATE;
+  } catch {
+    return null;
+  }
+}
 
 export async function getStripeCustomerId(
   organizationId: string,
