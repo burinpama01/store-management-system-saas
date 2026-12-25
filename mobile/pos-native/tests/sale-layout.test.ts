@@ -72,3 +72,11 @@ it('never lets a stale wide measurement squeeze the order panel (iPad Air 4 land
   // A narrower real measurement (safe-area insets) is still honoured.
   expect(saleLayout(1180, 1, 600, 820).catalogWidth).toBe(600);
 });
+
+it('puts search and categories on one row on landscape tablets only', () => {
+  const at = (width: number, height: number, scale = 1) => saleLayout(width, scale, undefined, height);
+  for (const [w, h] of [[1024, 768], [1180, 820], [1280, 750], [1366, 1024], [1024, 552], [844, 390]]) expect(at(w, h).inlineFilters, `${w}×${h}`).toBe(true);
+  // Phones, portrait tablets (including the 1024-wide iPad Pro) and very large text keep two rows.
+  for (const [w, h] of [[390, 844], [640, 360], [820, 1180], [1024, 1366]]) expect(at(w, h).inlineFilters, `${w}×${h}`).toBe(false);
+  expect(at(1366, 1024, 2).inlineFilters).toBe(false);
+});
