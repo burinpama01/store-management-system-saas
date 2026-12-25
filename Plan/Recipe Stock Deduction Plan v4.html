@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แผนตัดสต็อกตามสูตรเมนู v4</title>
+<style>
+:root{--ink:#24211d;--mute:#645d54;--line:#e4ddd2;--bg:#faf7f2;--card:#fff;--accent:#a34a0c;--ok:#2f6b3c;--okbg:#e9f3ea;--no:#a3302a;--nobg:#fbeceb;--warn:#7a5200;--warnbg:#fdf3dc}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans Thai","Leelawadee UI",Tahoma,sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:30px;line-height:1.3;margin:0 0 6px}
+h2{font-size:22px;margin:48px 0 10px}
+h3{font-size:17px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:72ch}
+.meta{color:var(--mute);font-size:14px}
+.sum{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin:20px 0;font-size:17px}
+.sum p:last-child{margin:0}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font-size:14px;color:var(--mute);font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.t{display:inline-block;padding:1px 9px;border-radius:6px;font-size:13px;font-weight:600;white-space:nowrap}
+.ok{background:var(--okbg);color:var(--ok)}.no{background:var(--nobg);color:var(--no)}.wa{background:var(--warnbg);color:var(--warn)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:26px;margin:16px 0}
+.flow div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:15px;position:relative}
+.flow div:not(:last-child)::after{content:"→";position:absolute;right:-20px;top:50%;transform:translateY(-50%);color:var(--accent);font-weight:700}
+.flow b{display:block}
+.mock{background:var(--card);border:1px solid #cfc6b8;border-radius:14px;padding:16px;font-size:15px}
+.mock .hd{font-weight:700;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px dashed var(--line)}
+.row:last-of-type{border:0}
+.row span:last-child{font-variant-numeric:tabular-nums;white-space:nowrap}
+.fld{display:inline-block;border:1px solid #b9ae9e;border-radius:6px;padding:0 10px;background:#fff}
+.btn{display:inline-block;background:var(--accent);color:#fff;border-radius:8px;padding:6px 14px;margin-top:10px;font-weight:600}
+.btn.s{background:#fff;color:var(--ink);border:1px solid #b9ae9e}
+.cap{font-size:14px;color:var(--mute);margin-top:6px}
+.q{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:12px 0}
+.q p{margin:4px 0}
+.ans{color:var(--ok);font-weight:600}
+code{font-family:Consolas,monospace;font-size:.88em;background:#f1ebe1;padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin:12px 0}
+summary{cursor:pointer;font-weight:600}
+ul{padding-left:22px;margin:8px 0}li{margin:4px 0}
+@media(max-width:720px){.two{grid-template-columns:1fr}.flow{grid-template-columns:1fr}.flow div:not(:last-child)::after{content:"↓";right:auto;left:50%;top:auto;bottom:-25px;transform:none}h1{font-size:25px}}
+</style>
+</head>
+<body>
+<main>
+<h1>ขาย 1 แก้ว ตัดของทุกอย่างที่ใช้จริง</h1>
+<p class="meta">แผนตัดสต็อกตามสูตรเมนู v4 · 25 ธ.ค. 2569 · ร้านนำร่อง each other II · ต่อจากแผนซื้อเข้า/คลัง v6 ระยะ 3 · สถานะ: หลักการยืนยันแล้ว รออนุมัติให้เริ่มทำ ยังไม่แก้โค้ด · v4 แยกฝั่งบาร์กับครัวตั้งแต่แรก เพิ่มฝาร้อน ใช้แทน v3</p>
+
+<div class="sum">
+<p><b>เข้าใจถูกแล้ว: ขายน้ำ 1 แก้ว ต้องตัดแก้ว 1 ใบ พร้อมฝา หลอด นม กาแฟ และของอื่นตามสูตร</b> แต่วันนี้ระบบยังไม่ตัดให้ สูตรใช้คิดต้นทุนอย่างเดียว</p>
+<p>ส่วนฝั่งซื้อเข้ามีแล้ว บิลที่เขียนว่า 1 แถวแปลงเป็น 50 ใบได้ ที่ต้องทำเพิ่มคือ ใส่แก้ว ฝา หลอดลงในสูตร สร้างตัวตัดสต็อกตอนขาย และให้พนักงานตรวจของจริงผ่านเช็คลิสต์</p>
+<p><b>สต็อกแยกฝั่งบาร์กับครัวตั้งแต่วันแรกที่เปิดใช้</b> ขายตัดจากฝั่งที่ทำเมนูนั้น เช็คลิสต์ของแต่ละฝั่งแสดงเฉพาะของฝั่งตัวเอง ถ้าตรงพนักงานกดอย่างเดียว ถ้าขาดหรือเกินให้กรอกจำนวนที่นับได้ และยอดเปลี่ยนเมื่อผู้จัดการอนุมัติ</p>
+</div>
+
+<h2>1. ตัวอย่าง: ลาเต้ 1 แก้ว</h2>
+<div class="wrap"><table>
+<tr><th>ของที่ใช้</th><th>ร้อน</th><th>เย็น</th><th>ปั่น</th><th>อยู่ในสูตรแล้วหรือยัง</th></tr>
+<tr><td>นม</td><td>150 มล.</td><td>150 มล.</td><td>150 มล.</td><td><span class="t ok">มีแล้ว</span></td></tr>
+<tr><td>เมล็ดกาแฟ</td><td>18 กรัม</td><td>18 กรัม</td><td>18 กรัม</td><td><span class="t ok">มีแล้ว</span></td></tr>
+<tr><td>น้ำเชื่อม (หวาน 100%)</td><td>10 มล.</td><td>10 มล.</td><td>10 มล.</td><td><span class="t ok">มีแล้ว</span></td></tr>
+<tr><td>น้ำแข็ง</td><td>ไม่ใช้</td><td>150 กรัม</td><td>200 กรัม</td><td><span class="t ok">มีแล้ว</span></td></tr>
+<tr><td>ผงปั่น</td><td>ไม่ใช้</td><td>ไม่ใช้</td><td>10 กรัม</td><td><span class="t ok">มีแล้ว</span></td></tr>
+<tr><td>แก้วพลาสติก</td><td>ไม่ใช้</td><td>1 ใบ</td><td>1 ใบ</td><td><span class="t no">ยังไม่มี</span></td></tr>
+<tr><td>แก้วกระดาษ</td><td>1 ใบ</td><td>ไม่ใช้</td><td>ไม่ใช้</td><td><span class="t no">ยังไม่มี</span></td></tr>
+<tr><td>ฝา</td><td>ฝาร้อน 1</td><td>ฝาเรียบ 1</td><td>ฝาโดม 1</td><td><span class="t no">ยังไม่มี</span></td></tr>
+<tr><td>หลอด</td><td>ไม่ใช้</td><td>1 หลอด</td><td>1 หลอด</td><td><span class="t no">ยังไม่มี</span></td></tr>
+</table></div>
+<p class="cap">ปริมาณ 5 แถวบนมาจากใบต้นทุน v5 เป็นค่ามาตรฐานทั่วไป ไม่ใช่ค่าที่ร้านชั่ง แก้วกับฝาเป็นไปตามที่เจ้าของยืนยัน แก้วกระดาษกับฝาร้อนต้องเพิ่มเป็นวัตถุดิบใหม่คนละรายการ ส่วนหลอดเป็นข้อเสนอ อาหารก็ใช้หลักเดียวกัน เช่น ข้าวผัดตัดข้าว ไข่ เนื้อ และกล่องเมื่อสั่งกลับบ้าน</p>
+
+<h2>2. วันนี้ทำอะไรได้แล้ว และขาดอะไร</h2>
+<div class="wrap"><table>
+<tr><th>เรื่อง</th><th>สถานะ</th><th>รายละเอียด</th></tr>
+<tr><td>สูตรแยกตามตัวเลือก</td><td><span class="t ok">มีแล้ว</span></td><td>ร้อน เย็น ปั่น ชนิดนม ความหวาน ระดับการคั่ว</td></tr>
+<tr><td>คลังวัตถุดิบ</td><td><span class="t ok">มีแล้ว</span></td><td>ตั้งยอดเริ่มต้น ปรับยอด ประวัติเข้าออก จุดสั่งซื้อ และป้ายใกล้หมด ร้านเลือกเปิดเอง</td></tr>
+<tr><td>รับเข้าจากบิล</td><td><span class="t ok">มีแล้ว</span></td><td>ถ่ายบิล ระบบอ่าน จับคู่ จำขนาดบรรจุแยกตามผู้ขาย แล้วรับเข้าคลังเมื่ออนุมัติ</td></tr>
+<tr><td>ขายแล้วตัดวัตถุดิบ</td><td><span class="t no">ยังไม่มี</span></td><td>ระบบเตรียมชื่อประเภทรายการไว้แล้ว แต่ไม่มีส่วนที่ตัดจริง ถ้าเปิดคลังวันนี้ยอดจะมีแต่เพิ่ม</td></tr>
+<tr><td>แก้ว ฝา หลอด ในสูตรเครื่องดื่ม</td><td><span class="t no">ยังไม่มี</span></td><td>มีชื่อในรายการวัตถุดิบ แต่ไม่มีเครื่องดื่มเมนูไหนใช้ ต้นทุนต่อแก้วตอนนี้จึงต่ำกว่าจริงด้วย</td></tr>
+<tr><td>แยกแก้วกับฝา</td><td><span class="t no">ยังไม่มี</span></td><td>ตอนนี้เป็นรายการเดียว "แก้วพลาสติกใส+ฝา" ลังละ 1,000 ใบ จึงนับฝาแยกไม่ได้</td></tr>
+<tr><td>ออเดอร์จากแอปเดลิเวอรี</td><td><span class="t wa">ตัดได้ไม่ครบ</span></td><td>ระบบได้มาแค่ชื่อตัวเลือก ไม่มีรหัส นมและเมล็ดกาแฟที่อยู่ใต้ตัวเลือกจะไม่ถูกตัด</td></tr>
+<tr><td>เช็คลิสต์แยกบาร์ ครัว และคนรับผิดชอบ</td><td><span class="t ok">มีแล้ว</span></td><td>ตั้งพื้นที่และเลือกผู้รับผิดชอบได้หลายคนต่อชุด ตั้งให้ทำเสร็จก่อนออกงานได้ ร้านเลือกเปิดเอง</td></tr>
+<tr><td>จำนวนสต็อกในเช็คลิสต์</td><td><span class="t no">ยังไม่มี</span></td><td>ข้อในเช็คลิสต์มีแค่ติ๊กผ่าน/ไม่ผ่าน กับกรอกตัวเลข ยังไม่ผูกกับคลัง</td></tr>
+<tr><td>บันทึกของเสีย</td><td><span class="t no">ยังไม่มี</span></td><td>มีแค่ปรับยอดทีละรายการโดยผู้จัดการ</td></tr>
+</table></div>
+
+<h2>3. ฝั่งขาย: ตัดอย่างไรให้การขายไม่สะดุด</h2>
+<div class="flow">
+<div><b>1. ขาย</b>บิลออกตามปกติ</div>
+<div><b>2. จด</b>เก็บว่าใช้อะไรเท่าไร ตามสูตร ณ ตอนนั้น</div>
+<div><b>3. ตัดยอด</b>รวมตัดจากคลังภายในราว 1 นาที</div>
+<div><b>4. เตือน</b>แจ้งเมื่อถึงจุดสั่งซื้อ</div>
+</div>
+<p>แยก "จด" ออกจาก "ตัดยอด" เพราะเมนูส่วนใหญ่ใช้นม แก้ว น้ำแข็งตัวเดียวกัน ถ้าตัดทันทีขณะคิดเงิน บิลที่ขายพร้อมกันหลายเครื่องจะต้องรอคิวกัน วิธีนี้ยอดช้าไม่เกินราว 1 นาที แต่ขายไม่สะดุด</p>
+
+<div class="wrap"><table>
+<tr><th>เหตุการณ์</th><th>สิ่งที่ระบบทำ</th></tr>
+<tr><td>ของในระบบหมดหรือติดลบ</td><td>ขายต่อได้ ขึ้นเตือนอย่างเดียว เพราะของจริงอาจยังมี</td></tr>
+<tr><td>ยกเลิกก่อนทำ หรือลดจำนวน</td><td>คืนของเข้ายอดเท่าที่เคยจดไว้</td></tr>
+<tr><td>ยกเลิกหลังทำไปแล้ว</td><td>ไม่คืนยอด บันทึกเป็นของเสีย เพราะแก้วและนมถูกใช้ไปจริง</td></tr>
+<tr><td>รวมบิลโต๊ะ ย้ายบิล</td><td>ไม่ตัดซ้ำ ไม่คืน เพราะผูกกับรายการ ไม่ได้ผูกกับบิล</td></tr>
+<tr><td>แก้สูตรภายหลัง</td><td>บิลเก่าไม่เปลี่ยน มีผลเฉพาะบิลใหม่</td></tr>
+<tr><td>แพ็กล่วงหน้า 10 แก้ว</td><td>วันขายแพ็กไม่ตัด ตัดทีละแก้วตอนลูกค้ามาใช้</td></tr>
+<tr><td>เบียร์ น้ำขวด ขนม ของฝากขาย</td><td>ใช้สต็อกสินค้าหรือระบบฝากขายเดิม ไม่ตัดผ่านสูตรซ้ำ</td></tr>
+<tr><td>เมนูที่ยังไม่มีสูตร</td><td>ขายได้ และขึ้นรายชื่อให้ร้านมาเติมสูตร</td></tr>
+</table></div>
+
+<h3 style="margin-top:22px">ฝาเรียบกับฝาโดมต้อง "แทนกัน" ได้</h3>
+<p>สูตรวันนี้บวกเพิ่มได้อย่างเดียว ถ้าลูกค้าสั่งเย็นและเพิ่มวิปครีม ระบบจะตัดทั้งฝาเรียบและฝาโดม แผนนี้จึงเพิ่มช่อง "ใช้แทน" ในสูตรของตัวเลือก เช่น วิปครีม: ฝาโดม 1 ใช้แทนฝาเรียบ</p>
+<p>ถ้าแก้วนั้นไม่ได้ใช้ฝาเรียบอยู่แล้ว ระบบจะไม่เพิ่มฝาโดมให้ เครื่องดื่มร้อนใส่วิปครีมจึงยังตัดแก้วกระดาษกับฝาร้อน และเมนูปั่นใส่วิปครีมตัดฝาโดมแค่ 1 ฝา</p>
+
+<h3 style="margin-top:22px">ตัดจากฝั่งไหน</h3>
+<div class="wrap"><table>
+<tr><th>ขายเมนู</th><th>ทำที่</th><th>ตัดนมจาก</th></tr>
+<tr><td>ลาเต้เย็น</td><td>บาร์</td><td>นม · บาร์ 150 มล.</td></tr>
+<tr><td>ข้าวไข่ข้น</td><td>ครัว</td><td>นม · ครัว 30 มล.</td></tr>
+</table></div>
+<p style="margin-top:12px">ระบบมี "สถานีครัว" ของแต่ละเมนูอยู่แล้ว และจำไว้ในทุกบิล แผนนี้แค่บอกว่าสถานีไหนอยู่ฝั่งไหน เมนูที่ยังไม่ได้ตั้งสถานีจะขึ้นรายชื่อให้ร้านแก้ก่อนเปิดตัดจริง</p>
+
+<h2>4. ฝั่งซื้อเข้า: พนักงานซื้อเป็นแถว</h2>
+<div class="two">
+<div class="mock">
+<div class="hd"><span>บิลซื้อของ</span><span>ตัวอย่าง</span></div>
+<div class="row"><span>แก้ว 16 oz · <span class="fld">2</span> แถว</span><span>+100 ใบ</span></div>
+<div class="row"><span>ฝาเรียบ · <span class="fld">1</span> แถว</span><span>+50 ฝา</span></div>
+<div class="row"><span>ฝาโดม · <span class="fld">1</span> แถว</span><span>+50 ฝา</span></div>
+<div class="row"><span>แก้วกระดาษพร้อมฝา · <span class="fld">1</span> แถว<br><small>แตกเป็น 2 รายการ</small></span><span>+50 ใบ<br>+50 ฝาร้อน</span></div>
+<div class="row"><span>เข้าฝั่ง</span><span><span class="t ok">✓ บาร์</span> <span class="fld">ครัว</span></span></div>
+<div class="cap">1 แถว = <span class="fld">50</span> ใบ · ระบบจำไว้ให้ร้านนี้ครั้งหน้า</div>
+<span class="btn">ส่งให้ผู้จัดการ</span>
+</div>
+<div>
+<h3>ปรับหน่วยให้ตรงกับที่ซื้อจริง</h3>
+<p>แก้วตั้งเป็นลังละ 1,000 ใบ ถ้าซื้อ 1 แถว พนักงานต้องกรอกว่าเท่ากับ 0.05 ลัง ซึ่งพลาดง่าย จึงเปลี่ยนให้หน่วยซื้อเป็น "แถว 50 ใบ" ของที่เติมไว้ 1,000 ใบก็คือ 20 แถว ยอดเริ่มต้นกรอกเป็นใบได้เลย</p>
+<p>ช่องแปลงหน่วยจะกรอกเป็นใบหรือชิ้นได้ตรง ๆ ใช้กับของอื่นด้วย เช่น นม 1 ขวด = 2,000 มล. ไข่ 1 แผง = 30 ฟอง</p>
+<h3>แก้วกระดาษกับฝาร้อนซื้อคู่กัน</h3>
+<p>วันนี้ 1 บรรทัดในบิลเข้าได้วัตถุดิบเดียว จึงต้องเพิ่มให้ 1 บรรทัดแตกเป็นแก้วกระดาษกับฝาร้อนอย่างละเท่ากัน ร้านตั้งครั้งแรกว่าแบ่งราคากันอย่างไร แล้วระบบจำไว้ ถ้าซื้อแยกก็ลงแยกบรรทัดได้</p>
+<h3>ของเข้าฝั่งไหน</h3>
+<p>ของแต่ละอย่างตั้งฝั่งประจำไว้ เช่น แก้วเข้าบาร์ ระบบเลือกให้เอง คนส่งบิลเปลี่ยนได้ ส่วนของที่ใช้ทั้งสองฝั่งอย่างนมแบ่งจำนวนได้ในบรรทัดเดียว</p>
+</div>
+</div>
+
+<h3 style="margin-top:24px">จุดที่ต้องแก้: บิลที่อนุมัติช้าทำให้ยอดเกินจริง</h3>
+<p>กติกาเดิมคือ ถ้ายอดติดลบแล้วซื้อเข้า ให้เริ่มนับใหม่ตามที่ซื้อ กติกานี้ใช้ได้ตอนที่ยังไม่มีการตัดจากการขาย แต่เมื่อมีแล้วจะเกิดกรณีนี้</p>
+<div class="wrap"><table>
+<tr><th>ลำดับ</th><th>ของจริง</th><th>ระบบ (กติกาเดิม)</th><th>ระบบ (แผนนี้)</th></tr>
+<tr><td>แก้วหมด</td><td class="n">0</td><td class="n">0</td><td class="n">0</td></tr>
+<tr><td>พนักงานซื้อ 1 แถวและส่งบิล</td><td class="n">50</td><td class="n">0</td><td class="n">0 (รออนุมัติ 50)</td></tr>
+<tr><td>ขายไป 30 แก้ว</td><td class="n">20</td><td class="n">−30</td><td class="n">−30 (รออนุมัติ 50)</td></tr>
+<tr><td>ผู้จัดการอนุมัติ</td><td class="n"><b>20</b></td><td class="n"><b>50 ผิด</b></td><td class="n"><b>20 ถูก</b></td></tr>
+</table></div>
+<p style="margin-top:12px">วิธีแก้: ล้างเฉพาะยอดที่ติดลบก่อนพนักงานส่งบิล ส่วนที่ขายหลังส่งบิลยังนับตามจริง</p>
+
+<h2>5. พนักงานตรวจสต็อกในเช็คลิสต์</h2>
+<p>ปริมาณในสูตรเป็นค่ามาตรฐาน และหน้างานมีของหกหรือแก้วแตกเสมอ ยอดในระบบจึงต้องเทียบกับของจริงเรื่อย ๆ พนักงานเห็นจำนวนที่ระบบมีแล้วไปนับ ถ้าตรงกดอย่างเดียว ถ้าขาดหรือเกินให้กรอกจำนวนที่นับได้ ระบบคิดส่วนต่างให้</p>
+<div class="two">
+<div class="mock">
+<div class="hd"><span>ปิดร้าน · บาร์</span><span>ผู้รับผิดชอบ: พนักงาน A</span></div>
+<div class="row"><span>แก้ว 16 oz<br><small>ระบบมี 640 ใบ</small></span><span><span class="t ok">✓ ตรง</span> <span class="fld">ขาด</span> <span class="fld">เกิน</span></span></div>
+<div class="row"><span>ฝาโดม<br><small>ระบบมี 45 ฝา · นับได้ <span class="fld">40</span> → ขาด 5</small></span><span><span class="fld">ตรง</span> <span class="t no">✓ ขาด</span> <span class="fld">เกิน</span></span></div>
+<div class="row"><span>นม<br><small>ระบบมี 4 ลิตร</small></span><span><span class="fld">ตรง</span> <span class="fld">ขาด</span> <span class="fld">เกิน</span></span></div>
+<span class="btn">ส่งเช็คลิสต์</span>
+</div>
+<div class="mock">
+<div class="hd"><span>ปิดร้าน · ครัว</span><span>ผู้รับผิดชอบ: พนักงาน B</span></div>
+<div class="row"><span>นม<br><small>ระบบมี 2 ลิตร</small></span><span><span class="t ok">✓ ตรง</span> <span class="fld">ขาด</span> <span class="fld">เกิน</span></span></div>
+<div class="row"><span>ไข่ไก่<br><small>ระบบมี 42 ฟอง</small></span><span><span class="t ok">✓ ตรง</span> <span class="fld">ขาด</span> <span class="fld">เกิน</span></span></div>
+<div class="row"><span>กุ้ง<br><small>ระบบมี 2 กก. · นับได้ <span class="fld">2.5</span> → เกิน 0.5</small></span><span><span class="fld">ตรง</span> <span class="fld">ขาด</span> <span class="t wa">✓ เกิน</span></span></div>
+<div class="row"><span>กล่องอาหาร<br><small>ระบบมี 88 ใบ</small></span><span><span class="fld">ตรง</span> <span class="fld">ขาด</span> <span class="fld">เกิน</span></span></div>
+<span class="btn">ส่งเช็คลิสต์</span>
+</div>
+</div>
+<p class="cap">ตัวเลขในภาพเป็นตัวอย่าง พนักงานเห็นจำนวน แต่ไม่เห็นราคาหรือต้นทุน · ช่วงแรกคุมยอดแค่แก้ว ฝา หลอด นม และเมล็ดกาแฟ เช็คลิสต์ครัวจึงมีแค่นมก่อน ไข่ กุ้ง กล่องในภาพจะมาเมื่อขยายกลุ่ม</p>
+<div class="flow">
+<div><b>1. พนักงานนับ</b>ตรงกดเลย ไม่ตรงกรอกจำนวน</div>
+<div><b>2. ระบบจำ</b>จำนวน ณ ตอนกด ใครกด กี่โมง</div>
+<div><b>3. แจ้งผู้จัดการ</b>เฉพาะรายการที่ไม่ตรง</div>
+<div><b>4. ผู้จัดการอนุมัติ</b>ยอดจึงเปลี่ยน ถ้าไม่อนุมัติ ยอดคงเดิม</div>
+</div>
+<h3>นับแล้วเกิน เพราะซื้อมาใส่แต่ยังไม่ลงบิล</h3>
+<p>เจ้าของบอกว่าเรื่องนี้เกิดขึ้นจริงที่หน้างาน ถ้าปรับยอดเพิ่มตามที่นับ แล้วบิลเข้ามาทีหลัง ของชุดเดียวกันจะถูกบวกสองครั้ง</p>
+<div class="wrap"><table>
+<tr><th>ลำดับ</th><th>ของจริง</th><th>ถ้าไม่กัน</th><th>แผนนี้</th></tr>
+<tr><td>ระบบมี 10 ใบ พนักงานซื้อมาใส่ 50 ใบ ยังไม่ส่งบิล</td><td class="n">60</td><td class="n">10</td><td class="n">10</td></tr>
+<tr><td>นับได้ 60 แจ้งว่าเกิน 50</td><td class="n">60</td><td class="n">60</td><td class="n">10 (รอบิล 50)</td></tr>
+<tr><td>ส่งบิลและอนุมัติ 50 ใบ</td><td class="n"><b>60</b></td><td class="n"><b>110 ผิด</b></td><td class="n"><b>60 ถูก</b></td></tr>
+</table></div>
+<ul>
+<li>เมื่อเกิน ระบบถามว่า "ซื้อมาแล้วยังไม่ได้ส่งบิลใช่ไหม" ถ้าใช่ พาไปส่งบิล และยังไม่ปรับยอด</li>
+<li>ถ้ามีบิลรออนุมัติอยู่ เช็คลิสต์แสดง "ระบบมี 10 · รออนุมัติ 50" และใช้ 60 เป็นตัวเทียบ</li>
+</ul>
+
+
+<h3>แยกตามจุดรับผิดชอบ: มีอะไรแล้ว และต้องเพิ่มอะไร</h3>
+<div class="wrap"><table>
+<tr><th>เรื่อง</th><th>วันนี้</th><th>แผนนี้</th></tr>
+<tr><td>แยกชุดบาร์กับครัว</td><td><span class="t ok">ทำได้แล้ว</span> สร้างคนละชุดและตั้งพื้นที่</td><td>ใช้ของเดิม</td></tr>
+<tr><td>กำหนดคนรับผิดชอบ</td><td><span class="t ok">ทำได้แล้ว</span> ชุดละหลายคน ชุดของตัวเองขึ้นก่อน และตั้งให้ส่งก่อนออกงานได้</td><td>ใช้ของเดิม</td></tr>
+<tr><td>สต็อกที่แต่ละจุดเห็น</td><td><span class="t no">ยังไม่มี</span></td><td>เจ้าของเลือกว่าชุดไหนมีวัตถุดิบอะไร เช่น บาร์เห็นแก้ว ฝา นม ครัวเห็นไข่ เนื้อ กล่อง</td></tr>
+<tr><td>ของที่ใช้ทั้งบาร์และครัว</td><td><span class="t no">รวมอย่างเดียว</span> เก็บยอดเดียวทั้งสาขา</td><td>แยกยอดบาร์กับครัวตั้งแต่ระยะ 2 ร้านอื่นที่เก็บรวมเลือกแบบฝั่งเดียวได้</td></tr>
+<tr><td>คนรับผิดชอบหยุดงาน</td><td><span class="t wa">ใช้ได้บางส่วน</span> พนักงานคนอื่นในสาขากดทำแทนได้ แต่ระบบผูกคนถาวร ไม่ดูตามกะ</td><td>เริ่มจากตั้งผู้รับผิดชอบจุดละ 2 คน ยังไม่ทำตามกะ</td></tr>
+<tr><td>ห้ามคนอื่นทำแทน</td><td><span class="t wa">ไม่ได้ห้าม</span> พนักงานทุกคนในสาขาเปิดและทำได้ทุกชุด ระบบบันทึกว่าใครกด</td><td>คงไว้ เพื่อให้ทำแทนกันได้</td></tr>
+</table></div>
+<p style="margin-top:12px">แต่ละชุดทำได้วันละครั้ง ถ้าจะตรวจตอนเปลี่ยนกะด้วย ให้สร้างเป็นอีกชุด</p>
+
+<h3>each other II แยกฝั่งบาร์กับครัว</h3>
+<div class="two">
+<div class="mock"><div class="hd"><span>นม</span><span>ตัวอย่าง</span></div><div class="row"><span>บาร์</span><span>4 ลิตร</span></div><div class="row"><span>ครัว</span><span>2 ลิตร</span></div><div class="row"><span><b>รวมทั้งร้าน</b></span><span><b>6 ลิตร</b></span></div><span class="btn s">ย้ายของระหว่างฝั่ง</span></div>
+<div>
+<ul>
+<li>ขาย ตัดจากฝั่งที่ทำเมนู</li>
+<li>ซื้อ เข้าฝั่งประจำของรายการนั้น</li>
+<li>ครัวหยิบนมจากบาร์ กดย้ายของ ยอดรวมไม่เปลี่ยน</li>
+<li>เตือนใกล้หมดแยกฝั่ง และบอกด้วยว่าอีกฝั่งเหลือเท่าไร</li>
+<li>ต้นทุนเฉลี่ยใช้ค่าเดียวทั้งร้าน ต้นทุนเมนูจึงไม่ต่างกันตามฝั่ง</li>
+</ul>
+</div>
+</div>
+<p style="margin-top:12px">คลังวันนี้เก็บวัตถุดิบละยอดเดียว จึงต้องปรับฐานข้อมูลก่อนเริ่มนับยอดจริง ทำตั้งแต่แรกปลอดภัยกว่า เพราะไม่ต้องมาแบ่งยอดย้อนหลัง ร้านที่เก็บรวมใช้ระบบเดียวกันโดยมีฝั่งเดียว</p>
+
+<h2>6. ลำดับงาน</h2>
+<div class="wrap"><table>
+<tr><th>ระยะ</th><th>สิ่งที่ได้</th><th>ผ่านเมื่อ</th></tr>
+<tr><td><b>0. เตรียมข้อมูลร้าน</b><br>ไม่ต้องแก้โค้ด</td><td>แยกแก้วพลาสติก ฝาเรียบ ฝาโดม · เพิ่มแก้วกระดาษและฝาร้อน · ตั้งสถานีให้ทุกเมนู และบอกว่าอยู่ฝั่งบาร์หรือครัว · ปรับหน่วยเป็นแถว · ใส่แก้วและหลอดในสูตร · เติมสูตรที่ขาด</td><td>เครื่องดื่มทุกเมนูที่เปิดขายมีบรรจุภัณฑ์ ทุกเมนูที่มีสูตรรู้ฝั่ง และค่าบรรจุภัณฑ์เดิมไม่ถูกคิดซ้ำ</td></tr>
+<tr><td><b>1. จดการใช้</b><br>ยังไม่ตัดยอด</td><td>จดของที่ใช้ทุกบิลทุกช่องทาง พร้อมฝั่งที่ใช้ · ช่อง "ใช้แทน" · จับคู่ตัวเลือกจากแอปเดลิเวอรี · รายชื่อเมนูที่ไม่มีสูตร</td><td>ลองจริง 7 วัน ยอดใช้ตรงกับบิลที่สุ่มตรวจด้วยมือ และเวลาคิดเงินไม่ช้าลง</td></tr>
+<tr><td><b>2. ตัดยอดจริง</b></td><td>ยอดแยกบาร์กับครัว · ย้ายของระหว่างฝั่ง · ตั้งยอดเริ่มต้นจากการนับทีละฝั่ง แล้วเปิดตัด · บิล 1 บรรทัดแตกเป็นแก้วกับฝา · คืนเมื่อยกเลิก · แก้เรื่องบิลอนุมัติช้า · กรอกบิลเป็นใบได้ · เตือนใกล้หมด</td><td>ยอดแก้วและฝาของแต่ละฝั่งต่างจากที่ผู้จัดการนับจริงไม่เกิน 3% หลังใช้ 1 สัปดาห์</td></tr>
+<tr><td><b>3. สต็อกในเช็คลิสต์</b></td><td>จำนวนสต็อกในเช็คลิสต์บาร์/ครัว · ไม่ตรงกรอกจำนวน · ผู้จัดการอนุมัติก่อนยอดเปลี่ยน · กันบวกซ้ำกับบิล · บันทึกของเสีย</td><td>บาร์และครัวส่งของตัวเองครบ 7 วัน รายการไม่ตรงถึงผู้จัดการทุกครั้ง และพนักงานไม่เห็นต้นทุน</td></tr>
+<tr><td><b>4. รายงาน</b></td><td>ของหายกี่บาท · เหลือใช้ได้อีกกี่วัน · ควรซื้ออะไรกี่แถว</td><td>เจ้าของดูแล้วรู้ว่าต้องซื้ออะไรวันนี้</td></tr>
+</table></div>
+<p style="margin-top:12px">ทุกระยะเปิดเป็นรายสาขาตามที่เคยตกลงไว้ ร้านที่ไม่เปิดขายเหมือนเดิมทุกอย่าง แอป POS ใช้ผลเดียวกันโดยไม่ต้อง build ใหม่ในระยะ 1–2 เพราะตัดที่ฐานข้อมูล</p>
+
+<h2>7. การตัดสินใจ</h2>
+<h3>เจ้าของยืนยันแล้ว</h3>
+<div class="wrap"><table>
+<tr><th>เรื่อง</th><th>ข้อสรุป</th></tr>
+<tr><td>เย็น ปั่น วิปครีม</td><td>เย็นใช้ฝาเรียบ ปั่นหรือใส่วิปครีมใช้ฝาโดม ตัดแก้วพลาสติกทุกแก้วแม้นั่งที่ร้าน</td></tr>
+<tr><td>ร้อน</td><td>แก้วกระดาษ 1 ใบคู่กับฝาร้อน 1 ฝา เป็นสต็อกคนละรายการ</td></tr>
+<tr><td>ยกเลิกบิล</td><td>ทำแล้วนับเป็นของเสีย ยังไม่ทำคืนยอด</td></tr>
+<tr><td>ของที่ซื้อ</td><td>เข้ายอดเมื่อผู้จัดการอนุมัติ ระหว่างรอแสดงยอดรออนุมัติ</td></tr>
+<tr><td>คุมยอดอะไรก่อน</td><td>จดการใช้ทุกวัตถุดิบ เริ่มคุมยอดแก้ว ฝา หลอด นม และเมล็ดกาแฟ</td></tr>
+<tr><td>ของในระบบหมด</td><td>เตือนอย่างเดียว ขายต่อได้</td></tr>
+<tr><td>เช็คลิสต์</td><td>ตรงไม่ต้องกรอก ขาดหรือเกินพนักงานกรอกเอง ผู้จัดการอนุมัติก่อนยอดเปลี่ยน</td></tr>
+<tr><td>บาร์กับครัว</td><td>each other II แยกฝั่งตั้งแต่แรก</td></tr>
+</table></div>
+<h3 style="margin-top:24px">เหลือให้ตัดสินใจก่อนเริ่ม</h3>
+<div class="q"><h3>1. ของสำรอง เช่น แก้ว 1,000 ใบ เก็บที่ไหน</h3><p>ถ้ามีห้องเก็บของแยกจากบาร์และครัว ต้องมีจุดที่สาม ไม่อย่างนั้นคนที่บาร์จะนับไม่ตรงกับยอด</p><p class="ans">ข้อเสนอ: ถ้าของสำรองอยู่คนละที่ ให้เพิ่ม "ห้องเก็บของ" เป็นจุดที่สาม แล้วกดย้ายเมื่อหยิบออกมา ถ้าอยู่ที่บาร์ใช้สองฝั่งพอ</p></div>
+<div class="q"><h3>2. ใครอนุมัติ เมื่อผู้จัดการเป็นคนนับเอง</h3><p class="ans">ข้อเสนอ: ให้เจ้าของหรือผู้จัดการอีกคนอนุมัติ ห้ามอนุมัติของตัวเองยกเว้นเจ้าของ เหมือนกติกาบิลซื้อที่ใช้อยู่</p></div>
+<div class="q"><h3>3. เริ่มทำระยะไหน</h3><p class="ans">ข้อเสนอ: ระยะ 0 และ 1 ก่อน เพราะยังไม่เปลี่ยนยอดสต็อก แล้วดูผลจริง 7 วันก่อนตัดจริง</p></div>
+<h3 style="margin-top:24px">ข้อมูลที่ต้องขอจากร้านในระยะ 0</h3>
+<ul>
+<li>แก้วกระดาษกับฝาร้อน 1 แถวกี่ใบ และราคาแยกหรือราคาคู่</li>
+<li>แก้วและฝามีกี่ขนาด และเมนูไหนใช้ขนาดไหน</li>
+<li>เมนูเย็นและปั่นใช้หลอดทุกแก้วไหม</li>
+<li>ยอดนับจริงของแต่ละฝั่งในวันเริ่มตัด</li>
+</ul>
+
+<h2>8. ความเสี่ยง</h2>
+<div class="wrap"><table>
+<tr><th>เรื่อง</th><th>วิธีกัน</th></tr>
+<tr><td>ปริมาณในสูตรไม่ใช่ค่าที่ร้านชั่ง</td><td>เริ่มเชื่อยอดจากของที่นับเป็นใบก่อน แล้วใช้ผลนับมาปรับสูตร</td></tr>
+<tr><td>ต้นทุนถูกคิดซ้ำเมื่อใส่แก้วในสูตร</td><td>ตรวจช่อง "ค่าบรรจุภัณฑ์" ของแต่ละเมนูก่อน และตั้งเป็น 0 เมื่อย้ายมาอยู่ในสูตร</td></tr>
+<tr><td>ราคาแก้ว 2.69 บาทรวมฝาอยู่แล้ว</td><td>เมื่อแยกรายการต้องใช้ราคาจากบิลจริงของแก้วและฝา ราคาฝาโดมในระบบตอนนี้เป็นค่าที่เดาไว้</td></tr>
+<tr><td>พนักงานกด "ตรง" โดยไม่ได้นับ เพราะเห็นตัวเลขอยู่แล้ว และกดตรงง่ายกว่ากรอก</td><td>ผู้จัดการสุ่มนับสัปดาห์ละ 3–5 รายการ แล้วเทียบกับที่พนักงานกดไว้</td></tr>
+<tr><td>ย้ายของข้ามฝั่งแล้วลืมกดย้าย</td><td>เมื่อฝั่งหนึ่งขาดและอีกฝั่งเกินของชิ้นเดียวกัน ระบบเสนอให้ผู้จัดการบันทึกเป็นการย้าย แทนการปรับยอดสองครั้ง</td></tr>
+<tr><td>เมนูตั้งสถานีผิดฝั่ง</td><td>ระยะ 1 จดฝั่งที่ใช้โดยยังไม่ตัด ร้านตรวจและแก้ก่อนเปิดตัดจริง</td></tr>
+<tr><td>ขายอยู่ระหว่างตรวจ ตัวเลขขยับ</td><td>แนะนำให้ตรวจตอนปิดร้าน ระบบจำจำนวนและเวลาตอนกด</td></tr>
+<tr><td>ตัวตัดยอดหยุดทำงาน</td><td>รายการที่จดไว้ไม่หาย ทำต่อได้เมื่อกลับมา และแจ้งทีมเมื่อค้างเกิน 10 นาที</td></tr>
+</table></div>
+
+<h2>9. รายละเอียดสำหรับทีมพัฒนา</h2>
+<details><summary>ฐานข้อมูลและจุดที่ต่อ</summary>
+<ul>
+<li><b>ตารางใหม่ <code>ingredient_usage</code></b>: 1 แถวต่อ order_item × วัตถุดิบ × เหตุการณ์ (use / restore / waste), เก็บ <code>qty</code>, <code>occurred_at</code>, <code>applied_at</code> และคีย์กันซ้ำ ไม่มี policy ให้เขียนตรง</li>
+<li><b>จด</b>: trigger บน <code>order_items</code> (insert / update of voided, quantity / delete) และ <code>orders.status</code> ใช้รูปแบบเดียวกับ <code>zz_order_items_resale_*</code> ห่อ exception และลง <code>system_event_logs</code> · ทำเฉพาะ <code>products.sourcing_mode = 'made'</code> · ข้าม order ที่มี <code>merged_into_order_id</code> · ไม่ทำงานเมื่อย้าย <code>order_id</code></li>
+<li><b>ปริมาณ</b> = <code>recipe_lines.quantity ÷ (yield_pct/100) × quantity × unit_quantity</code> ใช้เงื่อนไขเลือกบรรทัดเดียวกับ <code>costing_plate_cost</code> และแยกเป็นฟังก์ชันกลางให้ต้นทุนกับการตัดใช้ร่วมกัน</li>
+<li><b>ใช้แทน</b>: เพิ่ม <code>recipe_lines.replaces_ingredient_id</code> (เฉพาะบรรทัดตัวเลือก) มีผลเฉพาะเมื่อวัตถุดิบที่ถูกแทนอยู่ในชุดที่ใช้จริง ถ้าไม่มีให้ข้ามบรรทัดนั้น ต้องแก้ทั้ง SQL และ <code>src/modules/costing/math.ts</code> พร้อม parity test เพราะ <code>quantity</code> ติดลบไม่ได้</li>
+<li><b>ตัดยอด</b>: pg_cron ทุก 1 นาที ทำในฐานข้อมูลโดยไม่เรียก Vercel รวมยอดต่อวัตถุดิบ ล็อก <code>ingredient_stock</code> เรียงตามวัตถุดิบและฝั่ง แล้วเขียน <code>ingredient_movements</code> ประเภท <code>sale_usage</code> / <code>sale_restore</code> / <code>waste</code></li>
+<li><b>สวิตช์</b>: เพิ่ม <code>stores.recipe_stock_mode</code> (off / record / deduct) แยกจาก <code>inventory_enabled</code> และ <code>ingredients.track_balance</code></li>
+<li><b>บิลอนุมัติช้า</b>: แก้ <code>inventory_receive_line</code> ให้ <code>negative_reset</code> ล้างเฉพาะยอดติดลบ ณ เวลาส่งบิล และตัดรายการค้างให้หมดก่อนรับเข้า</li>
+<li><b>หน่วย</b>: <code>pack_size</code> เดิมนับเป็นหน่วยซื้อ ให้หน้าจอรับเป็นหน่วยใช้แล้วแปลงก่อนส่ง ไม่ต้องเปลี่ยนตาราง</li>
+<li><b>เดลิเวอรี</b>: <code>connect/order-ingestion.ts</code> จับคู่ชื่อตัวเลือกกับ <code>modifier_options</code> ของสินค้านั้น ถ้าไม่ตรงใช้ตัวเลือกเริ่มต้นของกลุ่มบังคับ และทำเครื่องหมายว่าเป็นค่าประมาณ</li>
+<li><b>แพ็กล่วงหน้า</b>: ยกเว้นสินค้าที่ผูกกับ <code>prepaid_pass_plans</code> ตอนขาย ตัดที่รายการตอนใช้สิทธิ์</li>
+<li><b>เช็คลิสต์</b>: เพิ่มชนิดข้อ <code>stock</code> ใน <code>value_type</code> และ <code>ingredient_id</code> ที่ <code>ops_checklist_template_items</code> / <code>ops_checklist_run_items</code> พร้อม <code>expected_qty</code>, <code>pending_qty</code>, <code>counted_qty</code> และ <code>stock_result</code> (match / short / over คิดจากจำนวนที่นับ) · match = <code>pass</code>, short / over = <code>fail</code> เพื่อใช้ประวัติและหน้าสรุปเดิม</li>
+<li><b>สิทธิ์อ่านยอด</b>: <code>ingredient_stock</code> อ่านได้ตั้งแต่ผู้จัดการขึ้นไป จึงต้องมี RPC สำหรับพนักงานที่คืนเฉพาะชื่อ จำนวน หน่วย ของรายการในเช็คลิสต์ ไม่คืนต้นทุน</li>
+<li><b>ผู้จัดการอนุมัติผลนับ</b>: ใช้ประเภท <code>count_adjust</code> อ้างอิงรายการในเช็คลิสต์ บันทึกเป็นส่วนต่าง ไม่ทับยอดที่ขายไปหลังตรวจ · อนุมัติซ้ำต้องไม่ปรับซ้ำ · ไม่อนุมัติต้องไม่มีรายการเข้าออก · ถ้าผลเป็นเกินและตอบว่ารอบิล ให้ค้างไว้จนมีบิลหรือผู้จัดการปิดรายการ</li>
+<li><b>ฝั่ง</b>: เพิ่ม <code>stock_locations</code> (ทุกสาขามีอย่างน้อย 1 จุด) · คีย์ <code>ingredient_stock</code> เป็น <code>ingredient_id + location_id</code> · เพิ่ม <code>location_id</code> ใน <code>ingredient_movements</code> และ <code>ingredient_usage</code> · ย้ายยอดเดิมเข้าจุดเริ่มต้น ตารางประวัติแก้แถวเดิมไม่ได้ จึงปล่อยว่างและอ่านเป็นจุดเริ่มต้น</li>
+<li><b>ต้นทุนเฉลี่ย</b>: ย้าย <code>avg_unit_cost</code> ไปเก็บระดับสาขา ไม่แยกตามฝั่ง คิดจากยอดรวมทุกฝั่ง</li>
+<li><b>ฝั่งตอนขาย</b>: ใช้ <code>order_items.kitchen_station_id</code> ที่บันทึกไว้แล้ว ผ่าน <code>kitchen_stations.stock_location_id</code> ใหม่ ถ้าไม่มีสถานีใช้จุดเริ่มต้นและทำเครื่องหมายไว้ · เก็บฝั่ง ณ ตอนขาย การคืนยอดกลับฝั่งเดิมเสมอ</li>
+<li><b>ฝั่งตอนซื้อและย้าย</b>: <code>ingredients.default_location_id</code> และตารางแบ่งบรรทัดบิลเป็นหลายวัตถุดิบหรือหลายฝั่ง ยอดเงินรวมต้องเท่าบรรทัดเดิม · การย้ายเป็นรายการเข้าออกคู่กัน ต้องเพิ่มประเภท <code>transfer_in</code> / <code>transfer_out</code></li>
+<li><b>ฟังก์ชันเดิมที่กระทบ</b>: <code>inventory_set_balance</code>, <code>inventory_receive_line</code>, <code>purchase_apply_stock</code>, <code>purchase_bill_line_fix</code>, <code>purchase_bill_void</code> และหน้าคลัง · การล้างยอดติดลบทำแยกฝั่ง</li>
+<li><b>ต้องเปิดทั้ง</b> <code>operations_enabled</code> และ <code>inventory_enabled</code> ถ้าคลังปิด ข้อสต็อกไม่แสดงและไม่บล็อกการออกงาน</li>
+</ul></details>
+<details><summary>การทดสอบ การขึ้นระบบ และการถอยกลับ</summary>
+<ul>
+<li>ทดสอบทุกทางขาย: POS, ออฟไลน์ซิงก์, QR, รวมบิลโต๊ะ, สั่งออนไลน์, เดลิเวอรี, ขายส่งหลายหน่วย, แพ็กล่วงหน้า</li>
+<li>ทดสอบยกเลิกทั้งบิล ยกเลิกรายการ ลดและเพิ่มจำนวน และทำซ้ำสองครั้งต้องไม่ตัดหรือคืนซ้ำ</li>
+<li>ทดสอบชุดแก้วกับฝา: ร้อน เย็น ปั่น และแต่ละแบบเมื่อเพิ่มวิปครีม ต้องได้ฝา 1 ฝาเสมอ</li>
+<li>ทดสอบแยกฝั่ง: ขาย ยกเลิก ซื้อ ยกเลิกบิล และย้าย ผลรวมทุกฝั่งต้องเท่ายอดทั้งร้าน</li>
+<li>ทดสอบขายพร้อมกันหลายเครื่องด้วยเมนูที่ใช้วัตถุดิบเดียวกัน วัดเวลาคิดเงินก่อนและหลัง</li>
+<li>ทดสอบสิทธิ์: พนักงานเห็นจำนวนในเช็คลิสต์แต่ไม่เห็นต้นทุน และอ่านข้อมูลข้ามร้านไม่ได้</li>
+<li>ขึ้น migration ก่อนโค้ด ค่าเริ่มต้นเป็น off ทุกสาขา แล้วเปิด record ที่ each other II ก่อน</li>
+<li>ถอยกลับโดยตั้งโหมดเป็น off การขายกลับเป็นแบบเดิมทันที ประวัติที่จดไว้ยังอยู่</li>
+</ul></details>
+
+<h2>10. ข้อจำกัดของการตรวจ</h2>
+<p>ตรวจจากโค้ดเว็บรุ่น v0.147.8 และใบต้นทุน v5 เท่านั้น ไม่ได้เปิดฐานข้อมูลจริงในรอบนี้ สูตรและหน่วยของร้านอาจถูกแก้หลังทำใบต้นทุน จึงต้องตรวจอีกครั้งในระยะ 0 จำนวน 50 ใบต่อแถวมาจากคำบอกของเจ้าของ ควรเทียบกับบิลจริงใบแรก</p>
+</main>
+</body>
+</html>

@@ -2,7 +2,7 @@
  * ตัวเลือกมาตรฐานของเมนู (pure) — ใช้คิดต้นทุนในหน้าที่ยังไม่มีบิลจริง
  * ร้านที่ผูกเนื้อ/นม/ความหวานไว้ใต้ตัวเลือก สูตรหลักอย่างเดียวจะว่างหรือต่ำกว่าจริง
  */
-import { ingredientUnitCost, plateIngredientCost, roundTo } from "./math";
+import { optionExtraCost, plateIngredientCost, roundTo } from "./math";
 import type { Ingredient, RecipeLine } from "./types";
 
 export interface CostOptionGroup {
@@ -59,14 +59,11 @@ export function typicalPlate(
   const ingredientCost = plateIngredientCost(productLines, ingredientsById, product.id, null, optionIds);
 
   const extraByOption = new Map<string, number>();
-  let base = 0;
   for (const line of productLines) {
-    if (line.variantId !== null) continue;
-    const ingredient = ingredientsById.get(line.ingredientId);
-    const cost = ingredient ? line.quantity * ingredientUnitCost(ingredient) : 0;
-    if (line.modifierOptionId === null) base += cost;
-    else extraByOption.set(line.modifierOptionId, (extraByOption.get(line.modifierOptionId) ?? 0) + cost);
+    if (line.modifierOptionId === null || extraByOption.has(line.modifierOptionId)) continue;
+    extraByOption.set(line.modifierOptionId, optionExtraCost(productLines, ingredientsById, product.id, line.modifierOptionId));
   }
+  const base = plateIngredientCost(productLines, ingredientsById, product.id, null) ?? 0;
   let min = base;
   let max = base;
   for (const group of product.modifierGroups) {

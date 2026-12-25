@@ -1,0 +1,166 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { optionExtraCost, plateIngredientCost, recipeLinesFor } from "@/modules/costing/math";
+import { typicalPlate } from "@/modules/costing/typical-options";
+import type { Ingredient, RecipeLine } from "@/modules/costing/types";
+import { parseUsageRange, purchaseEquivalent, usageDaysDone, usageReadiness, usageReportWindow } from "@/modules/costing/usage";
+
+let seq = 0;
+const line = (ingredientId: string, quantity: number, modifierOptionId: string | null = null, replacesIngredientId: string | null = null): RecipeLine => ({
+  id: `l${seq++}`,
+  productId: "latte",
+  variantId: null,
+  modifierOptionId,
+  ingredientId,
+  quantity,
+  replacesIngredientId,
+});
+const LINES = [
+  line("milk", 150),
+  line("pcup", 1, "hot"),
+  line("hlid", 1, "hot"),
+  line("cup", 1, "iced"),
+  line("flat", 1, "iced"),
+  line("cup", 1, "blend"),
+  line("dome", 1, "blend"),
+  line("dome", 1, "whip", "flat"),
+];
+const used = (lines: RecipeLine[], options: string[]) =>
+  recipeLinesFor(lines, "latte", null, options)
+    .map((l) => `${l.ingredientId}${l.quantity}`)
+    .sort()
+    .join(" ");
+
+describe("ใช้แทน — ฝา 1 ฝาต่อแก้วเสมอ (ชุดเดียวกับ supabase/tests/008)", () => {
+  it.each([
+    [["hot"], "hlid1 milk150 pcup1"],
+    [["hot", "whip"], "hlid1 milk150 pcup1"],
+    [["iced"], "cup1 flat1 milk150"],
+    [["iced", "whip"], "cup1 dome1 milk150"],
+    [["blend"], "cup1 dome1 milk150"],
+    [["blend", "whip"], "cup1 dome1 milk150"],
+  ])("%j", (options, expected) => {
+    expect(used(LINES, options)).toBe(expected);
+  });
+
+  it("แทนต่อกันเป็นทอด และของเดียวกันจากหลายตัวเลือกนับครั้งเดียว", () => {
+    const chain = [line("hlid", 1), line("flat", 1, "iced", "hlid"), line("dome", 1, "whip", "flat")];
+    expect(used(chain, ["whip", "iced"])).toBe("dome1");
+    expect(used(chain, ["whip"])).toBe("hlid1");
+    const twice = [line("flat", 1), line("dome", 1, "blend", "flat"), line("dome", 2, "whip", "flat")];
+    expect(used(twice, ["blend", "whip"])).toBe("dome2");
+  });
+
+  it("วนแทนกันเองไม่ค้าง", () => {
+    expect(used([line("a", 1), line("b", 1, "x", "a"), line("a", 1, "y", "b")], ["x", "y"])).toBe("");
+  });
+
+  it("ต้นทุนเพิ่มของตัวเลือกหักของที่ถูกแทน และช่วงต้นทุนมาตรฐานใช้กติกาเดียวกัน", () => {
+    const price = (purchasePrice: number) => ({ purchasePrice, usagePerPurchase: 1, yieldPct: 100 });
+    const ingredients = new Map([["milk", price(0.1)], ["pcup", price(2)], ["hlid", price(1)], ["cup", price(1.5)], ["flat", price(1)], ["dome", price(1.25)]]);
+    expect(optionExtraCost(LINES, ingredients, "latte", "whip", ["iced"])).toBeCloseTo(0.25);
+    expect(plateIngredientCost(LINES, ingredients, "latte", null, ["iced", "whip"])).toBeCloseTo(17.75);
+    const option = (id: string, isDefault = false) => ({ id, name: id, priceAdjustment: 0, isDefault });
+    const plate = typicalPlate(
+      { id: "latte", basePrice: 60, modifierGroups: [{ name: "ประเภท", isRequired: true, minSelections: 1, options: [option("hot"), option("iced", true), option("blend")] }] },
+      LINES,
+      ingredients,
+    );
+    expect(plate.ingredientCost).toBeCloseTo(17.5);
+    expect(plate.range).toEqual({ min: 17.5, max: 18 });
+  });
+});
+
+describe("รอบจด 7 วัน", () => {
+  const now = new Date("2027-01-10T05:00:00Z");
+  const on = { enabled: true, startedAt: "2027-01-08T04:00:00Z", endedAt: null };
+
+  it("นับวันเต็ม และหยุดนับเมื่อปิด", () => {
+    expect(usageDaysDone(on, now)).toBe(2);
+    expect(usageDaysDone({ enabled: false, startedAt: on.startedAt, endedAt: "2027-01-09T05:00:00Z" }, now)).toBe(1);
+    expect(usageDaysDone({ enabled: false, startedAt: null, endedAt: null }, now)).toBe(0);
+  });
+
+  it("รายงานไม่ย้อนก่อนวันเปิดสวิตช์ และไม่นับบิลหลังปิด", () => {
+    const today = "2027-01-09T17:00:00Z";
+    expect(usageReportWindow("all", on, today, now)?.from).toBe("2027-01-08T04:00:00.000Z");
+    expect(usageReportWindow("7d", on, today, now)?.from).toBe("2027-01-08T04:00:00.000Z");
+    expect(usageReportWindow("today", on, today, now)?.from).toBe("2027-01-09T17:00:00.000Z");
+    const off = { enabled: false, startedAt: on.startedAt, endedAt: "2027-01-09T05:00:00Z" };
+    expect(usageReportWindow("all", off, today, now)?.to).toBe("2027-01-09T05:00:00.000Z");
+    expect(usageReportWindow("today", off, today, now)).toBeNull();
+    expect(parseUsageRange("x")).toBe("all");
+  });
+
+  it("เทียบเป็นแถว", () => {
+    const row = { usagePerPurchase: 50, purchaseUnit: "แถว", usageUnit: "ใบ" };
+    expect(purchaseEquivalent(125, row)).toBe("2 แถว 25 ใบ");
+    expect(purchaseEquivalent(100, row)).toBe("2 แถว");
+    expect(purchaseEquivalent(49, row)).toBeNull();
+    expect(purchaseEquivalent(99.999, row)).toBe("2 แถว");
+  });
+});
+
+describe("ความพร้อมก่อนเริ่มจด", () => {
+  const ingredient = (id: string, name: string, extra: Partial<Ingredient> = {}): Ingredient => ({
+    id, name, storeId: "s", purchaseUnit: "แถว", usageUnit: "ใบ", usagePerPurchase: 50, purchasePrice: 50, yieldPct: 100, isActive: true, category: null, ...extra,
+  });
+  const group = { name: "ประเภท", isRequired: true, minSelections: 1, options: [{ id: "hot", name: "ร้อน" }, { id: "iced", name: "เย็น" }, { id: "blend", name: "ปั่น" }] };
+  const base = {
+    products: [{ id: "latte", name: "ลาเต้", stationId: "bar", modifierGroups: [group] }],
+    stations: [{ id: "bar", name: "บาร์", side: "bar" as const }],
+    ingredients: [ingredient("milk", "นม"), ingredient("pcup", "แก้วกระดาษ"), ingredient("hlid", "ฝาร้อน"), ingredient("cup", "แก้วพลาสติก"), ingredient("flat", "ฝาเรียบ"), ingredient("dome", "ฝาโดม")],
+    recipeLines: LINES,
+    productSettings: [],
+  };
+
+  it("ครบแล้ว = ไม่มีรายการเตือน", () => {
+    expect(usageReadiness(base)).toEqual([]);
+  });
+
+  it("จับได้ทุกเรื่องที่ทำให้ตัวเลขผิด", () => {
+    const items = usageReadiness({
+      ...base,
+      products: [...base.products, { id: "tea", name: "ชา", stationId: null, modifierGroups: [] }],
+      stations: [{ id: "bar", name: "บาร์", side: null }],
+      ingredients: base.ingredients.map((i) => (i.id === "cup" ? { ...i, purchaseUnit: "ลัง", usagePerPurchase: 1000 } : i.id === "milk" ? { ...i, isActive: false } : i)),
+      recipeLines: LINES.filter((l) => l.modifierOptionId !== "blend"),
+      productSettings: [{ productId: "latte", packagingCost: 3, targetFoodCostPct: null }],
+    });
+    expect(Object.fromEntries(items.map((i) => [i.key, i.names]))).toEqual({
+      noRecipe: ["ชา"],
+      stationSide: ["ลาเต้", "ชา"],
+      optionPackaging: ["ลาเต้ (ปั่น)"],
+      packagingCostTwice: ["ลาเต้"],
+      largePack: ["แก้วพลาสติก (ลังละ 1,000 ใบ)"],
+      inactiveIngredient: ["นม"],
+    });
+  });
+});
+
+describe("migration จดการใช้ — จดอย่างเดียว ขายไม่ล้ม", () => {
+  const sql = readFileSync("supabase/migrations/20270103120000_ingredient_usage_recording.sql", "utf8");
+  const code = sql.replace(/--.*$/gm, "");
+
+  it("ปิดเป็นค่าเริ่มต้น และไม่แตะยอดคลัง", () => {
+    expect(code).toContain("recipe_stock_mode text not null default 'off'");
+    expect(code).toContain("check (recipe_stock_mode in ('off', 'record'))");
+    expect(code).not.toMatch(/ingredient_stock|ingredient_movements/);
+  });
+
+  it("trigger ห่อ exception แล้วลง log · ฟังก์ชันภายในเรียกจากเว็บไม่ได้", () => {
+    expect(code.match(/exception when others then\s+raise warning/g)).toHaveLength(2);
+    for (const fn of ["ingredient_usage_reverse(uuid, numeric, text)", "costing_recipe_lines(uuid, uuid, uuid[])", "ingredient_usage_order_item_after()"]) {
+      expect(code).toContain(`revoke all on function public.${fn} from public, anon, authenticated;`);
+    }
+    expect(code).toContain("revoke all on public.ingredient_usage from anon, authenticated;");
+  });
+
+  it("แอ็กชันของหน้าผ่านด่านและทิ้ง log ทุกตัว", () => {
+    const actions = readFileSync("src/app/(dashboard)/costing/usage-actions.ts", "utf8");
+    const exported = actions.match(/export async function \w+/g) ?? [];
+    expect(exported).toHaveLength(2);
+    expect(actions.match(/await getInventoryAccess\(\)/g)).toHaveLength(2);
+    expect(actions.match(/await logUsage\(/g)).toHaveLength(2);
+  });
+});

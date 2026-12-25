@@ -30,6 +30,7 @@ export const PAGE_TITLES = {
   "/costing/purchases": "บิลซื้อ",
   "/costing/purchases/evidence": "รูปบิลซื้อ",
   "/costing/suppliers": "ผู้ขาย",
+  "/costing/usage": "การใช้วัตถุดิบ",
   "/consignment": "ฝากขาย",
   "/consignment/products": "สินค้าฝากขาย",
   "/consignment/receive": "รับสินค้าฝากขาย",
