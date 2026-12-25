@@ -21,6 +21,7 @@ export const nextTileSize = (size: TileSize): TileSize => TILE_SIZES[(TILE_SIZES
  * - rail: side navigation from 820 wide (iPad portrait) — bottom tabs below that.
  * - wide: order panel on the right only from 1024 (iPad landscape); narrower screens keep the
  *   full-width menu and open the order from the bottom bar.
+ * - inlineFilters: search and categories share one row on short screens and tablets in landscape.
  * - phones get 3 menu columns (2 for "large") so more items show without scrolling.
  */
 export function saleLayout(width: number, fontScale = 1, measuredCatalogWidth?: number, height = 1000, tileSize: TileSize = 'medium') {
@@ -35,13 +36,14 @@ export function saleLayout(width: number, fontScale = 1, measuredCatalogWidth?: 
   // fixed-width cards hold the catalog open and squeeze the order panel (iPad Air 4, build 30).
   const available = width - (rail ? sidebarWidth : 0) - (wide ? cartWidth : 0) - 32;
   const catalogWidth = Math.max(100, Math.min(measuredCatalogWidth ?? available, available));
+  const inlineFilters = width >= 820 && width > height && (compact || rail);
   // Phone grid: fixed columns with a readable floor; large text falls back to fewer columns.
   const phoneColumns = tileSize === 'large' ? 2 : 3;
   const floor = 100 * Math.min(fontScale, 2);
   const fixed = Math.max(1, Math.min(phoneColumns, Math.floor((catalogWidth + GAP) / (floor + GAP))));
   const auto = Math.max(1, Math.floor((catalogWidth + GAP) / (TILE_MIN[tileSize] * Math.max(1, fontScale) + GAP)));
   const columns = catalogWidth >= 600 ? auto : compact ? Math.max(fixed, auto) : fixed;
-  return { rail, wide, compact, sidebarWidth, cartWidth, catalogWidth, columns, cardWidth: Math.floor((catalogWidth - (columns - 1) * GAP) / columns) };
+  return { rail, wide, compact, inlineFilters, sidebarWidth, cartWidth, catalogWidth, columns, cardWidth: Math.floor((catalogWidth - (columns - 1) * GAP) / columns) };
 }
 
 /** Quantity of a product already in the bill, for the badge on its menu card. */
