@@ -131,6 +131,24 @@ describe("กดยืนยันการ์ดแล้วบันทึก�
     check();
   });
 
+  it("สลับตัวเลือกหลังเห็นการ์ดใบใหม่ไม่ได้ แม้ราคาเดิมเท่ากัน", async () => {
+    products = [product("p1", "ลาเต้เย็น", 55), product("p2", "ลาเต้ร้อน", 55)];
+    await propose("catalog.update_price", { product: "ลาเต้", price: 60 });
+    expect(await confirm("catalog.update_price", "prop-1", { product: "p1" })).toMatchObject({ kind: "proposal", proposal: { summary: expect.stringContaining("ลาเต้เย็น") } });
+    await confirm("catalog.update_price", "prop-2", { product: "p2" });
+    expect(writes.update.mock.calls).toEqual([["p1", { basePrice: 60 }]]);
+  });
+
+  it("ตัวที่เลือกใช้ไม่ได้แล้ว การ์ดใบใหม่ถามอีกครั้ง และเลือกตัวอื่นได้", async () => {
+    await propose("catalog.update_price", { product: "ลาเต้", price: 60 });
+    products = [product("p1", "ลาเต้เย็น", 55), product("p2", "ลาเต้ร้อน", 50)];
+    // สินค้าที่ส่งมาไม่มีจริง และชื่อกลับมากำกวม → การ์ดใบใหม่ต้องถาม ไม่ใช่จำคำตอบเสียไว้
+    expect(await confirm("catalog.update_price", "prop-1", { product: "gone" })).toMatchObject({ kind: "proposal", proposal: { id: "prop-2", prerequisites: [{ kind: "choose" }] } });
+    expect(await confirm("catalog.update_price", "prop-2", { product: "p2" })).toMatchObject({ kind: "proposal", proposal: { id: "prop-3", prerequisites: [] } });
+    expect(await confirm("catalog.update_price", "prop-3")).toMatchObject({ ok: true });
+    expect(writes.update.mock.calls).toEqual([["p2", { basePrice: 60 }]]);
+  });
+
   it("การ์ดใบใหม่ที่ข้อมูลเดิมเปลี่ยนระหว่างรอ ยังถูกปฏิเสธ", async () => {
     products = [product("p1", "ลาเต้เย็น", 55), product("p2", "ลาเต้ร้อน", 50)];
     await propose("catalog.update_price", { product: "ลาเต้", price: 60 });

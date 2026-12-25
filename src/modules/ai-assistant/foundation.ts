@@ -372,7 +372,8 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
           || !belongsToContext(record, ctx)) return audit(fail("PROPOSAL_NOT_FOUND"), { proposalId: confirm.proposalId });
 
         // การ์ดใบที่สองไม่ถามซ้ำสิ่งที่ตอบไปแล้ว — ต้องจำไว้ ไม่งั้นชื่อเดิมจะกลับไปกำกวมอีก
-        const answers: PrerequisiteAnswers = { ...record.answers, ...newAnswers };
+        // คำตอบที่จำไว้ชนะเสมอ: เปลี่ยนตัวเลือกหลังเห็นการ์ด = แก้คนละรายการกับที่การ์ดแสดง
+        const answers: PrerequisiteAnswers = { ...newAnswers, ...record.answers };
         const stored = tool.args.safeParse(record.args);
         if (!stored.success) return audit(fail("INVALID_ARGS"), { proposalId: record.id });
 
@@ -383,6 +384,9 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
           // พอตอบแล้วภาพถึงจะครบ — สิ่งที่ถูกต้องคือ **เสนอการ์ดใบใหม่ให้ดูก่อน** ไม่ใช่
           // ตอบ error และไม่ใช่เขียนทันทีทั้งที่ผู้ใช้ยังไม่เคยเห็นค่าเดิมสักครั้ง
           if (Object.keys(newAnswers).length > 0) {
+            // จำเฉพาะข้อที่จบแล้ว — ข้อที่การ์ดใบใหม่ยังถามอยู่ต้องตอบใหม่ได้
+            const stillAsked = new Set(draft.prerequisites.flatMap((item) => item.kind === "choose" ? item.subjects.map((subject) => subject.id) : []));
+            const settled = Object.fromEntries(Object.entries(answers).filter(([id]) => !stillAsked.has(id)));
             const refinedId = (options.newProposalId ?? randomUUID)();
             const refinedExpiry = Math.min(Date.now() + PROPOSAL_TTL_MS, ctx.expiresAt);
             try {
@@ -396,7 +400,7 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
                 sessionId: ctx.sessionId,
                 tool: tool.name,
                 args: record.args,
-                answers,
+                answers: settled,
                 draftFingerprint: fingerprintDraft(draft),
                 expiresAt: refinedExpiry,
               });
