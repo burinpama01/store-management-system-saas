@@ -1,4 +1,5 @@
 import { getInventoryAccess } from "@/modules/inventory/access";
+import { purchaseDenyMessage } from "@/modules/purchasing/access";
 import { listInventoryItems, listSuppliers } from "@/modules/inventory/repository";
 import { EXPENSE_BILLS_UNREADABLE } from "@/modules/purchasing/access-policy";
 import { listExpenseCategories, listPurchaseBills, loadRememberedLines, readExpenseBillsEnabled } from "@/modules/purchasing/repository";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export default async function CostingPurchasesPage() {
   const { user, ctx, decision } = await getInventoryAccess();
-  if (!decision.allowed) return <CostingLocked message={decision.message} />;
+  if (!decision.allowed) return <CostingLocked message={await purchaseDenyMessage(ctx.organizationId, decision.message)} />;
 
   const [billsRes, itemsRes, suppliersRes, categoriesRes, rememberedRes, taxRes, expenseMode] = await Promise.all([
     listPurchaseBills(ctx.storeId),
