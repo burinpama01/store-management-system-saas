@@ -160,13 +160,17 @@ describe("push notification channel", () => {
     }
   });
 
+  it("ออเดอร์จากแอปเดลิเวอรีถึงแคชเชียร์และพนักงานเหมือนออเดอร์ช่องทางอื่น", () => {
+    expect(isPushRecipientRole("new_delivery_order", "cashier")).toBe(true);
+    expect(isPushRecipientRole("new_delivery_order", "staff")).toBe(true);
+  });
+
   it("keeps business/HR notifications off cashier/staff devices", () => {
     const managementOnly = NOTIFICATION_TYPES.filter((type) => !STAFF_PUSH_NOTIFICATION_TYPES.has(type));
     // ประเภทใหม่ที่ยังไม่ถูกจัดกลุ่มต้อง default เป็น "ผู้บริหารเท่านั้น" ไม่ใช่รั่วไปพนักงาน
     expect(managementOnly).toEqual([
       "payment",
       "new_table",
-      "new_delivery_order",
       "stock_alert",
       "attendance_clock_in",
       "attendance_clock_out",
