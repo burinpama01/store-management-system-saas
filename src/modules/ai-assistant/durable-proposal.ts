@@ -8,6 +8,23 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/server/integrations/supabase/database.types";
 import type { ProposalRecord, ProposalStore } from "./proposal";
 
+// ตารางไม่มีช่องเก็บคำตอบ จึงห่อรวมไว้ใน args เฉพาะการ์ดที่มีคำตอบจากใบก่อน
+const PACKED_KEY = "$proposal";
+
+function packArgs(record: ProposalRecord): Json {
+  const args = (record.args ?? null) as Json;
+  if (!record.answers || Object.keys(record.answers).length === 0) return args;
+  return { [PACKED_KEY]: { args, answers: { ...record.answers } } };
+}
+
+function unpackArgs(raw: Json): Pick<ProposalRecord, "args" | "answers"> {
+  if (raw && typeof raw === "object" && !Array.isArray(raw) && PACKED_KEY in raw) {
+    const packed = raw[PACKED_KEY] as unknown as { args: unknown; answers: Record<string, string> };
+    return { args: packed.args, answers: packed.answers };
+  }
+  return { args: raw };
+}
+
 export class DurableProposalStore implements ProposalStore {
   constructor(private readonly client: SupabaseClient<Database>) {}
 
@@ -19,7 +36,7 @@ export class DurableProposalStore implements ProposalStore {
       user_id: record.userId,
       session_id: record.sessionId,
       tool: record.tool,
-      args: (record.args ?? null) as Json,
+      args: packArgs(record),
       draft_fingerprint: record.draftFingerprint,
       expires_at: new Date(record.expiresAt).toISOString(),
     });
@@ -44,7 +61,7 @@ export class DurableProposalStore implements ProposalStore {
       userId: data.user_id,
       sessionId: data.session_id,
       tool: data.tool,
-      args: data.args,
+      ...unpackArgs(data.args),
       draftFingerprint: data.draft_fingerprint,
       expiresAt: Date.parse(data.expires_at),
     };

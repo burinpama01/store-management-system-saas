@@ -318,8 +318,11 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
       const needsConfirmation = typeof tool.plan === "function";
       if (tool.risk !== "read" && tool.risk !== "safe_write" && !needsConfirmation) return audit(fail("RISK_BLOCKED"));
       if (needsConfirmation && !options.proposals) return audit(fail("PROPOSAL_UNAVAILABLE"));
-      const args = tool.args.safeParse(parsed.data.args);
-      if (!args.success) return audit(fail("INVALID_ARGS"));
+      // กดยืนยันการ์ด = ใช้ args ที่เก็บไว้ฝั่ง server เท่านั้น จึงไม่ตรวจของที่ client ส่งมา (route ส่ง {} เสมอ)
+      // ชุดที่เก็บไว้ถูกตรวจด้วย schema เดียวกันอีกครั้งหลังโหลด proposal ด้านล่าง
+      const confirming = needsConfirmation && parsed.data.confirm !== undefined;
+      const args = confirming ? null : tool.args.safeParse(parsed.data.args);
+      if (args && !args.success) return audit(fail("INVALID_ARGS"));
       // PR2 (M4 review) — เกต mutation ต้องมาก่อนการผูกตะกร้า: คำสั่งเขียนที่ถูกปฏิเสธ
       // ต้องไม่ทำให้ session ผูก cartId (binding เป็น side effect ของ session store)
       // PR3 — production ปลดได้เฉพาะเมื่อ store ที่ wire เป็น durable (durability != "memory")
@@ -333,7 +336,7 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
       // จังหวะที่ 1 (ไม่มี confirm): plan() แล้วคืนการ์ดให้ดู — ไม่แตะ idempotency/execute เลย
       // จังหวะที่ 2 (มี confirm): โหลด proposal, plan() ใหม่เทียบว่าโลกยังเหมือนเดิม,
       //                          เคลียร์ prerequisite ครบ, แล้วจึงใช้ args ที่เก็บไว้ไปทำจริง
-      let executeArgs: unknown = args.data;
+      let executeArgs: unknown = args?.data;
       let confirmedAnswers: PrerequisiteAnswers = {};
       let confirmedProposalId: string | undefined;
       if (needsConfirmation) {
@@ -341,7 +344,7 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
         const confirm = parsed.data.confirm;
         if (!confirm) {
           let draft: ProposalDraft;
-          try { draft = await tool.plan!(args.data, ctx, {}); } catch { return audit(fail("EXECUTION_FAILED")); }
+          try { draft = await tool.plan!(executeArgs, ctx, {}); } catch { return audit(fail("EXECUTION_FAILED")); }
           const id = (options.newProposalId ?? randomUUID)();
           const expiresAt = Math.min(Date.now() + PROPOSAL_TTL_MS, ctx.expiresAt);
           try {
@@ -352,7 +355,7 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
               userId: ctx.userId,
               sessionId: ctx.sessionId,
               tool: tool.name,
-              args: args.data,
+              args: executeArgs,
               draftFingerprint: fingerprintDraft(draft),
               expiresAt,
             });
@@ -360,7 +363,7 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
           return audit({ ok: true, kind: "proposal", proposal: { ...draft, id, tool: tool.name, expiresAt } }, { proposalId: id, outcome: "proposed" });
         }
 
-        const answers: PrerequisiteAnswers = confirm.answers ?? {};
+        const newAnswers: PrerequisiteAnswers = confirm.answers ?? {};
         let record: Awaited<ReturnType<ProposalStore["load"]>>;
         try { record = await proposals.load(confirm.proposalId); } catch { return audit(fail("PROPOSAL_UNAVAILABLE")); }
         // หมดอายุ / ไม่ใช่ของ session นี้ / ยืนยันข้าม tool = ปฏิเสธด้วยรหัสเดียวกัน
@@ -368,13 +371,18 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
         if (!record || record.tool !== tool.name || record.expiresAt <= Date.now()
           || !belongsToContext(record, ctx)) return audit(fail("PROPOSAL_NOT_FOUND"), { proposalId: confirm.proposalId });
 
+        // การ์ดใบที่สองไม่ถามซ้ำสิ่งที่ตอบไปแล้ว — ต้องจำไว้ ไม่งั้นชื่อเดิมจะกลับไปกำกวมอีก
+        const answers: PrerequisiteAnswers = { ...record.answers, ...newAnswers };
+        const stored = tool.args.safeParse(record.args);
+        if (!stored.success) return audit(fail("INVALID_ARGS"), { proposalId: record.id });
+
         let draft: ProposalDraft;
         try { draft = await tool.plan!(record.args, ctx, answers); } catch { return audit(fail("EXECUTION_FAILED")); }
         if (fingerprintDraft(draft) !== record.draftFingerprint) {
           // มีคำตอบแนบมา = การ์ดใบก่อนยังไม่สมบูรณ์ (เช่นชื่อเมนูกำกวม จึงยังไม่รู้ราคาเดิม)
           // พอตอบแล้วภาพถึงจะครบ — สิ่งที่ถูกต้องคือ **เสนอการ์ดใบใหม่ให้ดูก่อน** ไม่ใช่
           // ตอบ error และไม่ใช่เขียนทันทีทั้งที่ผู้ใช้ยังไม่เคยเห็นค่าเดิมสักครั้ง
-          if (Object.keys(answers).length > 0) {
+          if (Object.keys(newAnswers).length > 0) {
             const refinedId = (options.newProposalId ?? randomUUID)();
             const refinedExpiry = Math.min(Date.now() + PROPOSAL_TTL_MS, ctx.expiresAt);
             try {
@@ -388,6 +396,7 @@ export function createDispatcher(options: DispatcherOptions): (request: unknown)
                 sessionId: ctx.sessionId,
                 tool: tool.name,
                 args: record.args,
+                answers,
                 draftFingerprint: fingerprintDraft(draft),
                 expiresAt: refinedExpiry,
               });
