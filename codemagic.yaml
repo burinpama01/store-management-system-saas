@@ -9,7 +9,7 @@ workflows:
       app_store_connect: Apple Key JDC
     environment:
       node: "22"
-      xcode: latest
+      xcode: 26.2
       cocoapods: default
       ios_signing:
         distribution_type: app_store
@@ -17,7 +17,56 @@ workflows:
       vars:
         BUNDLE_ID: com.burin.storeos.pos
         APP_STORE_APP_ID: "6819038725"
+        # Serial of the Apple Distribution certificate stored in Codemagic (public value).
+        DISTRIBUTION_CERT_SERIAL: "52367419005597224381146520617004791462"
+        PUSH_PROFILE: /tmp/storeos-push.mobileprovision
     scripts:
+      # The stored profile predates push notifications, so create one that includes them.
+      # Runs first so a signing problem fails before minutes are spent on the build.
+      - name: Create App Store profile with push
+        script: |
+          set -euo pipefail
+          WORK="$(mktemp -d)"
+          app-store-connect bundle-ids list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json > "$WORK/bundles.json"
+          app-store-connect certificates list --json > "$WORK/certificates.json"
+          export WORK
+          node <<'NODE'
+          const fs = require('node:fs');
+          const read = name => JSON.parse(fs.readFileSync(`${process.env.WORK}/${name}.json`, 'utf8'));
+          const bundles = read('bundles').filter(item => item.attributes.identifier === process.env.BUNDLE_ID);
+          const serial = BigInt(process.env.DISTRIBUTION_CERT_SERIAL);
+          const certificates = read('certificates').filter(item =>
+            BigInt(`0x${item.attributes.serialNumber}`) === serial);
+          if (bundles.length !== 1) throw new Error(`Expected one bundle ID, found ${bundles.length}`);
+          if (certificates.length !== 1) throw new Error(`Expected one matching certificate, found ${certificates.length}`);
+          fs.writeFileSync(`${process.env.WORK}/bundle`, bundles[0].id);
+          fs.writeFileSync(`${process.env.WORK}/certificate`, certificates[0].id);
+          NODE
+          app-store-connect profiles create "$(cat "$WORK/bundle")" \
+            --certificate-ids "$(cat "$WORK/certificate")" \
+            --type IOS_APP_STORE \
+            --name "StoreOS POS App Store Push $(date -u +%Y%m%d-%H%M%S)" \
+            --profiles-dir "$WORK/profiles" \
+            --save > /dev/null
+          shopt -s nullglob
+          profiles=("$WORK"/profiles/*.mobileprovision)
+          if [ "${#profiles[@]}" -ne 1 ]; then
+            echo "Expected exactly one created profile" >&2
+            exit 1
+          fi
+          security cms -D -i "${profiles[0]}" > "$WORK/profile.plist"
+          APS="$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:aps-environment' "$WORK/profile.plist")"
+          if [ "$APS" != "production" ]; then
+            echo "Created profile does not allow production push" >&2
+            exit 1
+          fi
+          UUID="$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$WORK/profile.plist")"
+          cp "${profiles[0]}" "$PUSH_PROFILE"
+          for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$PUSH_PROFILE" "$dir/$UUID.mobileprovision"
+          done
+          echo "Profile $UUID allows production push"
       - name: Install native app dependencies
         script: |
           set -euo pipefail
@@ -91,7 +140,7 @@ workflows:
         script: |
           set -euo pipefail
           cd "$CM_BUILD_DIR/mobile/pos-native/ios"
-          xcode-project use-profiles
+          xcode-project use-profiles --profile "$PUSH_PROFILE"
       - name: Build signed IPA
         script: |
           set -euo pipefail
