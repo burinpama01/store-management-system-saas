@@ -1444,6 +1444,9 @@ export interface Database {
           daily_summary_email_enabled: boolean;
           closing_time: string | null;
           report_day_start_hour: number;
+          recipe_stock_mode: string;
+          recipe_usage_started_at: string | null;
+          recipe_usage_ended_at: string | null;
           dine_in_duration_minutes: number;
           theme_preset_id: string;
           theme_primary_color: string;
@@ -1489,6 +1492,9 @@ export interface Database {
           daily_summary_email_enabled?: boolean;
           closing_time?: string | null;
           report_day_start_hour?: number;
+          recipe_stock_mode?: string;
+          recipe_usage_started_at?: string | null;
+          recipe_usage_ended_at?: string | null;
           dine_in_duration_minutes?: number;
           theme_preset_id?: string;
           theme_primary_color?: string;
@@ -1534,6 +1540,9 @@ export interface Database {
           daily_summary_email_enabled?: boolean;
           closing_time?: string | null;
           report_day_start_hour?: number;
+          recipe_stock_mode?: string;
+          recipe_usage_started_at?: string | null;
+          recipe_usage_ended_at?: string | null;
           dine_in_duration_minutes?: number;
           theme_preset_id?: string;
           theme_primary_color?: string;
@@ -1954,6 +1963,7 @@ export interface Database {
           sort_order: number;
           is_active: boolean;
           printer_id: string | null;
+          stock_side: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -1966,6 +1976,7 @@ export interface Database {
           sort_order?: number;
           is_active?: boolean;
           printer_id?: string | null;
+          stock_side?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -1978,6 +1989,7 @@ export interface Database {
           sort_order?: number;
           is_active?: boolean;
           printer_id?: string | null;
+          stock_side?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -3509,6 +3521,7 @@ export interface Database {
           modifier_option_id: string | null;
           ingredient_id: string;
           quantity: number;
+          replaces_ingredient_id: string | null;
           created_at: string;
         };
         Insert: {
@@ -3520,6 +3533,7 @@ export interface Database {
           modifier_option_id?: string | null;
           ingredient_id: string;
           quantity: number;
+          replaces_ingredient_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -3531,6 +3545,7 @@ export interface Database {
           modifier_option_id?: string | null;
           ingredient_id?: string;
           quantity?: number;
+          replaces_ingredient_id?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -5946,6 +5961,7 @@ export interface Database {
           p_option_id: string;
           p_lines: Json;
           p_apply_same_name: boolean;
+          p_merge?: boolean;
         };
         Returns: number;
       };

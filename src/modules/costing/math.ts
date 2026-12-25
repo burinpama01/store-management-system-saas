@@ -1,6 +1,6 @@
 /**
  * Store Cost Engine — สูตรคำนวณ (pure, ไม่มี I/O)
- * สูตรต้นทุนต่อจานต้องตรงกับ SQL costing_plate_cost() ใน migration 20261130120000 (parity test)
+ * สูตรต้นทุนต่อจานต้องตรงกับ SQL costing_plate_cost() / costing_recipe_lines() ใน migration 20270103120000 (parity test)
  */
 import type { Ingredient, PriceRounding, RecipeLine } from "./types";
 
@@ -18,7 +18,9 @@ export function ingredientUnitCost(ingredient: Pick<Ingredient, "purchasePrice" 
 
 /**
  * บรรทัดสูตรที่ใช้ตอนขาย: สูตรหลัก + บรรทัดของ variant ที่ขาย + บรรทัดของตัวเลือกเสริมที่ลูกค้าเลือก
- * (ตรงกับ SQL costing_plate_cost ใน migration 20261130120000)
+ * บรรทัด "ใช้แทน" มีผลเมื่อของที่ถูกแทนอยู่ในชุดที่ใช้จริง (ต่อกันได้: ฝาร้อน → ฝาเรียบ → ฝาโดม) ไม่มีให้ข้าม
+ * หลายตัวเลือกแทนของเดิมด้วยของเดียวกัน นับครั้งเดียว (ปั่น + วิปครีม = ฝาโดม 1)
+ * (ตรงกับ SQL costing_recipe_lines ใน migration 20270103120000)
  */
 export function recipeLinesFor(
   lines: RecipeLine[],
@@ -26,12 +28,38 @@ export function recipeLinesFor(
   variantId: string | null,
   optionIds: readonly string[] = [],
 ): RecipeLine[] {
-  return lines.filter(
+  const selected = lines.filter(
     (line) =>
       line.productId === productId &&
       (line.variantId === null || line.variantId === variantId) &&
       (line.modifierOptionId === null || optionIds.includes(line.modifierOptionId)),
   );
+  if (!selected.some((line) => line.replacesIngredientId)) return selected;
+
+  const active = new Set(selected.filter((line) => !line.replacesIngredientId));
+  for (let grew = true; grew; ) {
+    grew = false;
+    const present = new Set([...active].map((line) => line.ingredientId));
+    for (const line of selected) {
+      if (active.has(line) || !line.replacesIngredientId || !present.has(line.replacesIngredientId)) continue;
+      active.add(line);
+      grew = true;
+    }
+  }
+  const replaced = new Set([...active].flatMap((line) => (line.replacesIngredientId ? [line.replacesIngredientId] : [])));
+  const biggest = new Map<string, RecipeLine>();
+  const result: RecipeLine[] = [];
+  for (const line of selected) {
+    if (!active.has(line) || replaced.has(line.ingredientId)) continue;
+    if (!line.replacesIngredientId) {
+      result.push(line);
+      continue;
+    }
+    const key = `${line.replacesIngredientId}:${line.ingredientId}`;
+    const current = biggest.get(key);
+    if (!current || line.quantity > current.quantity) biggest.set(key, line);
+  }
+  return [...result, ...biggest.values()];
 }
 
 /**
@@ -54,6 +82,18 @@ export function plateIngredientCost(
     total += line.quantity * ingredientUnitCost(ingredient);
   }
   return roundTo(total, 4);
+}
+
+/** ต้นทุนที่ตัวเลือกหนึ่งทำให้เปลี่ยน เทียบกับชุดตัวเลือกอื่นที่เลือกอยู่ (ติดลบได้ถ้าใช้แทนด้วยของถูกกว่า) */
+export function optionExtraCost(
+  lines: RecipeLine[],
+  ingredientsById: Map<string, Pick<Ingredient, "purchasePrice" | "usagePerPurchase" | "yieldPct">>,
+  productId: string,
+  optionId: string,
+  otherOptionIds: readonly string[] = [],
+): number {
+  const cost = (ids: readonly string[]) => plateIngredientCost(lines, ingredientsById, productId, null, ids) ?? 0;
+  return roundTo(cost([...otherOptionIds, optionId]) - cost(otherOptionIds), 4);
 }
 
 export function foodCostPct(plateCost: number, price: number): number | null {

@@ -38,7 +38,7 @@ export async function loadCostingWorkspace(storeId: string): Promise<{ data: Cos
   const [ingredientsRes, linesRes, productRes, templatesRes, settingsRes, channelRes] = await Promise.all([
     // เพดานกันข้อมูลโตไม่จำกัด (ร้านทั่วไปไม่ถึง) — C2 ทำหน้าแบ่งหน้าเมื่อจำเป็น
     supabase.from("ingredients").select("*").eq("store_id", storeId).order("name").limit(1000),
-    supabase.from("recipe_lines").select("id, product_id, variant_id, modifier_option_id, ingredient_id, quantity").eq("store_id", storeId).limit(5000),
+    supabase.from("recipe_lines").select("id, product_id, variant_id, modifier_option_id, ingredient_id, quantity, replaces_ingredient_id").eq("store_id", storeId).limit(5000),
     supabase.from("product_cost_settings").select("product_id, packaging_cost, target_food_cost_pct").eq("store_id", storeId).limit(2000),
     supabase.from("cost_allocation_templates").select("*").eq("store_id", storeId).order("effective_from", { ascending: false }).limit(2000),
     supabase.from("store_cost_settings").select("*").eq("store_id", storeId).maybeSingle(),
@@ -71,6 +71,7 @@ export async function loadCostingWorkspace(storeId: string): Promise<{ data: Cos
         modifierOptionId: row.modifier_option_id ?? null,
         ingredientId: row.ingredient_id,
         quantity: num(row.quantity),
+        replacesIngredientId: row.replaces_ingredient_id ?? null,
       })),
       productSettings: (productRes.data ?? []).map((row) => ({
         productId: row.product_id,
@@ -155,6 +156,9 @@ export async function deleteIngredient(storeId: string, ingredientId: string) {
   if (error) {
     // FK restrict จาก recipe_lines หรือสมุดคลัง ingredient_movements (ประวัติคลังต้องอยู่ครบ)
     if (error.code === "23503") {
+      if (String(error.message ?? "").includes("ingredient_usage")) {
+        return { error: "วัตถุดิบนี้มีประวัติการใช้ที่จดไว้ จึงลบไม่ได้ (ต้องเก็บไว้ตรวจย้อนหลัง)" };
+      }
       return String(error.message ?? "").includes("ingredient_movements")
         ? { error: "วัตถุดิบนี้มีประวัติในคลังแล้ว จึงลบไม่ได้ (ต้องเก็บประวัติไว้ตรวจย้อนหลัง)" }
         : { error: "วัตถุดิบนี้ยังอยู่ในสูตรเมนู — เอาออกจากสูตรก่อน" };
@@ -170,7 +174,7 @@ export async function deleteIngredient(storeId: string, ingredientId: string) {
  */
 export async function saveMenuCosting(input: {
   productId: string;
-  lines: Array<{ variantId: string | null; modifierOptionId: string | null; ingredientId: string; quantity: number }>;
+  lines: Array<{ variantId: string | null; modifierOptionId: string | null; ingredientId: string; quantity: number; replacesIngredientId?: string | null }>;
   packagingCost: number;
   targetFoodCostPct: number | null;
 }) {
@@ -184,6 +188,7 @@ export async function saveMenuCosting(input: {
       modifierOptionId: line.modifierOptionId ?? "",
       ingredientId: line.ingredientId,
       quantity: line.quantity,
+      replacesIngredientId: line.replacesIngredientId ?? "",
     })),
     p_packaging_cost: input.packagingCost,
     p_target_food_cost_pct: input.targetFoodCostPct,
@@ -199,7 +204,7 @@ export async function saveMenuCosting(input: {
 export interface OptionRecipeData {
   /** ไม่ส่งราคาซื้อจริงถึงเบราว์เซอร์ — ส่งแค่ว่าใส่ราคาแล้วหรือยัง */
   ingredients: Array<Pick<Ingredient, "id" | "name" | "usageUnit" | "category"> & { hasPrice: boolean }>;
-  lines: Array<{ optionId: string; ingredientId: string; quantity: number }>;
+  lines: Array<{ optionId: string; ingredientId: string; quantity: number; replacesIngredientId: string | null }>;
 }
 
 export async function loadOptionRecipeData(storeId: string): Promise<{ data: OptionRecipeData | null; error: string | null }> {
@@ -214,7 +219,7 @@ export async function loadOptionRecipeData(storeId: string): Promise<{ data: Opt
       .limit(1000),
     supabase
       .from("recipe_lines")
-      .select("modifier_option_id, ingredient_id, quantity")
+      .select("modifier_option_id, ingredient_id, quantity, replaces_ingredient_id")
       .eq("store_id", storeId)
       .not("modifier_option_id", "is", null)
       .limit(5000),
@@ -231,7 +236,7 @@ export async function loadOptionRecipeData(storeId: string): Promise<{ data: Opt
         hasPrice: num(row.purchase_price) > 0,
       })),
       lines: (linesRes.data ?? []).flatMap((row) =>
-        row.modifier_option_id ? [{ optionId: row.modifier_option_id, ingredientId: row.ingredient_id, quantity: num(row.quantity) }] : [],
+        row.modifier_option_id ? [{ optionId: row.modifier_option_id, ingredientId: row.ingredient_id, quantity: num(row.quantity), replacesIngredientId: row.replaces_ingredient_id ?? null }] : [],
       ),
     },
     error: null,
@@ -241,14 +246,21 @@ export async function loadOptionRecipeData(storeId: string): Promise<{ data: Opt
 /** แทนที่วัตถุดิบของตัวเลือกเสริม (ธุรกรรมเดียว) · คืนจำนวนตัวเลือกที่ถูกตั้ง */
 export async function saveOptionRecipe(input: {
   optionId: string;
-  lines: Array<{ ingredientId: string; quantity: number }>;
+  lines: Array<{ ingredientId: string; quantity: number; replacesIngredientId?: string | null }>;
   applySameName: boolean;
+  /** true = เมนูอื่นได้เฉพาะบรรทัดที่เพิ่ง เพิ่ม/แก้ สูตรเดิมของเมนูนั้นอยู่ครบ */
+  merge: boolean;
 }): Promise<{ data: number | null; error: string | null }> {
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.rpc("costing_save_option_lines", {
     p_option_id: input.optionId,
-    p_lines: input.lines.map((line) => ({ ingredientId: line.ingredientId, quantity: line.quantity })),
+    p_lines: input.lines.map((line) => ({
+      ingredientId: line.ingredientId,
+      quantity: line.quantity,
+      replacesIngredientId: line.replacesIngredientId ?? "",
+    })),
     p_apply_same_name: input.applySameName,
+    p_merge: input.merge,
   });
   if (!error) return { data: typeof data === "number" ? data : Number(data ?? 0), error: null };
   if (error.code === "23505") return { data: null, error: "วัตถุดิบซ้ำกัน — รวมเป็นบรรทัดเดียว" };

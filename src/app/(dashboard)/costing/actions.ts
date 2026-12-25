@@ -55,6 +55,17 @@ function revalidateCosting() {
   revalidatePath("/costing");
   revalidatePath("/costing/menu");
   revalidatePath("/costing/ingredients");
+  revalidatePath("/costing/usage");
+}
+
+/** "ใช้แทน" ใช้ได้เฉพาะบรรทัดของตัวเลือกเสริม และแทนตัวเองไม่ได้ (DB มี check เดียวกัน) */
+function replaceLineError(line: { ingredientId: string; replacesIngredientId?: string | null }, isOptionLine: boolean): string | null {
+  const replaces = line.replacesIngredientId ?? null;
+  if (replaces === null) return null;
+  if (!UUID_RE.test(replaces)) return "ข้อมูลสูตรไม่ถูกต้อง";
+  if (!isOptionLine) return "\"ใช้แทน\" ใช้ได้เฉพาะวัตถุดิบของตัวเลือกเสริม";
+  if (replaces === line.ingredientId) return "วัตถุดิบแทนตัวเองไม่ได้";
+  return null;
 }
 
 const finite = (value: unknown) => typeof value === "number" && Number.isFinite(value);
@@ -108,7 +119,7 @@ export async function deleteIngredientAction(ingredientId: string): Promise<Acti
 
 export async function saveMenuCostingAction(input: {
   productId: string;
-  lines: Array<{ variantId: string | null; modifierOptionId: string | null; ingredientId: string; quantity: number }>;
+  lines: Array<{ variantId: string | null; modifierOptionId: string | null; ingredientId: string; quantity: number; replacesIngredientId?: string | null }>;
   packagingCost: number;
   targetFoodCostPct: number | null;
 }): Promise<ActionResult> {
@@ -127,6 +138,8 @@ export async function saveMenuCostingAction(input: {
     }
     if (line.variantId !== null && modifierOptionId !== null) return { error: "บรรทัดสูตรผูกได้ทั้ง ตัวเลือกสินค้า หรือ ตัวเลือกเสริม อย่างใดอย่างหนึ่ง" };
     if (!finite(line.quantity) || line.quantity <= 0 || line.quantity > 1_000_000) return { error: "ปริมาณในสูตรต้องมากกว่า 0" };
+    const replaceError = replaceLineError(line, modifierOptionId !== null);
+    if (replaceError) return { error: replaceError };
   }
   // วัตถุดิบเดียวกันในตัวเลือกเดียวกันห้ามซ้ำ (ต้นทุนจะนับสองเท่า) — DB มี unique index กันซ้ำอีกชั้น
   const lineKeys = input.lines.map((line) => `${line.ingredientId}:${line.variantId ?? "all"}:${line.modifierOptionId ?? "base"}`);
@@ -165,8 +178,9 @@ const MAX_OPTION_LINES = 30;
 /** วัตถุดิบที่บวกเพิ่มเมื่อเลือกตัวเลือกเสริม — เรียกจากหน้าแก้เมนู (/catalog) */
 export async function saveOptionRecipeAction(input: {
   optionId: string;
-  lines: Array<{ ingredientId: string; quantity: number }>;
+  lines: Array<{ ingredientId: string; quantity: number; replacesIngredientId?: string | null }>;
   applySameName: boolean;
+  merge?: boolean;
 }): Promise<ActionResult & { optionCount?: number }> {
   const { access, error } = await requireEditor();
   if (!access) return { error };
@@ -175,19 +189,22 @@ export async function saveOptionRecipeAction(input: {
   for (const line of input.lines) {
     if (!UUID_RE.test(line.ingredientId)) return { error: "ข้อมูลสูตรไม่ถูกต้อง" };
     if (!finite(line.quantity) || line.quantity <= 0 || line.quantity > 1_000_000) return { error: "ปริมาณต้องมากกว่า 0" };
+    const replaceError = replaceLineError(line, true);
+    if (replaceError) return { error: replaceError };
   }
   if (new Set(input.lines.map((line) => line.ingredientId)).size !== input.lines.length) return { error: "วัตถุดิบซ้ำกัน — รวมเป็นบรรทัดเดียว" };
 
   const scope = { organizationId: access.ctx.organizationId, storeId: access.ctx.storeId };
   const applySameName = input.applySameName === true;
-  const result = await saveOptionRecipe({ optionId: input.optionId, lines: input.lines, applySameName });
+  const merge = applySameName && input.merge === true;
+  const result = await saveOptionRecipe({ optionId: input.optionId, lines: input.lines, applySameName, merge });
   await logCosting({
     action: "saveOptionRecipe",
     ok: !result.error,
     message: result.error ? `บันทึกวัตถุดิบของตัวเลือกไม่สำเร็จ: ${result.error}` : "บันทึกวัตถุดิบของตัวเลือกเสริม",
     ...scope,
     actorUserId: access.user.id,
-    context: { optionId: input.optionId, lineCount: input.lines.length, applySameName, optionCount: result.data },
+    context: { optionId: input.optionId, lineCount: input.lines.length, applySameName, merge, optionCount: result.data },
   });
   if (result.error) return { error: result.error };
   revalidateCosting();

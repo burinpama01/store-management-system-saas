@@ -5,7 +5,7 @@ import { allocationSum, menuAllocationCard, validateAllocation } from "@/modules
 import {
   deliveryPriceForCommission,
   foodCostPct,
-  ingredientUnitCost,
+  optionExtraCost,
   plateIngredientCost,
   suggestedPriceForFoodCost,
 } from "@/modules/costing/math";
@@ -410,6 +410,8 @@ interface DraftLine {
   modifierOptionId: string | null;
   ingredientId: string;
   quantity: string;
+  /** "" = บวกเพิ่ม */
+  replacesIngredientId: string;
 }
 
 /** ค่าในช่อง "ใช้กับ": "" = สูตรหลัก · v:<id> = เฉพาะตัวเลือกสินค้า · m:<id> = บวกเพิ่มเมื่อเลือกตัวเลือกเสริม */
@@ -457,6 +459,7 @@ function MenuEditor({
       modifierOptionId: l.modifierOptionId,
       ingredientId: l.ingredientId,
       quantity: String(l.quantity),
+      replacesIngredientId: l.replacesIngredientId ?? "",
     })),
   );
   const [packaging, setPackaging] = useState(String(packagingCost));
@@ -492,6 +495,7 @@ function MenuEditor({
       modifierOptionId: l.modifierOptionId,
       ingredientId: l.ingredientId,
       quantity: Number(l.quantity),
+      replacesIngredientId: (l.modifierOptionId && l.replacesIngredientId) || null,
     }));
   const optionInfo = useMemo(() => {
     const map = new Map<string, { groupName: string; name: string; priceAdjustment: number }>();
@@ -500,32 +504,37 @@ function MenuEditor({
     }
     return map;
   }, [product.modifierGroups]);
+  // ต้นทุนรวมตัวเลือกเริ่มต้นของกลุ่มที่บังคับเลือก ให้ตรงกับการ์ดเมนู
+  const typical = typicalPlate(product, previewLines, ingredientsById);
   /** ตัวเลือกเสริมที่มีวัตถุดิบเพิ่ม — แสดงต้นทุนที่บวกขึ้นในกล่องสรุป */
   const optionPreview = [...new Set(previewLines.flatMap((l) => (l.modifierOptionId ? [l.modifierOptionId] : [])))].map((optionId) => {
-    let extra = 0;
-    for (const line of previewLines) {
-      if (line.modifierOptionId !== optionId) continue;
-      const ingredient = ingredientsById.get(line.ingredientId);
-      if (ingredient) extra += line.quantity * ingredientUnitCost(ingredient);
-    }
+    // เทียบกับชุดมาตรฐานที่ไม่รวมกลุ่มเดียวกัน (เย็นกับปั่นเลือกพร้อมกันไม่ได้)
+    const sameGroup = new Set(product.modifierGroups.find((g) => g.options.some((o) => o.id === optionId))?.options.map((o) => o.id));
+    const extra = optionExtraCost(previewLines, ingredientsById, product.id, optionId, typical.optionIds.filter((id) => !sameGroup.has(id)));
     const info = optionInfo.get(optionId);
     return { optionId, label: info ? `${info.groupName}: ${info.name}` : "ตัวเลือกที่ปิด/ลบแล้ว", priceAdjustment: info?.priceAdjustment ?? 0, extra };
   });
   const hasChoices = product.variants.length > 0 || product.modifierGroups.length > 0;
-  // ต้นทุนรวมตัวเลือกเริ่มต้นของกลุ่มที่บังคับเลือก ให้ตรงกับการ์ดเมนู
-  const typical = typicalPlate(product, previewLines, ingredientsById);
   const typicalIds = new Set(typical.optionIds);
   const variantRows = [
     { id: null as string | null, name: typical.labels.length > 0 ? `ปกติ (${typical.labels.join(" / ")})` : "ปกติ", price: typical.price },
     ...product.variants.map((v) => ({ id: v.id as string | null, name: v.name, price: typical.price + v.priceAdjustment })),
   ];
 
+  /** ของที่แทนได้ = วัตถุดิบอื่นที่อยู่ในสูตรเมนูนี้ (รวมตัวที่ตั้งไว้แล้ว) */
+  function replaceChoices(line: DraftLine): Ingredient[] {
+    const ids = new Set(draftLines.map((l) => l.ingredientId));
+    if (line.replacesIngredientId) ids.add(line.replacesIngredientId);
+    ids.delete(line.ingredientId);
+    return [...ids].flatMap((id) => ingredientsById.get(id) ?? []);
+  }
+
   function addLine() {
     // ค้นหาแล้วเหลือรายการเดียว → เลือกให้เลย; ไม่งั้นให้ผู้ใช้เลือกเอง (เดิมเติมตัวแรกของรายการ ทำให้ผูกผิดได้ง่าย)
     const only = matchCount === 1 ? ingredientGroups[0].items[0].id : "";
     setDraftLines((current) => [
       ...current,
-      { key: `new-${Date.now()}-${current.length}`, variantId: null, modifierOptionId: null, ingredientId: only, quantity: "" },
+      { key: `new-${Date.now()}-${current.length}`, variantId: null, modifierOptionId: null, ingredientId: only, quantity: "", replacesIngredientId: "" },
     ]);
     // เลือกให้แล้ว → ล้างคำค้นเพื่อให้บรรทัดถัดไปเห็นรายการครบ
     if (only) setIngredientQuery("");
@@ -542,6 +551,7 @@ function MenuEditor({
             modifierOptionId: l.modifierOptionId,
             ingredientId: l.ingredientId,
             quantity: Number(l.quantity),
+            replacesIngredientId: (l.modifierOptionId && l.replacesIngredientId) || null,
           })),
           packagingCost: Number(packaging) || 0,
           targetFoodCostPct: targetFood.trim() === "" ? null : Number(targetFood),
@@ -658,6 +668,24 @@ function MenuEditor({
               >
                 ✕
               </button>
+              {line.modifierOptionId && (
+                <label className="col-span-3 flex flex-wrap items-center gap-2 text-xs text-[var(--muted)] sm:col-span-4">
+                  <span>วิธีคิด</span>
+                  <select
+                    className="min-h-9 rounded-lg border border-[var(--border)] bg-white px-2 text-[var(--ink)]"
+                    style={{ fontSize: 16 }}
+                    value={line.replacesIngredientId}
+                    onChange={(e) => setDraftLines((c) => c.map((l, i) => (i === index ? { ...l, replacesIngredientId: e.target.value } : l)))}
+                  >
+                    <option value="">บวกเพิ่ม</option>
+                    {replaceChoices(line).map((i) => (
+                      <option key={i.id} value={i.id}>
+                        ใช้แทน {i.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
           );
         })}
@@ -698,7 +726,7 @@ function MenuEditor({
                     {o.priceAdjustment ? ` (+${baht(o.priceAdjustment)} ฿)` : ""}
                   </span>
                   <span>
-                    + ต้นทุน {baht(o.extra)}
+                    {o.extra < 0 ? "− ต้นทุน" : "+ ต้นทุน"} {baht(Math.abs(o.extra))}
                     {typicalIds.has(o.optionId) ? " (รวมข้างบนแล้ว)" : ""}
                   </span>
                 </p>

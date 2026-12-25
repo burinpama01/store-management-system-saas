@@ -12,10 +12,11 @@ import { useConfirm } from "@/shared/components/ui/useConfirm";
 import { saveOptionRecipeAction } from "../costing/actions";
 
 type Ingredient = OptionRecipeData["ingredients"][number];
+type OptionLine = Omit<OptionRecipeData["lines"][number], "optionId">;
 
 export interface OptionRecipeContextValue {
   ingredients: Ingredient[];
-  linesByOption: Map<string, Array<{ ingredientId: string; quantity: number }>>;
+  linesByOption: Map<string, OptionLine[]>;
   /** จำนวนตัวเลือกที่เปิดอยู่ในร้านที่มี "กลุ่ม:ตัวเลือก" ชื่อเดียวกัน (รวมตัวนี้) */
   sameNameCount: (groupName: string, optionName: string) => number;
 }
@@ -35,11 +36,12 @@ export function OptionRecipeProvider({
 }) {
   const value = useMemo<OptionRecipeContextValue | null>(() => {
     if (!data) return null;
-    const linesByOption = new Map<string, Array<{ ingredientId: string; quantity: number }>>();
+    const linesByOption = new Map<string, OptionLine[]>();
     for (const line of data.lines) {
-      const list = linesByOption.get(line.optionId);
-      if (list) list.push({ ingredientId: line.ingredientId, quantity: line.quantity });
-      else linesByOption.set(line.optionId, [{ ingredientId: line.ingredientId, quantity: line.quantity }]);
+      const { optionId, ...rest } = line;
+      const list = linesByOption.get(optionId);
+      if (list) list.push(rest);
+      else linesByOption.set(optionId, [rest]);
     }
     const counts = new Map<string, number>();
     for (const product of products) {
@@ -66,6 +68,8 @@ interface DraftLine {
   key: string;
   ingredientId: string;
   quantity: string;
+  /** "" = บวกเพิ่ม */
+  replacesIngredientId: string;
 }
 
 export function OptionRecipeButton({ optionId, optionName, groupName }: { optionId: string; optionName: string; groupName: string }) {
@@ -120,9 +124,10 @@ function OptionRecipeForm({
   const { confirm, confirmDialog } = useConfirm();
   const [isPending, startTransition] = useTransition();
   const [lines, setLines] = useState<DraftLine[]>(() =>
-    (ctx.linesByOption.get(optionId) ?? []).map((l, i) => ({ key: `l-${i}`, ingredientId: l.ingredientId, quantity: String(l.quantity) })),
+    (ctx.linesByOption.get(optionId) ?? []).map((l, i) => ({ key: `l-${i}`, ingredientId: l.ingredientId, quantity: String(l.quantity), replacesIngredientId: l.replacesIngredientId ?? "" })),
   );
   const [applySameName, setApplySameName] = useState(false);
+  const [replaceAll, setReplaceAll] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const sameCount = ctx.sameNameCount(groupName, optionName);
   const byId = useMemo(() => new Map(ctx.ingredients.map((i) => [i.id, i])), [ctx.ingredients]);
@@ -141,14 +146,14 @@ function OptionRecipeForm({
 
   async function save() {
     const cleaned = lines.filter((l) => l.ingredientId && l.quantity.trim() !== "");
-    const payload = cleaned.map((l) => ({ ingredientId: l.ingredientId, quantity: Number(l.quantity) }));
+    const payload = cleaned.map((l) => ({ ingredientId: l.ingredientId, quantity: Number(l.quantity), replacesIngredientId: l.replacesIngredientId || null }));
     if (payload.some((l) => !(l.quantity > 0))) {
       setMessage({ tone: "error", text: "ปริมาณต้องมากกว่า 0" });
       return;
     }
     const applyAll = applySameName && sameCount > 1;
     // ห้ามใช้กล่องยืนยันของเบราว์เซอร์ — WebView แอปมือถือ/iframe บล็อก ใช้ dialog ในแอปแทน
-    if (applyAll && payload.length === 0) {
+    if (applyAll && replaceAll && payload.length === 0) {
       const ok = await confirm({
         title: "ลบวัตถุดิบทุกเมนู?",
         message: `ลบวัตถุดิบของ "${groupName}: ${optionName}" ออกจากทั้ง ${sameCount} เมนู`,
@@ -159,13 +164,13 @@ function OptionRecipeForm({
     }
     setMessage(null);
     startTransition(async () => {
-      const result = await saveOptionRecipeAction({ optionId, lines: payload, applySameName: applyAll });
+      const result = await saveOptionRecipeAction({ optionId, lines: payload, applySameName: applyAll, merge: applyAll && !replaceAll });
       if (result.error) {
         setMessage({ tone: "error", text: result.error });
         return;
       }
       // ฟอร์มที่เปิดค้างต้องแสดงชุดที่บันทึกแล้ว (ตัดบรรทัดว่างทิ้ง) ไม่ใช่ draft เดิม
-      setLines(cleaned.map((l, i) => ({ key: `s-${Date.now()}-${i}`, ingredientId: l.ingredientId, quantity: String(Number(l.quantity)) })));
+      setLines(cleaned.map((l, i) => ({ key: `s-${Date.now()}-${i}`, ingredientId: l.ingredientId, quantity: String(Number(l.quantity)), replacesIngredientId: l.replacesIngredientId })));
       const n = result.optionCount ?? 1;
       setMessage({ tone: "ok", text: n > 1 ? `บันทึกแล้ว ใช้กับ ${n} เมนู` : "บันทึกแล้ว" });
       router.refresh();
@@ -175,7 +180,8 @@ function OptionRecipeForm({
   return (
     <div className="mt-1 space-y-1.5 rounded border border-green-200 bg-green-50/40 p-2">
       <p className="text-[11px] text-gray-600">
-        วัตถุดิบที่<strong>บวกเพิ่ม</strong>เมื่อลูกค้าเลือก &quot;{optionName}&quot; (ต่อ 1 ที่) — สูตรหลักแก้ที่หน้า ต้นทุนเมนู
+        วัตถุดิบที่ใช้เมื่อลูกค้าเลือก &quot;{optionName}&quot; (ต่อ 1 ที่) — สูตรหลักแก้ที่หน้า ต้นทุนเมนู · &quot;ใช้แทน&quot; มีผลเฉพาะแก้วที่ใช้ของเดิมนั้นอยู่
+        เช่น ฝาโดม ใช้แทน ฝาเรียบ
       </p>
       {ctx.ingredients.length === 0 && <p className="text-xs text-amber-700">ยังไม่มีวัตถุดิบ — เพิ่มที่ ต้นทุน → วัตถุดิบ ก่อน</p>}
       {lines.map((line, index) => {
@@ -218,13 +224,40 @@ function OptionRecipeForm({
             >
               ✕
             </button>
+            {line.ingredientId && (
+              <label className="col-span-3 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-600">
+                <span>วิธีคิด</span>
+                <select
+                  value={line.replacesIngredientId}
+                  style={{ fontSize: 16 }}
+                  onChange={(e) => setLines((c) => c.map((l, i) => (i === index ? { ...l, replacesIngredientId: e.target.value } : l)))}
+                  className="min-h-8 min-w-0 flex-1 rounded border border-gray-300 bg-white px-2"
+                >
+                  <option value="">บวกเพิ่ม</option>
+                  {line.replacesIngredientId && !byId.has(line.replacesIngredientId) && (
+                    <option value={line.replacesIngredientId}>ใช้แทน วัตถุดิบที่ปิดอยู่</option>
+                  )}
+                  {groups.map((g) => (
+                    <optgroup key={g.label} label={g.label}>
+                      {g.items
+                        .filter((i) => i.id !== line.ingredientId)
+                        .map((i) => (
+                          <option key={i.id} value={i.id}>
+                            ใช้แทน {i.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         );
       })}
       <button
         type="button"
         disabled={ctx.ingredients.length === 0}
-        onClick={() => setLines((c) => [...c, { key: `n-${Date.now()}-${c.length}`, ingredientId: "", quantity: "" }])}
+        onClick={() => setLines((c) => [...c, { key: `n-${Date.now()}-${c.length}`, ingredientId: "", quantity: "", replacesIngredientId: "" }])}
         className="min-h-8 text-xs font-semibold text-green-700 disabled:opacity-50"
       >
         + เพิ่มวัตถุดิบ
@@ -232,8 +265,21 @@ function OptionRecipeForm({
       {sameCount > 1 && (
         <label className="flex min-h-8 items-center gap-1.5 text-xs text-gray-700">
           <input type="checkbox" checked={applySameName} onChange={(e) => setApplySameName(e.target.checked)} />
-          ใช้ชุดนี้กับทุกเมนูที่มี &quot;{groupName}: {optionName}&quot; ({sameCount} เมนู — แทนที่ของเดิม)
+          ใช้กับทุกเมนูที่มี &quot;{groupName}: {optionName}&quot; ({sameCount} เมนู)
         </label>
+      )}
+      {sameCount > 1 && applySameName && (
+        <fieldset className="space-y-1 pl-5 text-xs text-gray-700">
+          <legend className="sr-only">วิธีใช้กับเมนูอื่น</legend>
+          <label className="flex min-h-8 items-center gap-1.5">
+            <input type="radio" name={`apply-${optionId}`} checked={!replaceAll} onChange={() => setReplaceAll(false)} />
+            เพิ่มเฉพาะรายการที่เพิ่งใส่หรือแก้ (สูตรเดิมของเมนูอื่นอยู่ครบ)
+          </label>
+          <label className="flex min-h-8 items-center gap-1.5">
+            <input type="radio" name={`apply-${optionId}`} checked={replaceAll} onChange={() => setReplaceAll(true)} />
+            แทนที่ทั้งชุด (ลบสูตรเดิมของตัวเลือกนี้ในเมนูอื่น)
+          </label>
+        </fieldset>
       )}
       <div className="flex items-center gap-2">
         <button

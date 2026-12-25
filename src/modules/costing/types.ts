@@ -47,6 +47,8 @@ export interface RecipeLine {
   modifierOptionId: string | null;
   ingredientId: string;
   quantity: number;
+  /** ใช้แทนวัตถุดิบเดิม (เฉพาะบรรทัดของตัวเลือกเสริม) เช่น วิปครีม: ฝาโดม 1 ใช้แทน ฝาเรียบ · ว่าง = บวกเพิ่ม */
+  replacesIngredientId?: string | null;
 }
 
 export interface ProductCostSetting {
