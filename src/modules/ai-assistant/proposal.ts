@@ -67,6 +67,8 @@ export interface ProposalRecord {
   readonly tool: string;
   /** args ที่ผ่าน Zod แล้วตอน plan — commit ใช้ชุดนี้ ไม่รับ args ใหม่จาก client */
   readonly args: unknown;
+  /** คำตอบที่ให้ไว้กับการ์ดใบก่อน (การ์ดใบใหม่ไม่ถามซ้ำ client จึงไม่ส่งมาอีก) */
+  readonly answers?: PrerequisiteAnswers;
   /** ลายนิ้วมือของ draft ตอนเสนอ — ใช้จับว่าโลกเปลี่ยนไประหว่างที่ผู้ใช้ดูอยู่ */
   readonly draftFingerprint: string;
   readonly expiresAt: number;

@@ -11,7 +11,7 @@ vi.mock("@/server/integrations/supabase/server", () => {
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/modules/inventory/access", () => ({ getInventoryAccess: mocks.inventory }));
 vi.mock("@/modules/auth/guards", () => ({ getResolvedCurrentPermissions: mocks.perms }));
-vi.mock("@/modules/billing/billing-service", () => ({ getOrganizationBillingState: mocks.billing }));
+vi.mock("@/modules/billing/billing-service", () => ({ readBillingStateStrict: mocks.billing }));
 vi.mock("@/modules/accounting/repository", () => ({
   createTransaction: mocks.createTransaction,
   listAccountingCategories: vi.fn(async () => ({ data: [CATEGORY], error: null })),
@@ -24,7 +24,7 @@ import { registerAccountingTools } from "@/modules/ai-assistant/tools/accounting
 import { createServerAccountingToolDeps } from "@/modules/ai-assistant/tools/accounting-tools-server";
 import { DEFAULT_BILLING_STATE } from "@/modules/billing/types";
 import { getPurchaseSubmitAccess, ingredientExpenseBlock } from "@/modules/purchasing/access";
-import { decidePurchaseSubmit, EXPENSE_BILLS_UNREADABLE } from "@/modules/purchasing/access-policy";
+import { BILLING_UNREADABLE, decidePurchaseSubmit, EXPENSE_BILLS_UNREADABLE } from "@/modules/purchasing/access-policy";
 import { readExpenseBillsEnabled } from "@/modules/purchasing/repository";
 import { INGREDIENT_EXPENSE_CATEGORIES } from "@/modules/purchasing/types";
 
@@ -71,6 +71,14 @@ describe("รายจ่ายวัตถุดิบ", () => {
     mocks.read.mockResolvedValue(FAILED);
     expect(await ingredientExpenseBlock(scope, "ค่าไฟ")).toBeNull();
   });
+  it("เปิดอยู่แต่อ่านแพ็กเกจไม่สำเร็จ → ไม่รับรายการ · แพ็กเกจฟรีจริง → ลงได้", async () => {
+    mocks.read.mockResolvedValue(row(true));
+    mocks.billing.mockResolvedValue(null);
+    expect(await ingredientExpenseBlock(scope, INGREDIENT)).toEqual({ message: BILLING_UNREADABLE, retry: true });
+    expect(await ingredientExpenseBlock(scope, "ค่าไฟ")).toBeNull();
+    mocks.billing.mockResolvedValue(DEFAULT_BILLING_STATE);
+    expect(await ingredientExpenseBlock(scope, INGREDIENT)).toBeNull();
+  });
   it("หน้าบัญชีส่งข้อความกลับก่อนบันทึก", () => {
     const src = readFileSync(join(process.cwd(), "src/app/(dashboard)/accounting/actions.ts"), "utf8");
     expect(src).toContain("if (blocked) return { error: blocked.message };");
@@ -100,7 +108,7 @@ describe("ผู้ช่วย AI", () => {
     const card = await dispatch({ tool: "accounting.create_transaction", args: ARGS, idempotencyKey: "propose-0001" });
     expect(card).toMatchObject({ ok: true, kind: "proposal" });
     const proposalId = [...rows.keys()][0];
-    return dispatch({ tool: "accounting.create_transaction", args: ARGS, confirm: { proposalId }, idempotencyKey: "confirm-0001" });
+    return dispatch({ tool: "accounting.create_transaction", args: {}, confirm: { proposalId }, idempotencyKey: "confirm-0001" });
   }
   it("อ่านไม่สำเร็จ → ไม่บันทึก และบอกให้สั่งใหม่", async () => {
     mocks.read.mockResolvedValue(FAILED);
@@ -108,6 +116,12 @@ describe("ผู้ช่วย AI", () => {
     expect(mocks.createTransaction).not.toHaveBeenCalled();
     const ui = readFileSync(join(process.cwd(), "src/app/(dashboard)/BackOfficeAssistant.tsx"), "utf8");
     expect(ui).toMatch(/SETTING_UNAVAILABLE: "[^"]*สั่งใหม่/);
+  });
+  it("อ่านแพ็กเกจไม่สำเร็จ → ไม่บันทึก และบอกให้สั่งใหม่", async () => {
+    mocks.read.mockResolvedValue(row(true));
+    mocks.billing.mockResolvedValue(null);
+    expect(await confirmExpense()).toEqual({ ok: false, code: "SETTING_UNAVAILABLE" });
+    expect(mocks.createTransaction).not.toHaveBeenCalled();
   });
   it("เปิดอยู่ → ไม่บันทึก · ปิดอยู่ → บันทึกได้", async () => {
     mocks.read.mockResolvedValue(row(true));
@@ -135,6 +149,20 @@ describe("หน้าส่งบิล", () => {
     mocks.billing.mockResolvedValue(DEFAULT_BILLING_STATE);
     const { decision } = await getPurchaseSubmitAccess();
     expect(decision.allowed === false && decision.message).toContain("แพ็กเกจ");
+  });
+  it("อ่านแพ็กเกจไม่สำเร็จ → บอกให้ลองใหม่ ไม่ใช่บอกว่าแพ็กเกจไม่มี", async () => {
+    mocks.read.mockResolvedValue(row(true));
+    mocks.billing.mockResolvedValue(null);
+    expect((await getPurchaseSubmitAccess()).decision).toEqual({ allowed: false, message: BILLING_UNREADABLE });
+  });
+  it("ผู้จัดการ: อ่านแพ็กเกจไม่สำเร็จ → ให้ลองใหม่ · แพ็กเกจไม่รองรับจริง → ข้อความเดิม", async () => {
+    mocks.inventory.mockResolvedValue({ user: { id: "u1" }, ctx: { ...scope, role: "manager" }, decision: { allowed: false, message: "ต้องอัปเกรด" } });
+    const { voidPurchaseBillAction } = await import("@/app/(dashboard)/costing/purchase-actions");
+    const voidBill = () => voidPurchaseBillAction("11111111-1111-4111-8111-111111111111", "ทดสอบ");
+    mocks.billing.mockResolvedValue(null);
+    expect(await voidBill()).toEqual({ error: BILLING_UNREADABLE });
+    mocks.billing.mockResolvedValue(DEFAULT_BILLING_STATE);
+    expect(await voidBill()).toEqual({ error: "ต้องอัปเกรด" });
   });
   it("ผู้จัดการจัดการบิล: อ่านไม่สำเร็จ → ปฏิเสธและให้ลองใหม่", async () => {
     mocks.inventory.mockResolvedValue({ user: { id: "u1" }, ctx: { ...scope, role: "manager" }, decision: { allowed: true, enabled: false, canEdit: true } });

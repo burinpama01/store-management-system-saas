@@ -11,7 +11,7 @@ import sharp from "sharp";
 import { AI_DEFAULT_MODEL, isAiEnabled } from "@/modules/ai/gateway";
 import { MAX_IMAGE_BYTES, MIN_IMAGE_BYTES, sniffImageMime } from "@/modules/ai/menu-scan";
 import { reserveQuota, settleUsage } from "@/modules/ai/quota";
-import { getOrganizationBillingState } from "@/modules/billing/billing-service";
+import { readBillingStateStrict } from "@/modules/billing/billing-service";
 import { canUseFeature } from "@/modules/billing/types";
 import { getCashOnHand } from "@/modules/hr/advanced/repository";
 import { billCostFactor, isPriceJump, newPurchasePrices } from "@/modules/purchasing/bill-draft";
@@ -19,8 +19,8 @@ import { buildBillMemory } from "@/modules/purchasing/bill-match";
 import { BILL_SCAN_MAX_OUTPUT_TOKENS, buildScannedDraft, type ScannedBillDraft } from "@/modules/purchasing/bill-scan";
 import { extractBillFromImage } from "@/modules/purchasing/bill-scan-ai";
 import { getInventoryAccess } from "@/modules/inventory/access";
-import { getPurchaseSubmitAccess } from "@/modules/purchasing/access";
-import { EXPENSE_BILLS_UNREADABLE } from "@/modules/purchasing/access-policy";
+import { getPurchaseSubmitAccess, purchaseDenyMessage } from "@/modules/purchasing/access";
+import { BILLING_UNREADABLE, EXPENSE_BILLS_UNREADABLE } from "@/modules/purchasing/access-policy";
 import {
   approvePurchaseBill,
   downloadEvidenceImage,
@@ -82,7 +82,7 @@ function revalidateAll() {
 
 async function editor() {
   const access = await getInventoryAccess();
-  if (!access.decision.allowed) return { error: access.decision.message } as const;
+  if (!access.decision.allowed) return { error: await purchaseDenyMessage(access.ctx.organizationId, access.decision.message) } as const;
   const expenseBills = access.decision.enabled ? true : await readExpenseBillsEnabled(access.ctx.storeId);
   if (expenseBills === null) return { error: EXPENSE_BILLS_UNREADABLE } as const;
   if (!expenseBills) {
@@ -275,7 +275,7 @@ export async function fixPurchaseBillLineAction(lineId: string, ingredientId: st
 /** เปิด/ปิดแนบบิลในรายจ่าย (เจ้าของ/แอดมิน) — ไม่แตะสวิตช์นับสต็อก */
 export async function setExpenseBillsEnabledAction(enabled: boolean): Promise<ActionResult> {
   const { user, ctx, decision } = await getInventoryAccess();
-  if (!decision.allowed) return { error: decision.message };
+  if (!decision.allowed) return { error: await purchaseDenyMessage(ctx.organizationId, decision.message) };
   if (!decision.canToggle) return { error: "เปิด/ปิดได้เฉพาะเจ้าของหรือแอดมิน" };
   const result = await setExpenseBillsEnabled(ctx.storeId, enabled === true);
   await log({
@@ -415,8 +415,12 @@ export async function scanPurchaseBillAction(
   const scanLog = (ok: boolean, message: string, context?: Record<string, unknown>) =>
     log({ action: "scanPurchaseBill", ok, message, organizationId: ctx.organizationId, storeId: ctx.storeId, actorUserId: user.id, context: { imageId, ...context } });
 
-  const billing = await getOrganizationBillingState(ctx.organizationId);
-  if (billing && !canUseFeature(billing, "aiVision")) {
+  const billing = await readBillingStateStrict(ctx.organizationId);
+  if (!billing) {
+    await scanLog(false, "อ่านบิลด้วย AI ไม่ได้: อ่านแพ็กเกจไม่สำเร็จ");
+    return { error: BILLING_UNREADABLE };
+  }
+  if (!canUseFeature(billing, "aiVision")) {
     await scanLog(false, "อ่านบิลด้วย AI ไม่ได้: แพ็กเกจไม่มี aiVision");
     return { error: "แพ็กเกจปัจจุบันยังไม่รวม AI อ่านรูป — กรอกบิลเองได้ตามปกติ" };
   }

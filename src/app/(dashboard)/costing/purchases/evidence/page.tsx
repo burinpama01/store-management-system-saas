@@ -1,4 +1,5 @@
 import { getInventoryAccess } from "@/modules/inventory/access";
+import { purchaseDenyMessage } from "@/modules/purchasing/access";
 import { listSuppliers } from "@/modules/inventory/repository";
 import { listEvidence } from "@/modules/purchasing/repository";
 import { CostingHeader, CostingLocked } from "../../CostingChrome";
@@ -21,7 +22,7 @@ function monthRange(): { from: string; to: string } {
 /** ส่งออกหลักฐานบิลซื้อ (รูป + ดัชนี CSV) สำหรับยื่นภาษี — ผู้จัดการขึ้นไป (Plan v5) */
 export default async function PurchaseEvidencePage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string }> }) {
   const { ctx, decision } = await getInventoryAccess();
-  if (!decision.allowed) return <CostingLocked message={decision.message} />;
+  if (!decision.allowed) return <CostingLocked message={await purchaseDenyMessage(ctx.organizationId, decision.message)} />;
   const sp = await searchParams;
   const def = monthRange();
   let from = sp.from && DATE_RE.test(sp.from) ? sp.from : def.from;
