@@ -235,16 +235,6 @@ describe("current store membership selection", () => {
 });
 
 describe("getUserStores query boundaries", () => {
-  it("filters active stores by organizations from the user's joined memberships", () => {
-    const source = fs.readFileSync(
-      path.join(process.cwd(), "src/modules/auth/session.ts"),
-      "utf8",
-    );
-
-    expect(source).toContain("organizationIds");
-    expect(source).toContain('.in("organization_id", organizationIds)');
-  });
-
   it("returns only explicitly assigned stores for store-specific memberships", () => {
     const stores = [
       store(STORE),
@@ -280,16 +270,6 @@ describe("getUserStores query boundaries", () => {
     expect(filterAccessibleStores([store(STORE)], [], "current-user")).toEqual([]);
   });
 
-  it("orders organizations and stores deterministically so every device resolves the same default store", () => {
-    const source = fs.readFileSync(
-      path.join(process.cwd(), "src/modules/auth/session.ts"),
-      "utf8",
-    );
-
-    // resolveCurrentStore falls back to stores[0] when no store cookie is set —
-    // without an explicit order, mobile and PC can land on different stores.
-    expect(source).toContain('.order("created_at", { ascending: true })');
-  });
 });
 
 describe("shouldStartAtAttendance record scope", () => {

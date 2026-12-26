@@ -69,6 +69,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   // บอร์ดรีเฟรชเอง) เบราว์เซอร์จะวน redirect ไม่จบ จอว่าง — เข้าแบบไม่โหลดหน้าเต็มให้ ClockInGate พาไปแทน
   if (mustClockIn && isDocumentRequest(requestHeaders.get("accept"))) redirect(ATTENDANCE_REQUIRED_HREF);
   const { stores } = await getUserStores();
+  const switcherStores = stores.map(({ id, name, logo_url }) => ({ id, name, logo_url }));
   const can = (permission: PermissionKey) => resolved.can(permission);
   const canManageQr = can("orders.manage_qr");
   const currentStoreRow = stores.find((s) => s.id === storeContext.storeId) as
@@ -211,7 +212,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         </div>
         <div className="store-switch-shell">
           {storeContext ? (
-            <StoreSwitcher stores={stores} currentStoreId={storeContext.storeId} />
+            <StoreSwitcher stores={switcherStores} currentStoreId={storeContext.storeId} />
           ) : (
             <span className="store-switch text-sm text-[var(--muted)]">ไม่มีร้านค้า</span>
           )}
@@ -278,7 +279,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
         </header>
         {stores.length > 1 && (
           <div className="shrink-0 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2 md:hidden">
-            <StoreSwitcher stores={stores} currentStoreId={storeContext.storeId} />
+            <StoreSwitcher stores={switcherStores} currentStoreId={storeContext.storeId} />
           </div>
         )}
         {setupNextStep && <SetupNextStepBar step={setupNextStep} />}

@@ -1,15 +1,51 @@
-import { cache } from "react";
 import { resignedMembershipIds } from "@/modules/hr/employment-status";
 import { getNativeRequestContext } from '@/modules/native-pos/request-context';
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
 import { normalizeDayStartHour } from "@/shared/utils/datetime";
 import { DEFAULT_THEME } from "@/modules/theme/presets";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { requestMemo } from "@/modules/auth/request-memo";
+import { readVerifiedUser, VERIFIED_USER_HEADER, type VerifiedUser } from "@/modules/auth/verified-user-header";
 import type { Database } from "@/server/integrations/supabase/database.types";
 
-type MembershipRow = Database["public"]["Tables"]["memberships"]["Row"];
-type OrganizationRow = Database["public"]["Tables"]["organizations"]["Row"];
-type StoreRow = Database["public"]["Tables"]["stores"]["Row"];
+type Tables = Database["public"]["Tables"];
+
+/** ช่องของร้านที่โค้ดใช้จริง — ไม่ดึง token เครื่องพิมพ์/ปุ่ม QR ฯลฯ มาทุกคำขอ (ใช้ช่องใหม่ต้องเพิ่มที่นี่) */
+export const ACCESS_STORE_COLUMNS = [
+  "id",
+  "organization_id",
+  "name",
+  "timezone",
+  "logo_url",
+  "created_at",
+  "report_day_start_hour",
+  "theme_preset_id",
+  "theme_primary_color",
+  "theme_primary_strong_color",
+  "theme_primary_soft_color",
+  "theme_accent_color",
+  "setup_profile",
+  "buffet_enabled",
+  "qr_ordering_enabled",
+  "music_request_enabled",
+  "music_license_status",
+  "notification_voice_enabled",
+  "operations_enabled",
+  "inventory_enabled",
+  "expense_bills_enabled",
+] as const;
+
+type MembershipRow = Tables["memberships"]["Row"];
+export type AccessMembership = Pick<MembershipRow, "id" | "organization_id" | "store_id" | "user_id" | "role" | "joined_at">;
+export type AccessOrganization = Pick<Tables["organizations"]["Row"], "id" | "name" | "created_at" | "suspended_at">;
+type StoreColumn = (typeof ACCESS_STORE_COLUMNS)[number];
+type TypedStoreColumn = Extract<StoreColumn, keyof Tables["stores"]["Row"]>;
+/** สวิตช์รุ่นใหม่บางตัวยังไม่อยู่ใน database.types จึงประกาศเป็น boolean เอง */
+export type AccessStore = Pick<Tables["stores"]["Row"], TypedStoreColumn> &
+  Partial<Record<Exclude<StoreColumn, TypedStoreColumn>, boolean>>;
+export type PermissionOverrideRow = { permission_key: string; granted: boolean };
+type StoreRow = AccessStore;
+type OrganizationRow = AccessOrganization;
 
 export interface StoreContext {
   userId: string;
@@ -29,9 +65,9 @@ export interface StoreContext {
 }
 
 export function pickMembershipForStore(
-  memberships: MembershipRow[],
+  memberships: AccessMembership[],
   input: { userId: string; organizationId: string; storeId: string },
-): MembershipRow | null {
+): AccessMembership | null {
   const ownMemberships = memberships.filter(
     (m) => m.user_id === input.userId && m.organization_id === input.organizationId,
   );
@@ -44,7 +80,7 @@ export function pickMembershipForStore(
 
 export function filterAccessibleStores(
   stores: StoreRow[],
-  memberships: MembershipRow[],
+  memberships: AccessMembership[],
   userId: string | null,
 ): StoreRow[] {
   if (!userId || memberships.length === 0) return [];
@@ -63,89 +99,132 @@ export function filterAccessibleStores(
   );
 }
 
-// cache(): memoized per request — auth.getUser() is a network call to Supabase Auth,
-// and guards/actions resolve the same user several times within one request.
-export const getCurrentUser = cache(async () => {
-  const native = getNativeRequestContext();
-  if (native) return native.user;
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return user ?? null;
-});
+/** ตัวตนที่ยืนยันแล้ว — โค้ดฝั่งร้านใช้แค่ id กับ email */
+export type CurrentUser = VerifiedUser;
 
-export const getUserStores = cache(async (): Promise<{
+/**
+ * ผู้ใช้ปัจจุบัน — middleware ถาม Supabase Auth ไปแล้วในคำขอเดียวกันนี้ จึงใช้ผลที่เซ็นกำกับมา
+ * ไม่มีหรือตรวจไม่ผ่าน = ถาม Supabase Auth เอง (getUser) เหมือนเดิม
+ */
+export const getCurrentUser = requestMemo<CurrentUser | null>(
+  "current-user",
+  async () => {
+    const native = getNativeRequestContext();
+    if (native) return native.user;
+    const supabase = await createSupabaseServerClient();
+    const passed = (await headers()).get(VERIFIED_USER_HEADER);
+    if (passed) {
+      const { data } = await supabase.auth.getSession();
+      const verified = readVerifiedUser(passed, data.session?.access_token, process.env.SUPABASE_SERVICE_ROLE_KEY);
+      if (verified) return verified;
+    }
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    return user ?? null;
+  },
+  (user) => user !== null,
+);
+
+type EmploymentRow = { store_id: string; employment_end_date: string | null };
+type AccessQueryRow = AccessMembership & {
+  membership_permission_overrides: PermissionOverrideRow[] | null;
+  organizations: (AccessOrganization & { stores: StoreRow[] | null; employee_profiles: EmploymentRow[] | null }) | null;
+};
+
+// เดิม 4 คำขอ (memberships, organizations, stores, employee_profiles) + อีก 2 ใน guards → รวมเป็นคำขอเดียว
+// RLS ของทุกตารางยังทำงานเหมือนเดิม (อ่านด้วยสิทธิ์ของผู้ใช้เอง)
+export const ACCESS_SELECT = [
+  "id, organization_id, store_id, user_id, role, joined_at",
+  "membership_permission_overrides(permission_key, granted)",
+  `organizations(id, name, created_at, suspended_at, stores(${ACCESS_STORE_COLUMNS.join(", ")}), employee_profiles(store_id, employment_end_date))`,
+].join(", ");
+
+const byCreatedAt = (x: { created_at: string }, y: { created_at: string }) => x.created_at.localeCompare(y.created_at);
+
+export interface UserStores {
   userId: string | null;
-  organizations: OrganizationRow[];
+  organizations: AccessOrganization[];
   stores: StoreRow[];
-  memberships: MembershipRow[];
+  memberships: AccessMembership[];
   /** สมาชิกภาพที่ถูกตัดเพราะลาออกแล้ว (เลยวันออกงาน) — ไม่อยู่ใน memberships/stores ด้านบน */
-  resignedMemberships: MembershipRow[];
-}> => {
-  const supabase = await createSupabaseServerClient();
-  const user = await getCurrentUser();
+  resignedMemberships: AccessMembership[];
+  /** สิทธิ์ที่ตั้งเพิ่ม/ลดรายคน แยกตาม membership id */
+  permissionOverrides: ReadonlyMap<string, PermissionOverrideRow[]>;
+}
 
-  const membershipsResult = user
-    ? await supabase.from("memberships").select("*").eq("user_id", user.id).not("joined_at", "is", null)
-    : { data: [] as MembershipRow[] };
-
-  const allMemberships = membershipsResult.data ?? [];
-  const organizationIds = Array.from(new Set(allMemberships.map((m) => m.organization_id)));
-
-  if (organizationIds.length === 0) {
-    return {
+export const getUserStores = requestMemo<UserStores>(
+  "user-stores",
+  async () => {
+    const user = await getCurrentUser();
+    const empty: UserStores = {
       userId: user?.id ?? null,
-      memberships: allMemberships,
+      memberships: [],
       organizations: [],
       stores: [],
       resignedMemberships: [],
+      permissionOverrides: new Map(),
     };
-  }
+    if (!user) return empty;
 
-  // Deterministic order matters: resolveCurrentStore falls back to stores[0]
-  // when no store cookie is set, and attendance/clock state is per store — an
-  // unordered query can make each device resolve a different default store.
-  const [organizationsResult, storesResult, profilesResult] = await Promise.all([
-    supabase.from("organizations").select("*").in("id", organizationIds).order("created_at", { ascending: true }),
-    supabase
-      .from("stores")
-      .select("*")
-      .eq("is_active", true)
-      .in("organization_id", organizationIds)
-      .order("created_at", { ascending: true }),
-    // โปรไฟล์พนักงานของตัวเอง (RLS อ่านแถวตัวเองได้) — ใช้ตัดสิทธิ์คนที่เลยวันออกงานแล้ว
-    user
-      ? supabase.from("employee_profiles").select("store_id, employment_end_date").eq("user_id", user.id)
-      : Promise.resolve({ data: [] as { store_id: string; employment_end_date: string | null }[], error: null }),
-  ]);
-  const allStores = (storesResult.data ?? []) as StoreRow[];
-  // อ่านโปรไฟล์ไม่ได้ = ไม่ตัดใคร (ไม่ล็อกทั้งร้านออกเพราะ query ล้ม)
-  const resignedIds = profilesResult.error
-    ? new Set<string>()
-    : resignedMembershipIds(
-        allMemberships,
-        (profilesResult.data ?? []) as { store_id: string; employment_end_date: string | null }[],
-        allStores,
-        new Date(),
-      );
-  const memberships = allMemberships.filter((m) => !resignedIds.has(m.id));
-  const resignedMemberships = allMemberships.filter((m) => resignedIds.has(m.id));
-  const stores = filterAccessibleStores(allStores, memberships, user?.id ?? null);
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase
+      .from("memberships")
+      .select(ACCESS_SELECT)
+      .eq("user_id", user.id)
+      .not("joined_at", "is", null)
+      .eq("organizations.stores.is_active", true)
+      // โปรไฟล์พนักงานของตัวเองเท่านั้น — ใช้ตัดสิทธิ์คนที่เลยวันออกงานแล้ว
+      .eq("organizations.employee_profiles.user_id", user.id);
+    // อ่านไม่ได้ = ไม่มีสิทธิ์ (ปิดไว้ก่อน) — ไม่มีทางได้สิทธิ์เกินจากข้อมูลที่ขาดบางส่วน
+    if (error) return empty;
 
-  return {
-    userId: user?.id ?? null,
-    memberships,
-    organizations: organizationsResult.data ?? [],
-    stores,
-    resignedMemberships,
-  };
-});
+    const rows = (data ?? []) as unknown as AccessQueryRow[];
+    const organizations = new Map<string, AccessOrganization>();
+    const storesById = new Map<string, StoreRow>();
+    const profiles = new Map<string, EmploymentRow>();
+    const permissionOverrides = new Map<string, PermissionOverrideRow[]>();
+    const allMemberships = rows.map((row): AccessMembership => {
+      const org = row.organizations;
+      if (org) {
+        organizations.set(org.id, { id: org.id, name: org.name, created_at: org.created_at, suspended_at: org.suspended_at });
+        for (const store of org.stores ?? []) storesById.set(store.id, store);
+        for (const profile of org.employee_profiles ?? []) profiles.set(profile.store_id, profile);
+      }
+      if (row.membership_permission_overrides) permissionOverrides.set(row.id, row.membership_permission_overrides);
+      return {
+        id: row.id,
+        organization_id: row.organization_id,
+        store_id: row.store_id,
+        user_id: row.user_id,
+        role: row.role,
+        joined_at: row.joined_at,
+      };
+    });
+
+    // Deterministic order matters: resolveCurrentStore falls back to stores[0]
+    // when no store cookie is set, and attendance/clock state is per store — an
+    // unordered query can make each device resolve a different default store.
+    const allStores = [...storesById.values()].sort(byCreatedAt);
+    const resignedIds = resignedMembershipIds(allMemberships, [...profiles.values()], allStores, new Date());
+    const memberships = allMemberships.filter((m) => !resignedIds.has(m.id));
+
+    return {
+      userId: user.id,
+      memberships,
+      organizations: [...organizations.values()].sort(byCreatedAt),
+      stores: filterAccessibleStores(allStores, memberships, user.id),
+      resignedMemberships: allMemberships.filter((m) => resignedIds.has(m.id)),
+      permissionOverrides,
+    };
+  },
+  (access) => access.memberships.length > 0,
+);
 
 export async function resolveCurrentStore(
   stores: StoreRow[],
   organizations: OrganizationRow[],
-  memberships: MembershipRow[],
+  memberships: AccessMembership[],
   userId?: string | null,
 ): Promise<StoreContext | null> {
   if (stores.length === 0) return null;

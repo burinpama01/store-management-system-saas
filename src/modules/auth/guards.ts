@@ -12,7 +12,6 @@ import { resolvePermissions } from "@/modules/auth/permission-resolver";
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock, type FeatureKey } from "@/modules/billing/types";
-import { isOrganizationSuspended } from "@/modules/system/repository";
 import { hasBillingAccess } from "@/modules/billing/pricing";
 import { headers } from "next/headers";
 import { isMissingTable } from "@/modules/hr/working-days-repository";
@@ -48,9 +47,9 @@ export async function getResolvedCurrentPermissions(): Promise<{
   return permissions;
 }
 
-// cache(): memoized per request — POS/server actions call requirePermission,
-// requireFeature, and store-context helpers back-to-back; resolving auth,
-// memberships, overrides, and billing once per request is enough.
+// POS/server actions call requirePermission, requireFeature, and store-context helpers
+// back-to-back. React cache() only dedupes while rendering; getCurrentUser/getUserStores
+// (requestMemo) also dedupe inside server actions and route handlers.
 export const getOptionalResolvedCurrentPermissions = cache(async (): Promise<{
   user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
   ctx: NonNullable<Awaited<ReturnType<typeof resolveCurrentStore>>>;
@@ -59,7 +58,7 @@ export const getOptionalResolvedCurrentPermissions = cache(async (): Promise<{
   const user = await getCurrentUser();
   if (!user) return null;
 
-  const { organizations, stores, memberships, resignedMemberships } = await getUserStores();
+  const { organizations, stores, memberships, resignedMemberships, permissionOverrides } = await getUserStores();
   const ctx = await resolveCurrentStore(stores, organizations, memberships, user.id);
 
   if (!ctx) {
@@ -89,22 +88,16 @@ export const getOptionalResolvedCurrentPermissions = cache(async (): Promise<{
   });
   if (!membership) throw new AuthorizationError("No membership found");
 
-  const supabase = await createSupabaseServerClient();
-  const { data: rawOverrides, error: overridesError } = await supabase
-    .from("membership_permission_overrides")
-    .select("permission_key, granted")
-    .eq("membership_id", membership.id);
-  if (overridesError) {
-    throw new AuthorizationError("Unable to resolve permissions");
-  }
-
-  const overrides = (rawOverrides ?? []).map((o) => ({
+  // ไม่มีข้อมูลสิทธิ์รายคน (อ่านไม่ได้) = ปิดไว้ก่อน — ห้ามถือว่า "ไม่มีการตัดสิทธิ์"
+  const rawOverrides = permissionOverrides?.get(membership.id);
+  if (!rawOverrides) throw new AuthorizationError("Unable to resolve permissions");
+  const overrides = rawOverrides.map((o) => ({
     permissionKey: o.permission_key as PermissionKey,
     granted: o.granted,
   }));
 
   // Platform-suspended tenants block all members except super_admin.
-  if (ctx.role !== "super_admin" && (await isOrganizationSuspended(ctx.organizationId))) {
+  if (ctx.role !== "super_admin" && organizations.find((o) => o.id === ctx.organizationId)?.suspended_at) {
     redirect("/suspended");
   }
 
