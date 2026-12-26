@@ -26,6 +26,7 @@ import {
   type CustomerDisplayAdSlotView,
   type CustomerDisplaySettings,
 } from "@/modules/settings/customer-display";
+import { displayVideoCache, isStoredDisplayVideo } from "@/modules/settings/customer-display-video-cache";
 import { QrCode } from "@/shared/components/ui/QrCode";
 import { useWakeLock } from "@/shared/hooks/useWakeLock";
 
@@ -82,6 +83,58 @@ function points(value: number) {
   }).format(value);
 }
 
+/** วิดีโอโฆษณา — ไฟล์ของร้านเล่นจากที่เก็บในเครื่อง (โหลดครั้งเดียว) ลิงก์ภายนอกเล่นตรง */
+function CustomerDisplayAdVideo({ slide, rotates, onDuration, onEnded, onFailed }: {
+  slide: CustomerDisplayAdSlide;
+  rotates: boolean;
+  onDuration: (ms: number) => void;
+  onEnded: () => void;
+  onFailed: () => void;
+}) {
+  const stored = isStoredDisplayVideo(slide.url);
+  const [localUrl, setLocalUrl] = useState<string | null>(null);
+  const onFailedRef = useRef(onFailed);
+  useEffect(() => {
+    onFailedRef.current = onFailed;
+  }, [onFailed]);
+
+  useEffect(() => {
+    if (!stored) return;
+    let disposed = false;
+    displayVideoCache().load(slide.url).then(
+      (url) => {
+        if (!disposed) setLocalUrl(url);
+      },
+      () => {
+        if (!disposed) onFailedRef.current();
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+  }, [stored, slide.url]);
+
+  const src = stored ? localUrl : slide.url;
+  if (!src) return null; // กำลังโหลดครั้งแรก
+  return (
+    <video
+      className={`customer-display-ad-media customer-display-ad-media--${slide.fit}`}
+      src={src}
+      autoPlay
+      muted
+      loop={!rotates}
+      playsInline
+      preload="auto"
+      onLoadedMetadata={(event) => {
+        const seconds = event.currentTarget.duration;
+        if (Number.isFinite(seconds) && seconds > 0) onDuration(seconds * 1000);
+      }}
+      onEnded={rotates ? onEnded : undefined}
+      onError={onFailed}
+    />
+  );
+}
+
 /**
  * ช่องโฆษณา 1 ช่อง — จัดการรอบสไลด์ของตัวเอง
  * รูปสลับตามวินาทีที่ตั้ง · วิดีโอเล่นจนจบแล้วค่อยสลับ (รองรับวิดีโอยาวหลายนาที)
@@ -131,21 +184,13 @@ function CustomerDisplayAdRotator({
   return (
     <div className="customer-display-ad-slot">
       {slide.mediaType === "video" ? (
-        <video
+        <CustomerDisplayAdVideo
           key={mediaKey}
-          className={`customer-display-ad-media customer-display-ad-media--${slide.fit}`}
-          src={slide.url}
-          autoPlay
-          muted
-          loop={!rotates}
-          playsInline
-          preload="auto"
-          onLoadedMetadata={(event) => {
-            const seconds = event.currentTarget.duration;
-            if (Number.isFinite(seconds) && seconds > 0) setVideoDurationMs(seconds * 1000);
-          }}
-          onEnded={rotates ? advance : undefined}
-          onError={() => onMediaError(slide)}
+          slide={slide}
+          rotates={rotates}
+          onDuration={setVideoDurationMs}
+          onEnded={advance}
+          onFailed={() => onMediaError(slide)}
         />
       ) : (
         <img
@@ -235,6 +280,7 @@ export function CustomerDisplayScreen({
         const changed = signature !== adSignatureRef.current;
         // ลองโหลดสื่อที่เคยเสียอีกครั้งเมื่อร้านแก้โฆษณา หรือเน็ตเพิ่งกลับมา
         // (ไม่ล้างทุกรอบ — ไม่งั้นไฟล์ที่เสียถาวรจะโผล่ภาพแตกทุก 5 นาที)
+        if (changed || retryFailedMedia) displayVideoCache().allowRetry();
         if (changed || retryFailedMedia) setFailedMediaUrls((current) => (current.size === 0 ? current : new Set()));
         // โฆษณาชุดใหม่ = แจ้งไฟล์เสียได้อีกครั้ง (ถ้ายังเสียอยู่ ผู้ดูแลต้องเห็น)
         if (changed) reportedMediaUrlsRef.current = new Set();
@@ -261,6 +307,15 @@ export function CustomerDisplayScreen({
       window.removeEventListener("online", onOnline);
     };
   }, [source]);
+
+  // ลบคลิปที่ร้านเลิกใช้แล้วออกจากเครื่องนี้ (คลิปที่ใช้อยู่โหลดเองตอนถึงคิวแรก)
+  useEffect(() => {
+    if (!liveAdSettings) return;
+    const urls = [...liveAdSettings.topSlides, ...liveAdSettings.bottomSlides]
+      .filter((slide) => slide.mediaType === "video" && isStoredDisplayVideo(slide.url))
+      .map((slide) => slide.url);
+    void displayVideoCache().prune(new Set(urls));
+  }, [liveAdSettings]);
 
   useEffect(() => {
     return source.subscribe((data) => {

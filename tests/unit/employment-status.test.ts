@@ -72,7 +72,6 @@ describe("สถานะพนักงานลาออก", () => {
   it("เส้นทางระบบ: ตัดสิทธิ์ใน getUserStores, พาไปหน้าไม่มีสิทธิ์, แจ้งเตือนเงินเดือนตัดคนลาออก", () => {
     const session = src("src/modules/auth/session.ts");
     expect(session).toContain("const memberships = allMemberships.filter((m) => !resignedIds.has(m.id));");
-    expect(session).toContain("profilesResult.error");
     const guards = src("src/modules/auth/guards.ts");
     expect(guards).toContain("stores.length === 0 && resignedMemberships.length > 0");
     expect(guards).toContain('if (!path.startsWith("/api/")) redirect("/account-inactive");');

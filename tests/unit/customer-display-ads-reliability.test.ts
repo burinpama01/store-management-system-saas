@@ -163,7 +163,7 @@ describe("customer display screen wiring", () => {
   });
 
   it("advances video slides when they end and only loops a lone video", () => {
-    expect(screen).toContain("onEnded={rotates ? advance : undefined}");
+    expect(screen).toContain("onEnded={rotates ? onEnded : undefined}");
     expect(screen).toContain("loop={!rotates}");
     expect(screen).toContain("onLoadedMetadata");
     expect(screen).toContain("customerDisplaySlideDwellMs(slide, intervalSeconds, videoDurationMs)");

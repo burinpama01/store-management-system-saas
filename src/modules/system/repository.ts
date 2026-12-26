@@ -1,4 +1,3 @@
-import { cache } from "react";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { isExpiringState, type BillingPlan, type BillingStatus } from "@/modules/billing/types";
 
@@ -499,25 +498,6 @@ export async function setTenantSuspension(input: {
 
   return { ok: true, error: null };
 }
-
-/**
- * Whether an organization is currently suspended. Used to gate app access for
- * non-super_admin members. Uses the user-scoped server client (members can read
- * their own org), failing closed on error.
- */
-export const isOrganizationSuspended = cache(async (organizationId: string): Promise<boolean> => {
-  const { createSupabaseServerClient } = await import(
-    "@/server/integrations/supabase/server"
-  );
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase
-    .from("organizations")
-    .select("suspended_at")
-    .eq("id", organizationId)
-    .maybeSingle();
-  if (error) return false;
-  return Boolean(data?.suspended_at);
-});
 
 export interface PlatformPayment {
   organizationId: string;

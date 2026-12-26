@@ -1,12 +1,15 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "./database.types";
+import { signVerifiedUser, VERIFIED_USER_HEADER } from "@/modules/auth/verified-user-header";
 import { RETURN_TO_PARAM, returnToForLoginRedirect } from "@/modules/auth/return-to";
 
 export async function updateSession(request: NextRequest) {
   // Expose the current path to Server Components (for subscription-expiry gating).
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-pathname", request.nextUrl.pathname);
+  // ห้ามเชื่อค่าที่ติดมาจากภายนอก — ใส่ใหม่ด้านล่างหลัง Supabase Auth ยืนยันแล้วเท่านั้น
+  requestHeaders.delete(VERIFIED_USER_HEADER);
 
   let supabaseResponse = NextResponse.next({ request: { headers: requestHeaders } });
 
@@ -132,6 +135,18 @@ export async function updateSession(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.pathname = user ? "/app-entry" : "/login";
     return NextResponse.redirect(url);
+  }
+
+  // ส่งผลยืนยันตัวตนต่อให้โค้ดในคำขอเดียวกัน ไม่ต้องถาม Supabase Auth ซ้ำรอบสอง
+  if (user) {
+    const { data } = await supabase.auth.getSession();
+    const signed = signVerifiedUser(user, data.session?.access_token ?? "", process.env.SUPABASE_SERVICE_ROLE_KEY);
+    if (signed) {
+      requestHeaders.set(VERIFIED_USER_HEADER, signed);
+      const response = NextResponse.next({ request: { headers: requestHeaders } });
+      supabaseResponse.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
+      return response;
+    }
   }
 
   return supabaseResponse;

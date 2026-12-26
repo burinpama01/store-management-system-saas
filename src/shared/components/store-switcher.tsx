@@ -2,9 +2,9 @@
 
 import { useTransition } from "react";
 import { setCurrentStore } from "@/app/(dashboard)/actions";
-import type { Database } from "@/server/integrations/supabase/database.types";
 
-type StoreRow = Database["public"]["Tables"]["stores"]["Row"];
+/** ส่งไปเบราว์เซอร์เฉพาะช่องที่ปุ่มสลับร้านใช้ */
+type StoreRow = { id: string; name: string; logo_url: string | null };
 
 interface Props {
   stores: StoreRow[];
