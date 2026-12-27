@@ -8,7 +8,7 @@ vi.mock('@/server/integrations/supabase/server',()=>({createSupabaseServiceClien
 import { cancelNativeBeam, checkLateNativeBeam, nativeBeamRequestId, prepareNativeBeam, checkNativeBeam } from '@/modules/native-pos/beam';
 const scope={storeId:'store',organizationId:'org',userId:'user'};
 const operationId='30000000-0000-4000-8000-000000000003';
-beforeEach(()=>{vi.clearAllMocks();const query:any={select:()=>query,eq:()=>query,maybeSingle:mocks.read};mocks.service.mockResolvedValue({from:()=>query});mocks.read.mockResolvedValue({data:null,error:null});mocks.ready.mockResolvedValue(true);mocks.refresh.mockResolvedValue({ok:true,status:'PAID',amount:65});mocks.create.mockResolvedValue({ok:true,qr:{gatewayPaymentId:'gateway',amount:65,status:'PENDING',qrPayload:'sample',qrImageBase64:null,expiresAt:null}});});
+beforeEach(()=>{vi.clearAllMocks();const query:Record<string,unknown>={select:()=>query,eq:()=>query,maybeSingle:mocks.read};mocks.service.mockResolvedValue({from:()=>query});mocks.read.mockResolvedValue({data:null,error:null});mocks.ready.mockResolvedValue(true);mocks.refresh.mockResolvedValue({ok:true,status:'PAID',amount:65});mocks.create.mockResolvedValue({ok:true,qr:{gatewayPaymentId:'gateway',amount:65,status:'PENDING',qrPayload:'sample',qrImageBase64:null,expiresAt:null}});});
 it('binds provider request IDs to actor, store and operation',()=>{
  const id=nativeBeamRequestId(scope,operationId);expect(id).toMatch(/^[0-9a-f-]{36}$/);expect(id).toBe(nativeBeamRequestId(scope,operationId));expect(id).not.toBe(nativeBeamRequestId({...scope,userId:'other'},operationId));
 });
