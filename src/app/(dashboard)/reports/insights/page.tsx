@@ -8,6 +8,7 @@ import { resolveInsightsRange } from "@/modules/reports/insights";
 import { getSalesInsights } from "@/modules/reports/insights-repository";
 import { canViewExpenseReport } from "@/modules/reports/expense-report";
 import { getExpenseReport } from "@/modules/reports/expense-report-repository";
+import { canViewRent } from "@/modules/costing/access-policy";
 import { loadBreakEvenBasis } from "@/modules/costing/break-even-repository";
 import { InsightsView } from "./InsightsView";
 import { pageMetadata } from "@/shared/navigation/page-titles";
@@ -49,7 +50,7 @@ export default async function SalesInsightsPage({ searchParams }: { searchParams
   const scope = { organizationId: ctx.organizationId, storeId: ctx.storeId, userId: user.id };
   const [result, breakEven, expenses] = await Promise.all([
     getSalesInsights(scope, range.from, range.to),
-    loadBreakEvenBasis(ctx.storeId),
+    loadBreakEvenBasis(ctx.storeId, canViewRent(ctx.role)),
     // คนที่ไม่ใช่เจ้าของ/แอดมิน: ไม่อ่านและไม่ส่งข้อมูลไปเบราว์เซอร์เลย
     canViewExpenseReport(ctx.role, resolved.can) ? getExpenseReport(scope, range.from, range.to) : null,
   ]);

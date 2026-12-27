@@ -1,6 +1,6 @@
 import { listProducts } from "@/modules/catalog/repository";
 import { getCostingAccess } from "@/modules/costing/access";
-import { previousMonthRange, type MixRow } from "@/modules/costing/break-even";
+import { isRentCost, previousMonthRange, type MixRow } from "@/modules/costing/break-even";
 import {
   listCostBudgets,
   listExpenseCategories,
@@ -29,7 +29,7 @@ function shiftDate(date: string, days: number) {
 }
 
 export default async function BreakEvenPage() {
-  const { user, ctx, decision } = await getCostingAccess();
+  const { user, ctx, decision, canViewRent } = await getCostingAccess();
   if (!decision.allowed) return <CostingLocked message={decision.message} />;
 
   const today = bangkokToday();
@@ -40,7 +40,7 @@ export default async function BreakEvenPage() {
   const [workspace, productsRes, budgetsRes, insights, categoriesRes, payroll] = await Promise.all([
     loadCostingWorkspace(ctx.storeId),
     listProducts(ctx.storeId, { includeInactive: false }),
-    listCostBudgets(ctx.storeId),
+    listCostBudgets(ctx.storeId, canViewRent),
     getSalesInsights(scope, salesFrom, today),
     listExpenseCategories(ctx.storeId),
     loadLatestPayroll(ctx.storeId),
@@ -48,7 +48,7 @@ export default async function BreakEvenPage() {
   if (!workspace.data) return <CostingLocked message={workspace.error ?? "โหลดข้อมูลต้นทุนไม่สำเร็จ"} />;
   const data = workspace.data;
 
-  const actual = categoriesRes.error ? null : await loadActualFixedCosts(ctx.storeId, lastMonth, categoriesRes.data);
+  const actual = categoriesRes.error ? null : await loadActualFixedCosts(ctx.storeId, lastMonth, categoriesRes.data, canViewRent);
 
   const loadErrors = [budgetsRes.error, categoriesRes.error, actual?.error].filter(Boolean);
   if (loadErrors.length > 0) {
@@ -92,6 +92,7 @@ export default async function BreakEvenPage() {
       />
       <BreakEvenPlanner
         canEdit={decision.canEdit}
+        canViewRent={canViewRent}
         settings={data.settings}
         budgets={budgetsRes.data}
         budgetsError={budgetsRes.error}
@@ -100,7 +101,7 @@ export default async function BreakEvenPage() {
         salesError={insights.error}
         salesRangeLabel={`${salesFrom} – ${today}`}
         products={products}
-        categories={categoriesRes.data}
+        categories={canViewRent ? categoriesRes.data : categoriesRes.data.filter((c) => !isRentCost(c))}
         categoriesError={categoriesRes.error}
         actual={actual && !actual.error ? { ...actual.data, label: lastMonth.label } : null}
         payroll={payroll}

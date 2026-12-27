@@ -16,12 +16,12 @@ export const metadata = pageMetadata("/costing");
 export const dynamic = "force-dynamic";
 
 export default async function CostingOverviewPage() {
-  const { ctx, decision } = await getCostingAccess();
+  const { ctx, decision, canViewRent } = await getCostingAccess();
   if (!decision.allowed) return <CostingLocked message={decision.message} />;
   const [workspace, productsRes, budgetsRes] = await Promise.all([
     loadCostingWorkspace(ctx.storeId),
     listProducts(ctx.storeId, { includeInactive: false }),
-    listCostBudgets(ctx.storeId),
+    listCostBudgets(ctx.storeId, canViewRent),
   ]);
   if (!workspace.data) return <CostingLocked message={workspace.error ?? "โหลดข้อมูลต้นทุนไม่สำเร็จ"} />;
   const data = workspace.data;
@@ -71,8 +71,8 @@ export default async function CostingOverviewPage() {
           <span className="block text-base font-semibold text-[var(--ink)]">จุดคุ้มทุน</span>
           <span className="block text-sm text-[var(--muted)]">
             {fixed.total > 0
-              ? `ต้นทุนคงที่ ${money(fixed.total)} ฿/เดือน — ดูว่าต้องขายวันละกี่ชิ้นถึงคุ้มทุน`
-              : "ใส่ค่าเช่า น้ำไฟ ค่าแรง แล้วดูว่าต้องขายวันละกี่ชิ้นถึงคุ้มทุน"}
+              ? `ต้นทุนคงที่${canViewRent ? "" : " (ไม่รวมค่าเช่า)"} ${money(fixed.total)} ฿/เดือน — ดูว่าต้องขายวันละกี่ชิ้นถึงคุ้มทุน`
+              : `ใส่${canViewRent ? "ค่าเช่า " : ""}น้ำไฟ ค่าแรง แล้วดูว่าต้องขายวันละกี่ชิ้นถึงคุ้มทุน`}
           </span>
         </span>
         <span className="text-sm font-semibold text-[var(--tenant-primary)]">เปิด →</span>

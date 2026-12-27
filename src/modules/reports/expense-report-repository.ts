@@ -66,7 +66,7 @@ export async function getExpenseReport(
     const [transactions, categories, budgets] = await Promise.all([
       listExpenseTransactions(scope.storeId, from, to),
       listExpenseCategories(scope.storeId),
-      listCostBudgets(scope.storeId),
+      listCostBudgets(scope.storeId, true),
     ]);
     const failed = categories.error ?? budgets.error;
     if (failed) throw new Error(failed);
