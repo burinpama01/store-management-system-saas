@@ -20,7 +20,7 @@ export function finishParking(draft: Draft, id: string) {
 }
 export function startResuming(draft: Draft, ticket: { id: string; updatedAt: string }, claimId: string, pendingCheckout: boolean): Draft {
   if (pendingCheckout || workflowBlocked(draft) || draft.lines.length || draft.checkoutOperationId) throw new Error('กรุณาขายหรือพักบิลปัจจุบันก่อนเรียกบิลกลับ');
-  const next = { ...draft, resuming: { ...ticket, claimId } };
+  const next = { ...draft, resuming: { id: ticket.id, updatedAt: ticket.updatedAt, claimId } };
   if (!restoreDraft(JSON.stringify(next), draft.storeId, draft.userId)) throw new Error('บิลพักไม่ถูกต้อง');
   return next;
 }

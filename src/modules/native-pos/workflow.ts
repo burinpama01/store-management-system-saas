@@ -19,7 +19,8 @@ const money = z.number().int().min(0).max(1000000000);
 const note = z.string().max(200).optional();
 const line = z.object({ key: z.string().max(1000), productId: id, name: z.string().max(500), quantity: z.number().int().min(1).max(999), unitSatang: money, variantId: id.nullable(), optionIds: z.array(id).max(50), note: z.string().max(500), choiceLabel: z.string().max(1000).optional() }).strict();
 const saveSchema = z.object({ id: z.string().uuid(), label: z.string().trim().min(1).max(100), lines: z.array(line).min(1).max(100), expectedTotalSatang: money }).strict();
-const resumeSchema = z.object({ id, updatedAt: z.string().datetime({ offset: true }), claimId: z.string().uuid() }).strict();
+// ไม่ใช้ .strict(): แอปถึงรุ่น 35 ส่งข้อมูลการ์ดบิลพักมาทั้งใบ (label ยอด ฯลฯ) ถ้าปฏิเสธ หน้าขายจะล็อกค้างทุกครั้งที่เรียกบิล
+const resumeSchema = z.object({ id, updatedAt: z.string().datetime({ offset: true }), claimId: z.string().uuid() });
 export interface WorkflowScope { storeId: string; organizationId: string; storeTimezone?: string; canRecord: boolean; userId?: string }
 const response = (body: unknown, status = 200) => ({ body, status });
 const failure = (error: string, status = 400) => response({ error }, status);

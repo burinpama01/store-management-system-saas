@@ -27,6 +27,13 @@ const ticket = { id: ticketId, label: 'พัก', updatedAt, createdAt: updated
 const claims = () => mocks.rpc.mock.calls.filter(([name]) => name === 'native_pos_claim_ticket').length;
 const coffee = { id: ticketId, storeId: scope.storeId, name: 'กาแฟ', categoryId: 'c', basePrice: 65, isActive: true, availableForPos: true, variants: [], modifierGroups: [] };
 describe('บิลพักไม่ล็อกหน้าขายค้าง', () => {
+  it('แอปรุ่น 35 ส่งข้อมูลการ์ดบิลพักมาทั้งใบ (label ยอด จำนวน) ต้องเรียกกลับได้ ไม่ใช่ 400', async () => {
+    mocks.ticket.mockResolvedValue({ data: ticket, error: null }); mocks.products.mockResolvedValue({ data: [coffee], error: null });
+    mocks.rpc.mockImplementation(async (name: string, args: { p_result: unknown }) => ({ data: name === 'native_pos_claim_ticket' ? args.p_result : null, error: null }));
+    const fromApp35 = { ...resume, label: 'G', totalSatang: 6500, lineCount: 1, resumable: true };
+    expect(await call('ticket-resume', 'POST', fromApp35)).toMatchObject({ status: 200, body: { checkoutOperationId: claimId } });
+    expect(claims()).toBe(1);
+  });
   it('ราคาเปลี่ยนหลังพักบิล: เรียกกลับได้ด้วยราคาปัจจุบัน พร้อมบอกยอดเดิม', async () => {
     mocks.ticket.mockResolvedValue({ data: ticket, error: null });
     mocks.products.mockResolvedValue({ data: [{ ...coffee, basePrice: 74 }], error: null });

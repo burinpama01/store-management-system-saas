@@ -53,3 +53,9 @@ it('แอปปลดล็อกเฉพาะเมื่อเซิร์�
   const page = readFileSync(new URL('../src/PosWorkflow.tsx', import.meta.url), 'utf8');
   expect(page.indexOf('{message ?')).toBeLessThan(page.indexOf("input('ชื่อบิลพัก'"));
 });
+it('คำขอเรียกบิลเก็บเฉพาะ id เวลา และรหัสคำขอ แม้ส่งการ์ดบิลพักมาทั้งใบ', () => {
+  const card = { id: ticketId, updatedAt: '2026-10-06T00:00:00Z', label: 'G', totalSatang: 46800, lineCount: 5, resumable: true };
+  expect(startResuming(emptyDraft('store','user'), card, claimId, false).resuming).toEqual({ id: ticketId, updatedAt: card.updatedAt, claimId });
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  expect(app).toContain("const { id, updatedAt, claimId } = intent.resuming!;");
+});

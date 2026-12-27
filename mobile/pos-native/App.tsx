@@ -312,7 +312,9 @@ function PosApp({ onReady }: { onReady: () => void }) {
     if (!draft.resuming && !ticket) throw new Error('กรุณาเลือกบิลพัก');
     const intent = draft.resuming ? draft : startResuming(draft, ticket!, Crypto.randomUUID(), !!pending);
     if (!draft.resuming) await change(intent, null);
-    const result = await workflowRequest<NativeTicketResume>('ticket-resume', intent.resuming).catch(error => releaseRefused(intent, error));
+    // คำขอที่ค้างมาจากรุ่นเก่ามีฟิลด์เกิน ส่งเฉพาะที่เซิร์ฟเวอร์ใช้
+    const { id, updatedAt, claimId } = intent.resuming!;
+    const result = await workflowRequest<NativeTicketResume>('ticket-resume', { id, updatedAt, claimId }).catch(error => releaseRefused(intent, error));
     const resumed = finishResuming(intent, result);
     await change(resumed, null);
     setMessage(result.previousTotalSatang === undefined ? 'เรียกบิลกลับแล้ว เปิดหน้าขายเพื่อตรวจรายการและรับชำระ' : `เรียกบิลกลับแล้ว · ราคาสินค้าเปลี่ยนหลังพักบิล ยอดเดิม ${money(result.previousTotalSatang)} ยอดใหม่ ${money(totalSatang(resumed))} กรุณาแจ้งลูกค้าก่อนรับชำระ`);
