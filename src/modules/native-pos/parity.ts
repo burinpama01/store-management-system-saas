@@ -57,6 +57,7 @@ import { isNativeMusicAllowed, nativeMusic } from './music';
 import { clockInAction, clockOutAction, decideBackdateRequestAction, selfBackdatedClockAction } from '@/app/(dashboard)/attendance/actions';
 import { decideApprovalAction, getAdvanceCapAction, getLeaveImageAction } from '@/app/(dashboard)/approvals/actions';
 import { cancelLeaveAction, requestLeaveAction } from '@/app/(dashboard)/my-leave/actions';
+import { FINANCE_IMAGE_OPERATIONS, FINANCE_ROUTES, MAX_FINANCE_IMAGE_BASE64, nativeFinance } from './finance';
 import { cancelSalaryAdvanceAction, requestSalaryAdvanceAction } from '@/app/(dashboard)/my-advance/actions';
 import { countPendingApprovals, loadApprovals, loadMyRequests } from '@/modules/approvals/load';
 import type { ApprovalItem } from '@/modules/approvals/items';
@@ -196,6 +197,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'music-search': 'POST',
   'music-control': 'POST',
   'sales-target': 'GET',
+  ...FINANCE_ROUTES,
   'customer-display': 'GET',
   'customer-display-event': 'POST',
   'display-pair': 'POST',
@@ -206,7 +208,8 @@ export const parityOperations = new Set(Object.keys(ROUTES));
 
 /** รูปแนบคำขอลาส่งมาเป็น base64 ใน JSON (ใต้เพดาน 4.5MB ของ Vercel) — คำสั่งอื่นยังจำกัด 64KB เท่าเดิม */
 const MAX_LEAVE_IMAGE_BASE64 = 4_000_000;
-export const parityBodyLimit = (operation: string): number => (operation === 'leave-request' ? MAX_LEAVE_IMAGE_BASE64 + 4_000 : 64_000);
+export const parityBodyLimit = (operation: string): number =>
+  operation === 'leave-request' ? MAX_LEAVE_IMAGE_BASE64 + 4_000 : FINANCE_IMAGE_OPERATIONS.has(operation) ? MAX_FINANCE_IMAGE_BASE64 + 4_000 : 64_000;
 
 async function qrImage(payload: string): Promise<string> {
   if (payload.length > 2000) throw new Error('ข้อมูล QR ใหญ่เกินขอบเขต');
@@ -261,6 +264,7 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     attendanceHome: startsAtAttendance(scope.role, scope.can('attendance.clock')),
     leave: scope.can('attendance.clock'),
     advance,
+    finance: scope.can('cashflow.record') || scope.can('cashflow.view'),
     music,
     approvals: scope.can('attendance.manage'),
     billingNotice: nativeBillingNotice(billing),
@@ -588,6 +592,7 @@ export async function nativeParity(operation: string, method: string, url: URL, 
   if (!parityOperations.has(operation)) return null;
   if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
   if (operation.startsWith('music-')) return nativeMusic(operation, body, scope);
+  if (operation in FINANCE_ROUTES) return nativeFinance(operation, body, scope);
   if (ATTENDANCE_OPERATIONS.has(operation)) {
     if (!scope.can('attendance.clock')) return fail('ไม่มีสิทธิ์ลงเวลา', 403);
   } else if (APPROVAL_OPERATIONS.has(operation)) {
