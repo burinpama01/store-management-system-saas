@@ -1,5 +1,6 @@
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
 import { mapError, type AppError } from "@/shared/utils/error";
+import { withoutRentFilter } from "./rent";
 import type {
   AccountingCategory,
   Transaction,
@@ -20,6 +21,7 @@ function mapCategory(row: CategoryRow): AccountingCategory {
     organizationId: row.organization_id,
     name: row.name,
     type: row.type as TransactionType,
+    costType: row.cost_type ?? null,
     isDefault: row.is_default,
     sortOrder: row.sort_order,
     createdAt: row.created_at,
@@ -212,6 +214,8 @@ export async function deleteTransaction(id: string, storeId: string) {
 }
 
 export interface ListTransactionsOpts {
+  /** false = ตัดรายจ่ายค่าเช่าออก (ไม่ใช่เจ้าของ/แอดมิน) */
+  canViewRent: boolean;
   dateFrom?: string;
   dateTo?: string;
   type?: TransactionType | "all";
@@ -219,7 +223,7 @@ export interface ListTransactionsOpts {
   pageSize?: number;
 }
 
-export async function listTransactions(storeId: string, opts: ListTransactionsOpts = {}) {
+export async function listTransactions(storeId: string, opts: ListTransactionsOpts) {
   const supabase = await createSupabaseServerClient();
   const page = Math.max(1, opts.page ?? 1);
   const pageSize = Math.min(100, opts.pageSize ?? 20);
@@ -237,6 +241,11 @@ export async function listTransactions(storeId: string, opts: ListTransactionsOp
   if (opts.dateFrom) q = q.gte("date", opts.dateFrom);
   if (opts.dateTo) q = q.lte("date", opts.dateTo);
   if (opts.type && opts.type !== "all") q = q.eq("type", opts.type);
+  if (!opts.canViewRent) {
+    const rent = await withoutRentFilter(supabase, storeId);
+    if (rent.error) return { data: null, count: 0, error: mapError(rent.error) };
+    q = q.or(rent.filter);
+  }
 
   const { data, error, count } = await q;
   if (error) return { data: null, count: 0, error: mapError(error) };
@@ -247,18 +256,24 @@ export async function getTransactionSummary(
   storeId: string,
   dateFrom: string,
   dateTo: string,
+  canViewRent: boolean,
 ): Promise<CashflowSummary> {
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase
+  const empty: CashflowSummary = { storeId, dateFrom, dateTo, openingBalance: 0, totalIncome: 0, totalExpense: 0, netCashflow: 0, closingBalance: 0 };
+  let query = supabase
     .from("transactions")
     .select("type, amount")
     .eq("store_id", storeId)
     .gte("date", dateFrom)
     .lte("date", dateTo);
-
-  if (error) {
-    return { storeId, dateFrom, dateTo, openingBalance: 0, totalIncome: 0, totalExpense: 0, netCashflow: 0, closingBalance: 0 };
+  if (!canViewRent) {
+    const rent = await withoutRentFilter(supabase, storeId);
+    if (rent.error) return empty;
+    query = query.or(rent.filter);
   }
+  const { data, error } = await query;
+
+  if (error) return empty;
 
   const rows = data ?? [];
   const totalIncome = rows
