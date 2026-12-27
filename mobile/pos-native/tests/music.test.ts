@@ -39,7 +39,7 @@ describe('เครื่องเล่นเพลง', () => {
     expect(allowedPlayerUrl(`https://www.youtube.com/embed/${id}`, base)).toBe(true);
     const html = playerHtml(base); expect(html).toContain('https://www.youtube.com/iframe_api'); expect(html).toContain('playsinline:1'); expect(html).toContain('charset="UTF-8"');
   });
-  it('แถบเพลงวาดเครื่องเล่นไม่ต่ำกว่า 200×200 แล้วย่อภาพ และไม่ซ่อนวิดีโอ', () => { expect(PLAYER_WIDTH).toBeGreaterThanOrEqual(200); expect(PLAYER_HEIGHT).toBeGreaterThanOrEqual(200); expect(musicBarWidth(1192)).toBe(460); expect(musicBarWidth(740)).toBe(320); });
+  it('แถบเพลงวาดเครื่องเล่นไม่ต่ำกว่า 200×200 แล้วย่อภาพ และไม่ซ่อนวิดีโอ', () => { expect(PLAYER_WIDTH).toBeGreaterThanOrEqual(200); expect(PLAYER_HEIGHT).toBeGreaterThanOrEqual(200); expect(musicBarWidth(1192)).toBe(460); expect(musicBarWidth(770)).toBe(460); expect(musicBarWidth(500)).toBe(320); });
   it('บอกสาเหตุที่เพลงไม่มีเสียง และเปิดเสียงให้พอดี', () => {
     const sound = { level: 0, max: 15, bluetooth: true };
     expect(silentReason(sound, false)).toBe('device'); expect(silentReason({ ...sound, level: 5 }, true)).toBe('player'); expect(silentReason({ ...sound, level: 5 }, false)).toBeNull(); expect(silentReason(null, false)).toBeNull();
@@ -49,7 +49,7 @@ describe('เครื่องเล่นเพลง', () => {
   });
   it('แถบเพลงอยู่ในหัวจอ ไม่ทับหน้าขาย และไม่ใช้สัญลักษณ์ที่เครื่องเก่าแสดงเป็นกล่อง', () => {
     const view = read('../src/MusicPlayer.tsx'), app = read('../App.tsx');
-    expect(view).not.toMatch(/[⤢✥⏸⏭⏮▶]/); expect(app).toContain('reserve={musicBar && rail'); expect(app).toContain('{musicBar && !rail && <View style={{ height: MUSIC_BAR_HEIGHT }} />}');
+    expect(view).not.toMatch(/[⤢✥⏸⏭⏮▶]/); expect(app).toContain('reserve={musicBar && barInHeader'); expect(app).toContain('{musicBar && !barInHeader && <View style={{ height: MUSIC_BAR_HEIGHT }} />}');
   });
   it('มี WebView ตัวเดียว อยู่นอกแท็บ เพลงจึงเล่นต่อเมื่อกลับหน้าขาย และหยุดเมื่อแอปอยู่เบื้องหลัง', () => {
     const view = read('../src/MusicPlayer.tsx'), app = read('../App.tsx');

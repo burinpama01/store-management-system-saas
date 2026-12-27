@@ -68,3 +68,11 @@ it('does not alert when an old order shifts into the first five after one is acc
   expect(r.chime).toBe(false);
   expect(r.banner).toBeNull();
 });
+
+it('แถบเตือนกับแถบอื่นในหน้าเดียวกันใช้ key ไม่ซ้ำ — key ซ้ำทำให้แถบค้างซ้อนกันและถามเซิร์ฟเวอร์หลายเท่า', async () => {
+  const { readFileSync } = await import('node:fs');
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  const keys = ['OnlineAlert', 'QrAlert', 'SalesTargetBar', 'MusicPlayer'].map(name => app.match(new RegExp('<' + name + ' key=\\{(`[^`]+`)'))?.[1]);
+  expect(keys.every(Boolean)).toBe(true);
+  expect(new Set(keys).size).toBe(keys.length);
+});

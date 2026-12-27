@@ -10,7 +10,9 @@ export const MUSIC_BAR_HEIGHT = 52;
 export const PLAYER_WIDTH = 356;
 export const PLAYER_HEIGHT = 200;
 export const BAR_SCALE = MUSIC_BAR_HEIGHT / PLAYER_HEIGHT;
-export const musicBarWidth = (available: number) => Math.round(Math.min(460, Math.max(320, available * 0.42)));
+export const musicBarWidth = (available: number) => Math.round(Math.min(460, Math.max(320, available * 0.6)));
+/** พื้นที่ข้างบิลแคบกว่านี้ (มือถือแนวนอน) ใส่ชื่อหน้ากับแถบเพลงบรรทัดเดียวกันไม่พอ */
+export const MUSIC_BAR_INLINE_MIN = 440;
 
 export interface SoundState { level: number; max: number; bluetooth: boolean }
 /** สาเหตุที่เพลงเล่นอยู่แต่ไม่ได้ยิน · null = ฝั่งแอปปกติ */
