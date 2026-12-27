@@ -15,3 +15,19 @@ export async function startBeam(input:NativeCheckoutInput,persist:(pending:Pendi
  const pending:PendingPayment={operationId:input.operationId,input:{...input,lines:input.lines.map(l=>({...l,optionIds:[...l.optionIds]}))},state:'beam_creating'};
  restoreBeamPending(pending);await persist(pending);return advanceBeam(pending,await prepare(pending.input));
 }
+
+/**
+ * สถานะการ์ด Beam: creating = กำลังสร้าง QR · waiting = QR ใช้ได้ รอลูกค้าจ่าย
+ * unusable = QR ใช้ไม่ได้ (ไม่มีรูป/รูปไม่ขึ้น/หมดอายุ/ล้ม) เปลี่ยนวิธีชำระได้
+ * locked = เงินเข้าแล้ว ต้องตรวจ หรืออาจสร้างบิลแล้ว — ห้ามเปลี่ยนวิธีชำระ
+ */
+export type BeamCardState='creating'|'waiting'|'unusable'|'locked';
+export function beamCardState(pending:PendingPayment,o:{busy:boolean;demo:boolean;imageFailed:boolean;now:number}):BeamCardState{
+ if(pending.orderId||['sending','unknown','partial'].includes(pending.state))return 'locked';
+ const qr=pending.beam;
+ if(!qr)return o.busy?'creating':'unusable';
+ if(['EXPIRED','FAILED','CANCELLED'].includes(qr.status))return 'unusable';
+ if(!['CREATED','PENDING','REQUIRES_ACTION','PROCESSING'].includes(qr.status))return 'locked';
+ if(o.demo||qr.status==='PROCESSING')return 'waiting';
+ return !qr.imageUri||o.imageFailed||(!!qr.expiresAt&&Date.parse(qr.expiresAt)<=o.now)?'unusable':'waiting';
+}

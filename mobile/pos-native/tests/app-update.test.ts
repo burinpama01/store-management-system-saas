@@ -1,3 +1,4 @@
+import { checkedUpdate, versionLabel } from '../src/domain/app-update';
 import { describe, expect, it } from 'vitest';
 import { cashGateFrom } from '../src/domain/cash-gate';
 import { localDay, parseBuild, platformUpdate, updatePrompt } from '../src/domain/app-update';
@@ -65,4 +66,16 @@ describe('platformUpdate', () => {
     const { installed, info } = platformUpdate('android', { appUpdateAndroid: { ...android, latestBuild: 0 } }, { android: { versionCode: 30 } });
     expect(updatePrompt(installed, info, null, '2026-12-19')).toBeNull();
   });
+});
+
+describe('เช็กอัปเดตเองในหน้าตั้งค่า', () => {
+  const info = { latestBuild: 34, minBuild: 0, version: '1.1.0', notes: '', url: 'https://x.test/apk' };
+  it('บอกผลทุกกรณี และไม่ให้ลิงก์ที่ไม่ใช่ https', () => {
+    expect(checkedUpdate(33, info)).toMatchObject({ url: 'https://x.test/apk' });
+    expect(checkedUpdate(33, info).text).toContain('34');
+    expect(checkedUpdate(34, info)).toEqual({ text: 'ใช้รุ่นล่าสุดอยู่แล้ว', url: null });
+    expect(checkedUpdate(null, info).text).toContain('ไม่ได้'); expect(checkedUpdate(33, null).text).toContain('ไม่ได้');
+    expect(checkedUpdate(33, { ...info, url: 'http://x.test' }).url).toBeNull();
+  });
+  it('แสดงเลขรุ่นที่ติดตั้ง', () => { expect(versionLabel('1.1.0', 34)).toBe('รุ่น 1.1.0 (build 34)'); expect(versionLabel(null, null)).toBe('รุ่น -'); });
 });

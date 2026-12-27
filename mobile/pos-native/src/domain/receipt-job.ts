@@ -3,7 +3,7 @@ export interface ReceiptJob { id: string; orderId: string }
 export interface ReceiptPrintResult { ok: boolean; message: string }
 export interface ReceiptPrintState { busy: boolean; ok: boolean; message: string }
 
-export const NO_RECEIPT_PRINTER = 'ยังไม่ได้บันทึกเครื่องพิมพ์ Bluetooth หรือ WiFi · ตั้งค่าที่ เพิ่มเติม › เครื่องพิมพ์';
+export const NO_RECEIPT_PRINTER = 'ยังไม่ได้บันทึกเครื่องพิมพ์ใบเสร็จ · ตั้งค่าที่ เพิ่มเติม › เครื่องพิมพ์';
 export const PRINT_INTERRUPTED = 'การพิมพ์ถูกขัดจังหวะ ตรวจกระดาษก่อนกดพิมพ์ซ้ำ';
 export const PRINT_BUSY: ReceiptPrintState = { busy: true, ok: false, message: 'กำลังพิมพ์ใบเสร็จ…' };
 

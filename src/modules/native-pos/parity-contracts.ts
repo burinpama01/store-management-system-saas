@@ -22,6 +22,10 @@ export interface NativeParityConfig {
   attendanceHome?: boolean;
   /** ขอลา + คำขอของฉัน: ผู้ใช้มีสิทธิ์ attendance.clock; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   leave?: boolean;
+  /** เครื่องเล่นเพลง: orders.manage_qr + แพ็กเกจมีขอเพลง + ใบอนุญาตอนุมัติแล้ว (เหมือน /player); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  music?: boolean;
+  /** หน้าเบิกเงิน: attendance.clock + ร้านเปิดให้เบิกเงิน (เงื่อนไขเดียวกับเมนูบนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  advance?: boolean;
   /** หน้ารออนุมัติ + จุดแดง: ผู้ใช้มีสิทธิ์ attendance.manage (เจ้าของ/ผู้จัดการ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   approvals?: boolean;
   /** คำเตือนแพ็กเกจ (ใกล้หมด/ค้างชำระ) null = ไม่ต้องเตือน; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
@@ -85,6 +89,47 @@ export interface NativeMyRequests {
   /** เวลาเข้างานวันนี้ (HH:mm ตามเวลาร้าน) เมื่อยังไม่ได้กดออกงาน — เซิร์ฟเวอร์รุ่นเก่าไม่ส่งมา */
   workingSince?: string | null;
 }
+
+export interface NativeMyAdvanceRow {
+  id: string;
+  status: 'pending' | 'paid' | 'rejected' | 'cancelled';
+  requestedSatang: number;
+  approvedSatang: number | null;
+  deductedSatang: number;
+  reason: string | null;
+  decisionNote: string | null;
+  payMethod: 'cash' | 'transfer' | null;
+  paidDate: string | null;
+  createdDate: string;
+}
+/** หน้าเบิกเงินของฉัน (เหมือน /my-advance) — ไม่ส่งยอดเงินสดเต็มในลิ้นชักออกไป */
+export type NativeMyAdvance = { enabled: false } | {
+  enabled: true;
+  cycle: { kind: 'monthly' | 'weekly'; start: string; end: string };
+  hasProfile: boolean;
+  workedDays: number;
+  earnedSatang: number;
+  weeklyPaidSatang: number;
+  availableSatang: number;
+  cashMaxSatang: number;
+  cashSessionOpen: boolean;
+  blockedReason: string | null;
+  advances: NativeMyAdvanceRow[];
+};
+
+export interface NativeMusicTrack { videoId: string; title: string; source: 'base' | 'request' }
+export interface NativeMusicOpen { playerEnabled: boolean }
+export interface NativeMusicQueueItem { id: string; title: string; videoId: string; durationSeconds?: number; isDonation: boolean; playNow: boolean }
+export interface NativeMusicState {
+  upcoming: NativeMusicQueueItem[];
+  basePlaylist: Array<{ videoId: string; title: string }>;
+  interrupt: boolean;
+  waitingOnBase: boolean;
+  interruptBaseOnRequest: boolean;
+  customerScreenEnabled: boolean;
+}
+export interface NativeMusicHistoryItem { id: string; videoId: string | null; title: string; source: 'base' | 'request'; playedAt: string }
+export interface NativeMusicSearchResult { videoId: string; title: string; thumbnailUrl?: string; durationSeconds?: number }
 
 export interface NativePromptPayQr { imageUri: string; totalSatang: number }
 

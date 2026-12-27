@@ -7,6 +7,8 @@ export const FEATURES = {
   bluetoothPrinter: true,
   lanPrinter: true,
   demoMode: false,
+  // ปุ่มเปลี่ยนวิธีชำระของบิล Beam: ขึ้นทันทีเมื่อ QR ใช้ไม่ได้ หรือเมื่อ QR หมดอายุ (แจ้งร้านเมื่อเงินเข้าทีหลัง)
+  beamChangeMethod: true,
   // debug build เท่านั้น (ทดสอบกับ dev server ในเครื่อง) — release = false เสมอ
   serverOverride: typeof __DEV__ !== 'undefined' && __DEV__,
 } as const;

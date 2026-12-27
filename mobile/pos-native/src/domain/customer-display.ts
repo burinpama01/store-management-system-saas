@@ -14,6 +14,16 @@ export function displayStatus(input: { lineCount: number; paying: boolean; paidA
   return input.paying ? 'checkout' : 'scanning';
 }
 
+/**
+ * ชื่อลูกค้าของบิลที่ขึ้นจอลูกค้า — เฉพาะตอนมีบิล และเฉพาะชื่อ
+ * (คนอื่นที่ยืนหน้าร้านเห็นจอด้วย: ชื่อที่บันทึกเป็นเบอร์โทรไม่แสดง)
+ */
+export function displayCustomerName(status: CustomerDisplayStatus, name: string | null | undefined): string | undefined {
+  if (status !== 'scanning' && status !== 'checkout') return undefined;
+  const clean = name?.trim().slice(0, 60);
+  return clean && (clean.match(/[0-9๐-๙]/g)?.length ?? 0) < 6 ? clean : undefined;
+}
+
 /** The app's bill as the shared customer-display snapshot (baht, like the web POS sends). */
 export function nativeDisplaySnapshot(input: {
   lines: readonly DisplayLine[]; totalSatang: number; status: CustomerDisplayStatus;

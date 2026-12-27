@@ -1,5 +1,6 @@
 import type { Json } from "@/server/integrations/supabase/database.types";
 import { runGatewayPaidEffects } from "./paid-effects";
+import { notifyLateBeamPayment } from "./late-paid";
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { parseBeamCharge } from "./beam-client";
@@ -208,8 +209,9 @@ export async function processBeamWebhook(input: {
   else if (row.status === "CANCELLED" || row.status === "EXPIRED" || row.status === "FAILED") nextStatus = "LATE_PAID";
   else nextStatus = row.status; // already PAID (lookup got there first) — no-op
 
+  let movedNow = false;
   if (nextStatus !== row.status) {
-    await supabase
+    const { data: moved } = await supabase
       .from("gateway_payments")
       .update({
         status: nextStatus,
@@ -225,11 +227,16 @@ export async function processBeamWebhook(input: {
         updated_at: now,
       })
       .eq("id", row.id)
-      .eq("status", row.status);
+      .eq("status", row.status)
+      .select("id")
+      .maybeSingle();
+    movedNow = Boolean(moved);
   }
   await finish("processed", row.id, null);
   // แจ้งร้าน (ออเดอร์ออนไลน์/ซื้อแพ็ก) — trigger อาจเปลี่ยน LATE_PAID → PAID ให้แพ็ก จึงอ่านสถานะจริงใน helper
   if (nextStatus === "PAID" || nextStatus === "LATE_PAID") await runGatewayPaidEffects(row.id);
+  // เงินเข้าหลังบิล POS ปิด QR ไปแล้ว — แจ้งร้านครั้งเดียว (เฉพาะคำขอที่เปลี่ยนสถานะได้จริง)
+  if (nextStatus === "LATE_PAID" && movedNow) await notifyLateBeamPayment(row.id);
   await logSystemEvent({
     level: nextStatus === "PAID" || nextStatus === row.status ? "info" : "warn",
     source: "payments.webhook",

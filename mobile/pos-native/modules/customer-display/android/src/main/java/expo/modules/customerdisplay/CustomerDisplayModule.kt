@@ -30,9 +30,16 @@ class CustomerDisplayModule : Module() {
   private fun displayManager(): DisplayManager? =
     appContext.reactContext?.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
 
-  private fun secondaryDisplays(): List<Display> =
-    displayManager()?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
-      ?.filter { it.displayId != Display.DEFAULT_DISPLAY && it.state != Display.STATE_OFF } ?: emptyList()
+  /**
+   * จอที่ระบบประกาศเป็นจอนำเสนอก่อน — POS 2 จอบางรุ่นไม่ประกาศจอหลังเครื่องเป็นจอนำเสนอ
+   * จึงใช้จอที่สองจอไหนก็ได้ที่ไม่ใช่จอส่วนตัวของแอปอื่น (เช่น จออัดหน้าจอ)
+   */
+  private fun secondaryDisplays(): List<Display> {
+    val manager = displayManager() ?: return emptyList()
+    val usable = { d: Display -> d.displayId != Display.DEFAULT_DISPLAY && d.state != Display.STATE_OFF }
+    return manager.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).filter(usable)
+      .ifEmpty { manager.displays.filter { usable(it) && (it.flags and Display.FLAG_PRIVATE) == 0 } }
+  }
 
   private fun describe(display: Display): Map<String, Any> {
     val mode = display.mode
@@ -62,13 +69,13 @@ class CustomerDisplayModule : Module() {
     // ไม่งั้นตัวอักษรล้น/ถูกตัด เมื่อ DPI จอสองต่างจากจอหลัก
     val config = Configuration(p.context.resources.configuration).apply { densityDpi = activity.resources.configuration.densityDpi }
     val s = host.createSurface(p.context.createConfigurationContext(config), "CustomerDisplay", Bundle())
-    val view = s.view ?: return false
+    val view = s.view ?: run { try { s.stop(); s.detach() } catch (_: Throwable) {}; return false }
     p.setContentView(view)
     p.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     p.setOnDismissListener { if (presentation === p) { presentation = null; try { surface?.stop(); surface?.detach() } catch (_: Throwable) {}; surface = null; emitChange() } }
     presentation = p; surface = s
-    s.start()
-    p.show()
+    // เปิดไม่สำเร็จต้องไม่ทิ้ง surface ค้าง (กิน RAM และรอบหน้าจะคิดว่ามีจออยู่)
+    try { s.start(); p.show() } catch (e: Throwable) { hideNow(); throw e }
     return true
   }
 

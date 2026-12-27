@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { QrImage } from '../QrImage';
 import { theme } from '../theme';
-import { useDisplayState, type DisplayAds } from './store';
+import { markDisplayRendered, useDisplayState, type DisplayAds } from './store';
 import { displayImageSlides } from '../domain/customer-display';
 
 const baht = (n: number) => `฿${n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -15,18 +16,18 @@ export function CustomerDisplayScreen() {
   // ขนาดของจอที่สองเอง (useWindowDimensions คืนขนาดหน้าต่างหลักของแอป)
   const [size, setSize] = useState({ width: 1280, height: 800 });
   const { width, height } = size;
-  const measure = (e: LayoutChangeEvent) => { const { width: w, height: h } = e.nativeEvent.layout; if (w && h && (w !== width || h !== height)) setSize({ width: w, height: h }); };
+  const measure = (e: LayoutChangeEvent) => { const { width: w, height: h } = e.nativeEvent.layout; if (w && h) markDisplayRendered(); if (w && h && (w !== width || h !== height)) setSize({ width: w, height: h }); };
   const wide = width >= height;
   const status = snapshot?.status ?? 'idle';
   const scale = Math.max(0.7, Math.min(1.6, Math.min(width, height) / 600));
 
   if (status === 'idle' || !snapshot) {
-    if (displayImageSlides(ads).length) return <View onLayout={measure} style={s.fill}><AdSlideshow ads={ads!} /></View>;
-    return <View onLayout={measure} style={[s.fill, s.center, { backgroundColor: theme.soft }]}>
+    const welcome = <View style={[s.fill, s.center, { backgroundColor: theme.soft }]}>
       <Text style={[s.brand, { fontSize: 30 * scale }]}>{storeName || 'StoreOS'}</Text>
       <Text style={[s.welcome, { fontSize: 46 * scale }]}>ยินดีต้อนรับ</Text>
       <Text style={[s.muted, { fontSize: 18 * scale }]}>{demo ? 'โหมดสาธิต' : 'ขอบคุณที่อุดหนุนค่ะ'}</Text>
     </View>;
+    return <View onLayout={measure} style={s.fill}>{displayImageSlides(ads).length ? <AdSlideshow ads={ads!} fallback={welcome} /> : welcome}</View>;
   }
 
   if (status === 'paid') {
@@ -53,14 +54,17 @@ export function CustomerDisplayScreen() {
     <Text style={[s.muted, { fontSize: 20 * scale }]}>{status === 'checkout' ? 'ยอดที่ต้องชำระ' : 'ยอดรวม'}</Text>
     <Text style={[s.total, { fontSize: 56 * scale }]}>{baht(snapshot.total)}</Text>
     {qr ? <View style={{ alignItems: 'center', gap: 8 }}>
-      <Image accessibilityLabel="QR พร้อมเพย์" source={{ uri: qr }} style={{ width: 230 * scale, height: 230 * scale }} />
+      <QrImage label="QR พร้อมเพย์" source={{ uri: qr }} style={{ width: 230 * scale, height: 230 * scale }} />
       <Text style={[s.muted, { fontSize: 18 * scale }]}>สแกนจ่ายด้วยแอปธนาคาร</Text>
     </View> : status === 'checkout' ? <Text style={[s.muted, { fontSize: 18 * scale }]}>กรุณาชำระเงินที่แคชเชียร์</Text> : null}
   </View>;
 
   return <View onLayout={measure} style={[s.fill, { backgroundColor: theme.background, padding: 24 * scale }]}>
     <View style={s.header}>
-      <Text style={[s.brand, { fontSize: 24 * scale }]}>{storeName}</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={[s.brand, { fontSize: 24 * scale }]}>{storeName}</Text>
+        {snapshot.customerName ? <Text numberOfLines={1} style={[s.name, { fontSize: 20 * scale }]}>คุณ {snapshot.customerName}</Text> : null}
+      </View>
       <Text style={[s.muted, { fontSize: 18 * scale }]}>{snapshot.items.reduce((n, item) => n + item.quantity, 0)} รายการ</Text>
     </View>
     <View style={[s.fill, { flexDirection: wide ? 'row' : 'column', gap: 24 * scale }]}>
@@ -70,8 +74,8 @@ export function CustomerDisplayScreen() {
   </View>;
 }
 
-/** โฆษณาเต็มจอตอนว่าง (รูปภาพ) — วนตามเวลาที่ร้านตั้ง; รูปโหลดไม่ขึ้นข้ามไปรูปถัดไป */
-function AdSlideshow({ ads }: { ads: DisplayAds }) {
+/** โฆษณาเต็มจอตอนว่าง (รูปภาพ) — วนตามเวลาที่ร้านตั้ง; รูปโหลดไม่ขึ้นข้ามไปรูปถัดไป ไม่เหลือเลย = หน้าต้อนรับ */
+function AdSlideshow({ ads, fallback }: { ads: DisplayAds; fallback: React.ReactElement }) {
   const slides = displayImageSlides(ads);
   const [index, setIndex] = useState(0);
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
@@ -86,7 +90,10 @@ function AdSlideshow({ ads }: { ads: DisplayAds }) {
     const timer = setTimeout(() => setIndex(i => i + 1), Math.max(1, ads.intervalSeconds) * 1000);
     return () => clearTimeout(timer);
   }, [index, usable.length, ads.intervalSeconds]);
-  if (!slide) return <View style={[s.fill, { backgroundColor: theme.soft }]} />;
+  // โหลดไม่ขึ้นสักรูป = แสดงหน้าต้อนรับ ไม่ปล่อยจอว่าง แล้วลองโหลดใหม่ทุก 1 นาที
+  const allBroken = !slide;
+  useEffect(() => { if (!allBroken) return; const timer = setTimeout(() => setBroken(new Set()), 60_000); return () => clearTimeout(timer); }, [allBroken]);
+  if (!slide) return fallback;
   return <View onLayout={measure} style={[s.fill, { backgroundColor: '#000' }]}><Image key={slide.id} accessibilityLabel="โฆษณาร้าน" source={{ uri: slide.url }} resizeMode={slide.fit === 'contain' || portrait ? 'contain' : 'cover'} style={[s.fill, { backgroundColor: '#000' }]} onError={() => setBroken(prev => new Set(prev).add(slide.id))} /></View>;
 }
 

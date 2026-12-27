@@ -32,8 +32,10 @@ export async function saveBtPrinter(storage: KeyValueStorage, printer: SavedBtPr
 export const clearBtPrinter = (storage: KeyValueStorage) => storage.removeItem(BT_PRINTER_KEY);
 export const btPrinterLabel = (p: SavedBtPrinter) => `${p.name} · ${p.dots === 576 ? '80 mm' : '58 mm'}`;
 
-export function btPrintMessage(state: 'confirmed' | 'submitted' | 'unknown', error?: string) {
+/** `builtIn` = เครื่องพิมพ์ในตัวของ SUNMI (บันทึกในช่องเดียวกัน แต่ไม่ใช่ Bluetooth) */
+export const btPrinterVia = (p: { id: string }) => p.id === 'sunmi:built-in' ? 'เครื่องพิมพ์ในตัว' : 'Bluetooth';
+export function btPrintMessage(state: 'confirmed' | 'submitted' | 'unknown', error?: string, builtIn = false) {
   if (state === 'confirmed') return 'เครื่องพิมพ์ยืนยันว่าพิมพ์แล้ว';
-  if (state === 'submitted') return 'ส่งใบเสร็จไปที่เครื่องพิมพ์ Bluetooth แล้ว ตรวจว่ากระดาษออกครบ ระบบไม่ส่งซ้ำอัตโนมัติ';
+  if (state === 'submitted') return builtIn ? 'ส่งไปที่เครื่องพิมพ์ในตัวแล้ว ตรวจว่ากระดาษออกครบ ระบบไม่ส่งซ้ำอัตโนมัติ' : 'ส่งใบเสร็จไปที่เครื่องพิมพ์ Bluetooth แล้ว ตรวจว่ากระดาษออกครบ ระบบไม่ส่งซ้ำอัตโนมัติ';
   return `ไม่ทราบผลการพิมพ์ ตรวจเครื่องก่อนกดพิมพ์ซ้ำ เพราะบางส่วนอาจพิมพ์ไปแล้ว${error ? ` (${error})` : ''}`;
 }

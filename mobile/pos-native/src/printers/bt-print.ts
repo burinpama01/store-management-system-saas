@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import type { View } from 'react-native';
 import { runPrintJob } from '../domain/printing';
 import type { SavedBtPrinter } from '../domain/bt-printer';
+import { isSunmiPrinter } from '../domain/sunmi-printer';
 import { captureRaster } from './capture';
 
 /**
@@ -9,6 +10,7 @@ import { captureRaster } from './capture';
  * first if the printer went to sleep. Never resends automatically: a partial job may have printed.
  */
 export async function printViewToBluetooth(view: RefObject<View | null>, printer: SavedBtPrinter) {
+  if (isSunmiPrinter(printer)) return (await import('./sunmi')).printViewToSunmi(view, printer);
   const { getSharedBlePrinter } = await import('./ble');
   const driver = getSharedBlePrinter();
   // Connect first: fail fast when the printer is off, before rendering the image.

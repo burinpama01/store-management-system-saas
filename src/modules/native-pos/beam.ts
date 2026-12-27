@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import QRCode from 'qrcode';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createSupabaseServiceClient } from '@/server/integrations/supabase/server';
-import { createBeamQrPayment, refreshBeamPayment, getBeamConfig } from '@/modules/payments/beam-service';
-import { createBeamQrCharge } from '@/modules/payments/beam-client';
+import { cancelBeamQrPayment, createBeamQrPayment, refreshBeamPayment, getBeamConfig } from '@/modules/payments/beam-service';
+import { createBeamQrCharge, getBeamCharge } from '@/modules/payments/beam-client';
+import { acceptClosedBeamPayment, logLateAmountMismatch, markLateBeamPayment } from '@/modules/payments/late-paid';
 import type { NativeBeamQr, NativeBeamStatus } from './contracts';
 export interface NativeBeamScope { storeId: string; organizationId: string; userId: string }
 type Row = { id: string; store_id: string; organization_id: string; provider_config_id: string; amount: number | string; storeos_reference: string; metadata: Record<string, unknown> | null; status: NativeBeamStatus; order_id: string | null; pos_payment_id: string | null; provider_payment_id: string | null; injected_emv_payload: string | null };
@@ -31,6 +32,65 @@ export async function checkNativeBeam(scope:NativeBeamScope,operationId:string,g
  const result=await refreshBeamPayment({storeId:scope.storeId,gatewayPaymentId,minLookupIntervalMs:2500});
  if(!result.ok)throw new Error(result.error);if(Math.round(result.amount*100)!==totalSatang)throw new Error('ยอด Beam เปลี่ยน กรุณาตรวจรายการเดิม');
  return {gatewayPaymentId,totalSatang,status:result.status,imageUri:await image(row.injected_emv_payload),expiresAt:typeof row.metadata?.expiresAt==='string'?row.metadata.expiresAt:null};
+}
+const OPEN=['CREATED','PENDING','REQUIRES_ACTION','PROCESSING'];
+/**
+ * พนักงานเปลี่ยนวิธีชำระของบิลที่ QR ใช้ไม่ได้ — Beam ไม่มีคำสั่งยกเลิก QR พร้อมเพย์ จึงถาม Beam ก่อนว่ายังไม่จ่าย
+ * แล้วปิดรายการฝั่งเรา เงินที่เข้าหลังจากนี้กลายเป็น LATE_PAID (ร้านเห็นและคืนเงินได้) ไม่ปิดบิลซ้ำ
+ * released:false = เงินเข้าแล้วหรือต้องตรวจ ห้ามรับเงินทางอื่น · ถาม Beam ไม่ได้ = ไม่ปล่อย
+ */
+export async function cancelNativeBeam(scope:NativeBeamScope,operationId:string,totalSatang:number):Promise<{released:true}|{released:false;qr:NativeBeamQr}>{
+ const reference=`beam:${nativeBeamRequestId(scope,operationId)}`;
+ const row=await lookup(scope,'storeos_reference',reference);
+ if(!row)return {released:true};
+ verify(row,scope,operationId,totalSatang);
+ const dto=(status:NativeBeamStatus):NativeBeamQr=>({gatewayPaymentId:row.id,totalSatang,status,imageUri:null,expiresAt:typeof row.metadata?.expiresAt==='string'?row.metadata.expiresAt:null});
+ const closed=(status:string)=>['CANCELLED','EXPIRED','FAILED'].includes(status);
+ // LATE_PAID ที่ยังไม่ผูกบิล: webhook มาก่อน แต่บิลเดิมยังรอเงินอยู่ในแอป → ใช้เงินก้อนนี้ปิดบิลได้
+ const late=row.status==='LATE_PAID'&&!!row.provider_payment_id;
+ if(!OPEN.includes(row.status)&&!closed(row.status)&&!late)return {released:false,qr:dto(row.status)};
+ if(row.provider_payment_id){
+  const config=await getBeamConfig(scope.storeId);
+  const charge=config?.creds&&config.id===row.provider_config_id?await getBeamCharge({environment:config.environment,creds:config.creds,chargeId:row.provider_payment_id}):null;
+  if(!charge?.ok)throw new Error('ตรวจกับ Beam ไม่ได้ ยังเปลี่ยนวิธีชำระไม่ได้ กรุณาลองใหม่');
+  if(charge.data.status==='SUCCEEDED'){
+   if(closed(row.status)||late){
+    // บิลนี้ยังค้างอยู่ในแอป = ยังไม่ได้รับเงินทางอื่น เงินที่เข้าคือเงินของบิลนี้ → ให้ปิดบิลด้วยเงินก้อนนี้ ไม่ต้องคืนเงิน
+    if(charge.data.amountSatang!==null&&charge.data.amountSatang!==totalSatang){await logLateAmountMismatch({...scope,gatewayPaymentId:row.id,actorUserId:scope.userId,expectedSatang:totalSatang,receivedSatang:charge.data.amountSatang});if(!late)await markLateBeamPayment({storeId:scope.storeId,gatewayPaymentId:row.id,actorUserId:scope.userId});return {released:false,qr:dto('REVIEW_REQUIRED')};}
+    await acceptClosedBeamPayment({storeId:scope.storeId,gatewayPaymentId:row.id,actorUserId:scope.userId});
+    return {released:false,qr:dto('PAID')};
+   }
+   const result=await refreshBeamPayment({storeId:scope.storeId,gatewayPaymentId:row.id});
+   if(!result.ok)throw new Error(result.error);
+   return {released:false,qr:dto(result.status)};
+  }
+ }
+ if(late)return {released:false,qr:dto('LATE_PAID')};
+ if(closed(row.status))return {released:true};
+ const service=await createSupabaseServiceClient();
+ await cancelBeamQrPayment({storeId:scope.storeId,gatewayPaymentId:row.id,actorUserId:scope.userId,client:service as never,reason:'เปลี่ยนวิธีชำระที่แอป POS'});
+ // เงินอาจเข้าพอดีระหว่างยกเลิก: เชื่อสถานะในฐานข้อมูลเท่านั้น
+ const after=await lookup(scope,'id',row.id);
+ if(after&&closed(after.status))return {released:true};
+ if(!after||OPEN.includes(after.status))throw new Error('ยกเลิกรายการ Beam เดิมไม่สำเร็จ กรุณาลองใหม่');
+ return {released:false,qr:dto(after.status)};
+}
+/**
+ * แอปตรวจซ้ำแบบจำกัดครั้งหลังเปลี่ยนวิธีชำระ — จับเงินที่เข้าทีหลังได้แม้ร้านไม่ได้ตั้ง webhook ของ Beam
+ * late:true = ลูกค้าจ่าย QR เดิมเข้ามาแล้ว ร้านต้องคืนเงิน
+ */
+export async function checkLateNativeBeam(scope:NativeBeamScope,operationId:string,totalSatang:number):Promise<{late:boolean}>{
+ const row=await lookup(scope,'storeos_reference',`beam:${nativeBeamRequestId(scope,operationId)}`);
+ if(!row)return {late:false};
+ if(row.metadata?.createdBy!==scope.userId||Math.round(Number(row.amount)*100)!==totalSatang)throw new Error('ไม่พบรายการ Beam ที่ตรงกับคำขอ');
+ if(row.status==='LATE_PAID')return {late:true};
+ if(!['CANCELLED','EXPIRED','FAILED'].includes(row.status)||!row.provider_payment_id||row.order_id||row.pos_payment_id)return {late:false};
+ const config=await getBeamConfig(scope.storeId);
+ const charge=config?.creds&&config.id===row.provider_config_id?await getBeamCharge({environment:config.environment,creds:config.creds,chargeId:row.provider_payment_id}):null;
+ if(!charge?.ok)throw new Error('ตรวจกับ Beam ไม่ได้ จะลองใหม่เอง');
+ if(charge.data.status!=='SUCCEEDED')return {late:false};
+ await markLateBeamPayment({storeId:scope.storeId,gatewayPaymentId:row.id,actorUserId:scope.userId});
+ return {late:true};
 }
 export async function prepareNativeBeam(scope:NativeBeamScope,operationId:string,totalSatang:number):Promise<NativeBeamQr>{
  if(!Number.isSafeInteger(totalSatang)||totalSatang<100)throw new Error('ยอด Beam ต้องอย่างน้อย 1 บาท');

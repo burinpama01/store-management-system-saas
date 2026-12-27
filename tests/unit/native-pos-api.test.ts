@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const beamMocks=vi.hoisted(()=>({prepare:vi.fn(),check:vi.fn(),feature:vi.fn(),ready:vi.fn()}));
+const beamMocks=vi.hoisted(()=>({prepare:vi.fn(),check:vi.fn(),release:vi.fn(),feature:vi.fn(),ready:vi.fn()}));
 vi.mock('server-only', () => ({}));
-vi.mock('@/modules/native-pos/beam',()=>({prepareNativeBeam:beamMocks.prepare,checkNativeBeam:beamMocks.check}));
+vi.mock('@/modules/native-pos/beam',()=>({prepareNativeBeam:beamMocks.prepare,checkNativeBeam:beamMocks.check,cancelNativeBeam:beamMocks.release}));
 vi.mock('@/modules/payments/beam-service',()=>({isBeamReadyForStore:beamMocks.ready}));
 const mocks = vi.hoisted(() => ({ getUser: vi.fn(), stores: vi.fn(), permissions: vi.fn(), billing: vi.fn(), checkout: vi.fn(), find: vi.fn(), cancel: vi.fn(), getOrder: vi.fn(), products: vi.fn(), connectOrder: vi.fn(), link: vi.fn(), apply: vi.fn(), customers:vi.fn(), coupon:vi.fn(), customer:vi.fn() }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: { getUser: mocks.getUser } }) }));
@@ -91,6 +91,15 @@ describe('native API authorization and checkout', () => {
     expect((await request('beam-status',payload,false)).status).toBe(401);
     expect((await request('beam-status',payload,true,product)).status).toBe(403);
     expect((await request('beam-status',{...payload,status:'PAID'})).status).toBe(400);
+    // เปลี่ยนวิธีชำระ: ต้องล็อกอิน มีสิทธิ์ร้านนี้ และไม่มีบิลที่สร้างแล้ว
+    const release={operationId:payload.operationId,expectedTotalSatang:payload.expectedTotalSatang};
+    beamMocks.release.mockResolvedValue({released:true});mocks.find.mockResolvedValueOnce(null);
+    const released=await request('beam-cancel',release);expect(released.status).toBe(200);expect(await released.json()).toEqual({released:true});
+    expect((await request('beam-cancel',release,false)).status).toBe(401);
+    expect((await request('beam-cancel',release,true,product)).status).toBe(403);
+    expect((await request('beam-cancel',{...release,status:'PAID'})).status).toBe(400);
+    mocks.find.mockResolvedValueOnce('order-1');expect((await request('beam-cancel',release)).status).toBe(409);
+    expect(beamMocks.release).toHaveBeenCalledTimes(1);
   });
   it('bounds customer queries and returns only minimal masked customer DTO', async()=>{
     expect((await request('customers')).status).toBe(400);

@@ -6,7 +6,7 @@ import { createSupabaseServiceClient } from '@/server/integrations/supabase/serv
 import { withNativeRequestContext } from '@/modules/native-pos/request-context';
 import { getUserStores } from '@/modules/auth/session';
 import { getResolvedCurrentPermissions, requireFeature } from '@/modules/auth/guards';
-import { prepareNativeBeam, checkNativeBeam } from '@/modules/native-pos/beam';
+import { cancelNativeBeam, checkLateNativeBeam, prepareNativeBeam, checkNativeBeam } from '@/modules/native-pos/beam';
 import { isBeamReadyForStore } from '@/modules/payments/beam-service';
 import { getOrganizationBillingState } from '@/modules/billing/billing-service';
 import { hasBillingAccess } from '@/modules/billing/pricing';
@@ -35,6 +35,7 @@ const linesSchema = z.array(z.object({ productId: databaseId, variantId: databas
 const salesShape = { customerId: databaseId.nullable().optional(), couponCode: z.string().trim().max(80).nullable().optional(), manualDiscountSatang: z.number().int().min(0).max(10000000000).optional(), memberVerificationId: databaseId.nullable().optional(), deliveryAppId: databaseId.nullable().optional() };
 const quoteSchema = z.object({ lines: linesSchema, ...salesShape }).strict();
 const beamPrepareSchema = quoteSchema.extend({ operationId: z.string().uuid(), expectedTotalSatang: z.number().int().min(100).max(10000000000) }).strict();
+const beamCancelSchema = z.object({ operationId:z.string().uuid(),expectedTotalSatang:z.number().int().min(100).max(10000000000) }).strict();
 const beamStatusSchema = z.object({ operationId:z.string().uuid(),gatewayPaymentId:databaseId,expectedTotalSatang:z.number().int().min(100).max(10000000000) }).strict();
 const checkoutSchema = z.object({ operationId: z.string().uuid(), expectedTotalSatang: z.number().int().min(0).max(10000000000), method: z.enum(['cash', 'bank_transfer','beam','qr_promptpay','delivery_app']), gatewayPaymentId:databaseId.optional(), receivedSatang: z.number().int().min(0).max(10000000000), lines: linesSchema, ...salesShape }).strict().refine(v=>v.method==='beam'?!!v.gatewayPaymentId:!v.gatewayPaymentId).refine(v=>v.method!=='delivery_app'||!!v.deliveryAppId);
 function orderDto(order: Order): NativeOrder {
@@ -161,6 +162,17 @@ async function handle(request: Request, context: { params: Promise<{ operation: 
         const parsed=beamStatusSchema.safeParse(body);if(!parsed.success)return json({error:'คำขอตรวจ Beam ไม่ถูกต้อง'},400);
         try {await requireFeature('byoPaymentGateway');}catch{return json({error:'แพ็กเกจนี้ไม่รองรับ Beam'},403);}
         try{return json({qr:await checkNativeBeam({storeId,organizationId:ctx.organizationId,userId:data.user.id},parsed.data.operationId,parsed.data.gatewayPaymentId,parsed.data.expectedTotalSatang)});}catch(error){return json({error:error instanceof Error?error.message:'ตรวจ Beam ไม่สำเร็จ'},409);}
+      }
+      if(operation==='beam-late'){
+        if(ctx.storeId!==storeId||!resolved.can('pos.use'))return json({error:'ไม่มีสิทธิ์ใช้งาน POS ในร้านนี้'},403);
+        const parsed=beamCancelSchema.safeParse(body);if(!parsed.success)return json({error:'คำขอตรวจ Beam ไม่ถูกต้อง'},400);
+        try{return json(await checkLateNativeBeam({storeId,organizationId:ctx.organizationId,userId:data.user.id},parsed.data.operationId,parsed.data.expectedTotalSatang));}catch(error){return json({error:error instanceof Error?error.message:'ตรวจ Beam ไม่สำเร็จ'},502);}
+      }
+      if(operation==='beam-cancel'){
+        if(ctx.storeId!==storeId||!resolved.can('pos.use'))return json({error:'ไม่มีสิทธิ์ใช้งาน POS ในร้านนี้'},403);
+        const parsed=beamCancelSchema.safeParse(body);if(!parsed.success)return json({error:'คำขอเปลี่ยนวิธีชำระไม่ถูกต้อง'},400);
+        if(await findNativeOrderId(ctx.organizationId,storeId,data.user.id,parsed.data.operationId))return json({error:'มีบิลเดิมแล้ว กรุณาตรวจผลบิลเดิม'},409);
+        try{return json(await cancelNativeBeam({storeId,organizationId:ctx.organizationId,userId:data.user.id},parsed.data.operationId,parsed.data.expectedTotalSatang));}catch(error){return json({error:error instanceof Error?error.message:'เปลี่ยนวิธีชำระไม่สำเร็จ'},409);}
       }
       if (operation === 'quote' || operation === 'beam-prepare') {
         if (ctx.storeId !== storeId || !resolved.can('pos.use')) return json({ error: 'ไม่มีสิทธิ์ใช้งาน POS ในร้านนี้' }, 403);

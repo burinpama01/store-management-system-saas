@@ -17,6 +17,10 @@ export function publishDisplay(next: DisplayState) {
   state = next;
   for (const listener of listeners) listener();
 }
+/** หน้าจอลูกค้าวาดเสร็จกี่ครั้ง — ใช้ยืนยันว่าจอที่สองขึ้นหน้าจริง ไม่ใช่เปิดแล้วว่าง */
+let renders = 0;
+export function markDisplayRendered() { renders += 1; }
+export function displayRenderCount() { return renders; }
 export function readDisplay() { return state; }
 export function subscribeDisplay(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; }
 export function useDisplayState() { return useSyncExternalStore(subscribeDisplay, readDisplay, readDisplay); }

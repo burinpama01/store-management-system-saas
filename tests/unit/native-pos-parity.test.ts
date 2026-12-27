@@ -10,11 +10,12 @@ const m = vi.hoisted(() => ({
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
   clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(), salesTarget: vi.fn(), logError: vi.fn(), qrPending: vi.fn(),
   displayApprove: vi.fn(), displayList: vi.fn(), displayRevoke: vi.fn(),
-  activeToday: vi.fn(), decide: vi.fn(), cap: vi.fn(), leaveImage: vi.fn(), requestLeave: vi.fn(), cancelLeave: vi.fn(), cancelAdvance: vi.fn(), loadApprovals: vi.fn(), loadMine: vi.fn(), countApprovals: vi.fn(), payroll: vi.fn(),
+  activeToday: vi.fn(), decide: vi.fn(), cap: vi.fn(), leaveImage: vi.fn(), requestLeave: vi.fn(), cancelLeave: vi.fn(), cancelAdvance: vi.fn(), requestAdvance: vi.fn(), availability: vi.fn(), loadApprovals: vi.fn(), loadMine: vi.fn(), countApprovals: vi.fn(), payroll: vi.fn(),
 }));
 vi.mock('@/app/(dashboard)/approvals/actions', () => ({ decideApprovalAction: m.decide, getAdvanceCapAction: m.cap, getLeaveImageAction: m.leaveImage }));
 vi.mock('@/app/(dashboard)/my-leave/actions', () => ({ requestLeaveAction: m.requestLeave, cancelLeaveAction: m.cancelLeave }));
-vi.mock('@/app/(dashboard)/my-advance/actions', () => ({ cancelSalaryAdvanceAction: m.cancelAdvance }));
+vi.mock('@/app/(dashboard)/my-advance/actions', () => ({ cancelSalaryAdvanceAction: m.cancelAdvance, requestSalaryAdvanceAction: m.requestAdvance }));
+vi.mock('@/modules/hr/advanced/salary-advance-service', () => ({ getAdvanceAvailability: m.availability }));
 vi.mock('@/modules/approvals/load', () => ({ loadApprovals: m.loadApprovals, loadMyRequests: m.loadMine, countPendingApprovals: m.countApprovals }));
 vi.mock('@/modules/hr/advanced/store-payroll', () => ({ getAdvancedPayrollAccess: m.payroll }));
 vi.mock('@/modules/customer-display-link/service', () => ({ approveDisplayPairing: m.displayApprove, listSenderDisplayLinks: m.displayList, revokeDisplayLink: m.displayRevoke }));
@@ -490,6 +491,55 @@ describe('รออนุมัติ + ขอลา (ในแอป)', () => {
     expect(m.cancelLeave).toHaveBeenCalledWith(requestId);
     expect(m.cancelAdvance).toHaveBeenCalledWith(requestId);
     expect(m.decideBackdate).toHaveBeenCalledWith(requestId, 'cancel');
+  });
+});
+
+describe('เบิกเงินของฉัน', () => {
+  const clock = { ...scope, can: (p: string) => p === 'attendance.clock' };
+  const av = {
+    enabled: true, today: '2026-12-27', cycle: { kind: 'monthly', start: '2026-12-01', end: '2026-12-31' }, employeeName: 'น้องเอ', hasProfile: true, workedDays: 20, earned: 9000.5, weeklyPaidInCycle: 0,
+    cap: { available: 4000.25, blockedReason: null, overLimit: false }, cashOnHand: 98765.43, cashMax: 1000, cashSessionOpen: true,
+    advances: [{ userId: 'secret-user', status: 'pending', requestedAmount: 500, approvedAmount: null, reason: null, decisionNote: null, payMethod: 'cash', paidDate: null, createdAt: '2026-12-26T03:00:00Z', deducted: 0 }],
+  };
+  const requestId = '99999999-9999-4999-8999-999999999999';
+
+  it('อ่านยอดของผู้ใช้ที่ล็อกอินในสาขานี้เท่านั้น ไม่ส่งเงินสดเต็มในลิ้นชักหรือรหัสผู้ใช้', async () => {
+    m.availability.mockResolvedValue({ ...av, advances: [{ ...av.advances[0], id: requestId }] });
+    const res = await call('my-advance', 'GET', undefined, '?userId=someone-else', clock);
+    expect(m.availability).toHaveBeenCalledWith({ organizationId: clock.organizationId, storeId: clock.storeId, userId: clock.userId });
+    expect(res?.body).toMatchObject({ enabled: true, earnedSatang: 900050, availableSatang: 400025, cashMaxSatang: 100000, advances: [{ id: requestId, requestedSatang: 50000, approvedSatang: null, createdDate: '2026-12-26' }] });
+    expect(JSON.stringify(res?.body)).not.toMatch(/98765|9876543|secret-user/);
+  });
+  it('ร้านที่ไม่เปิดให้เบิก: ไม่ส่งยอดใด ๆ และไม่มีเมนูในแอป', async () => {
+    m.availability.mockResolvedValue({ ...av, enabled: false });
+    expect((await call('my-advance', 'GET', undefined, '', clock))?.body).toEqual({ enabled: false });
+    const worker = { ...scope, can: (p: string) => p === 'pos.use' || p === 'attendance.clock' };
+    for (const [access, expected] of [[{ entitled: true, settings: { switches: { salaryAdvance: true } } }, true], [{ entitled: false, settings: { switches: { salaryAdvance: true } } }, false], [{ entitled: true, settings: { switches: { salaryAdvance: false } } }, false]] as const) {
+      m.payroll.mockResolvedValue(access);
+      expect((await call('parity-config', 'GET', undefined, '', worker))?.body).toMatchObject({ advance: expected });
+    }
+    m.payroll.mockResolvedValue({ entitled: true, settings: { switches: { salaryAdvance: true } } });
+    expect((await call('parity-config', 'GET', undefined, '', { ...scope, can: (p: string) => p === 'pos.use' }))?.body).toMatchObject({ advance: false });
+    m.payroll.mockRejectedValueOnce(new Error('db'));
+    expect(await call('parity-config', 'GET', undefined, '', worker)).toMatchObject({ status: 200, body: { advance: false } });
+  });
+  it('ส่งคำขอผ่าน action เดิมของเว็บ และส่งเหตุผลที่ถูกปฏิเสธกลับ', async () => {
+    m.requestAdvance.mockResolvedValueOnce({ error: null }).mockResolvedValueOnce({ error: 'เกินเพดาน' });
+    const input = { amountSatang: 50025, payMethod: 'cash', reason: ' ค่ารถ ' };
+    expect((await call('advance-request', 'POST', input, '', clock))?.status).toBe(200);
+    expect(Object.fromEntries((m.requestAdvance.mock.calls[0][0] as FormData).entries())).toEqual({ amount: '500.25', payMethod: 'cash', reason: 'ค่ารถ' });
+    expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'advanceRequest', storeId: clock.storeId, actorUserId: clock.userId }));
+    expect((await call('advance-request', 'GET', undefined, '', clock))?.status).toBe(405);
+    expect(await call('advance-request', 'POST', input, '', clock)).toMatchObject({ status: 409, body: { error: 'เกินเพดาน' } });
+  });
+  it('ปฏิเสธข้อมูลผิดรูปแบบและคนที่ไม่มีสิทธิ์ลงเวลา', async () => {
+    m.requestAdvance.mockClear(); m.availability.mockClear();
+    const input = { amountSatang: 50000, payMethod: 'transfer', reason: '' };
+    for (const bad of [{ ...input, amountSatang: 0 }, { ...input, amountSatang: 1.5 }, { ...input, payMethod: 'beam' }, { ...input, userId: 'someone-else' }]) expect((await call('advance-request', 'POST', bad, '', clock))?.status).toBe(400);
+    const noClock = { ...scope, can: (p: string) => p === 'attendance.manage' };
+    expect((await call('advance-request', 'POST', input, '', noClock))?.status).toBe(403);
+    expect((await call('my-advance', 'GET', undefined, '', noClock))?.status).toBe(403);
+    expect(m.requestAdvance).not.toHaveBeenCalled(); expect(m.availability).not.toHaveBeenCalled();
   });
 });
 

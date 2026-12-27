@@ -61,7 +61,7 @@ function mount(opts: { demo?: boolean; autoOn?: boolean | null; printer?: unknow
     if (name === 'react-native') return { Text: 'Text', View: 'View', Image: 'Image', Pressable: 'Pressable', ActivityIndicator: 'ActivityIndicator' };
     if (name === '@react-native-async-storage/async-storage') return { default: {} };
     if (name === './domain/lan-printer') return { loadLanPrinter: async () => null, lanPrinterLabel: () => 'lan', lanPrintMessage: () => '' };
-    if (name === './domain/bt-printer') return { loadBtPrinter: async () => null, btPrinterLabel: () => 'bt', btPrintMessage: () => '' };
+    if (name === './domain/bt-printer') return { loadBtPrinter: async () => null,btPrinterVia:()=>'Bluetooth', btPrinterLabel: () => 'bt', btPrintMessage: () => '' };
     if (name === './printers/ReceiptPaper') return { ReceiptPaper: 'ReceiptPaper' };
     if (name === './printers/lan-print') return { printViewToLan };
     if (name === './printers/bt-print') return { printViewToBluetooth };
