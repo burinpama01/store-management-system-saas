@@ -9,6 +9,7 @@ import {
   COST_TYPE_LABELS,
   COST_TYPES,
   FIXED_COST_TYPES,
+  isRentCost,
   laborDoubleCountRisk,
   MIN_COVERAGE_PCT,
   mixContribution,
@@ -43,6 +44,8 @@ export interface PlannerProduct {
 
 interface Props {
   canEdit: boolean;
+  /** false = เซิร์ฟเวอร์ตัดค่าเช่าออกจาก budgets/categories/actual มาแล้ว ทุกยอดในหน้านี้จึงไม่รวมค่าเช่า */
+  canViewRent: boolean;
   settings: StoreCostSettings;
   budgets: CostBudget[];
   budgetsError: string | null;
@@ -67,10 +70,11 @@ const baht = (n: number, digits = 0) => `฿${n.toLocaleString("th-TH", { minimu
 const units = (n: number) => n.toLocaleString("th-TH", { maximumFractionDigits: 1 });
 
 type Draft = { id: string | null; kind: BudgetKind; costType: CostType; name: string; amount: string; life: string; isActive: boolean };
-const emptyDraft = (kind: BudgetKind): Draft => ({ id: null, kind, costType: kind === "startup" ? "maintenance" : "rent", name: "", amount: "", life: kind === "startup" ? "60" : "", isActive: true });
+const emptyDraft = (kind: BudgetKind, canViewRent: boolean): Draft => ({ id: null, kind, costType: kind === "startup" ? "maintenance" : canViewRent ? "rent" : "utility", name: "", amount: "", life: kind === "startup" ? "60" : "", isActive: true });
 
 export function BreakEvenPlanner(props: Props) {
-  const { settings, canEdit } = props;
+  const { settings, canEdit, canViewRent } = props;
+  const noRent = canViewRent ? "" : " (ไม่รวมค่าเช่า)";
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -167,7 +171,7 @@ export function BreakEvenPlanner(props: Props) {
   // ---------- การ์ดคำตอบ ----------
   let answer: React.ReactNode;
   if (!hasBudgets || fixed.total <= 0) {
-    answer = <p className="text-sm text-[var(--muted)]">เริ่มจากใส่ต้นทุนคงที่รายเดือนด้านล่าง (ค่าเช่า น้ำไฟ ค่าแรง ฯลฯ) แล้วระบบจะคำนวณจำนวนที่ต้องขายให้</p>;
+    answer = <p className="text-sm text-[var(--muted)]">เริ่มจากใส่ต้นทุนคงที่รายเดือนด้านล่าง ({canViewRent ? "ค่าเช่า " : ""}น้ำไฟ ค่าแรง ฯลฯ) แล้วระบบจะคำนวณจำนวนที่ต้องขายให้</p>;
   } else if (contribution === null) {
     answer = (
       <p className="text-sm text-[var(--muted)]">
@@ -182,7 +186,7 @@ export function BreakEvenPlanner(props: Props) {
     const progress = perDay !== null && be.dayUnits ? Math.min(100, (perDay / be.dayUnits) * 100) : 0;
     answer = (
       <>
-        <p className="text-sm text-[var(--muted)]">ต้องขายวันละ (คุ้มทุน)</p>
+        <p className="text-sm text-[var(--muted)]">ต้องขายวันละ (คุ้มทุน{canViewRent ? "" : " ไม่รวมค่าเช่า"})</p>
         <p className="text-4xl font-extrabold tabular-nums text-[var(--ink)]">{units(be.dayUnits ?? 0)} ชิ้น</p>
         <p className="text-sm text-[var(--muted)]">
           = {units(be.monthUnits)} ชิ้น/เดือน · เปิดร้าน {settings.openDaysPerMonth} วัน
@@ -197,14 +201,14 @@ export function BreakEvenPlanner(props: Props) {
               {gap !== null && gap > 0 ? (
                 <b className="text-orange-700">▼ ขาดอีก {units(gap)} ชิ้น/วัน</b>
               ) : (
-                <b className="text-emerald-700">✓ เกินจุดคุ้มทุนแล้ว</b>
+                <b className="text-emerald-700">✓ เกินจุดคุ้มทุน{noRent}แล้ว</b>
               )}
             </p>
           </>
         )}
         {settings.targetProfitMonthly > 0 && be.targetDayUnits !== null && (
           <p className="mt-1 text-sm text-[var(--ink)]">
-            ถึงเป้ากำไร {baht(settings.targetProfitMonthly)}/เดือน: <b className="tabular-nums">{units(be.targetDayUnits)} ชิ้น/วัน</b>
+            ถึงเป้ากำไร {baht(settings.targetProfitMonthly)}/เดือน{noRent}: <b className="tabular-nums">{units(be.targetDayUnits)} ชิ้น/วัน</b>
           </p>
         )}
       </>
@@ -212,11 +216,11 @@ export function BreakEvenPlanner(props: Props) {
   }
 
   const stats: Array<{ label: string; value: string; hint?: string }> = [
-    { label: "ต้นทุนคงที่/เดือน", value: baht(fixed.total), hint: fixed.depreciation > 0 ? `รวมค่าเสื่อม ${baht(fixed.depreciation)}` : undefined },
+    { label: `ต้นทุนคงที่/เดือน${noRent}`, value: baht(fixed.total), hint: fixed.depreciation > 0 ? `รวมค่าเสื่อม ${baht(fixed.depreciation)}` : undefined },
     { label: "กำไรส่วนเกินเฉลี่ย/ชิ้น", value: contribution === null ? "—" : baht(contribution, 2), hint: basisProduct ? `เมนู ${basisProduct.name}` : "ถ่วงตามยอดขายจริง" },
-    { label: "ต้นทุนดำเนินการ/ชิ้น", value: overhead === null ? "—" : baht(overhead, 2), hint: unitsForOverhead > 0 ? `ที่ ${units(unitsForOverhead)} ชิ้น/เดือน` : undefined },
+    { label: `ต้นทุนดำเนินการ/ชิ้น${noRent}`, value: overhead === null ? "—" : baht(overhead, 2), hint: unitsForOverhead > 0 ? `ที่ ${units(unitsForOverhead)} ชิ้น/เดือน` : undefined },
     {
-      label: "คืนทุน (ยอดปัจจุบัน)",
+      label: canViewRent ? "คืนทุน (ยอดปัจจุบัน)" : "คืนทุน (ไม่รวมค่าเช่า)",
       value: fixed.startupTotal <= 0 ? "—" : payback === null ? "ยังไม่คืนทุน" : `${payback} เดือน`,
       hint: fixed.startupTotal > 0 ? `เงินลงทุน ${baht(fixed.startupTotal)}` : "ใส่เงินลงทุนเพื่อดูระยะคืนทุน",
     },
@@ -270,6 +274,7 @@ export function BreakEvenPlanner(props: Props) {
 
       {/* คำเตือน */}
       <div className="space-y-2">
+        {!canViewRent && <Notice>ตัวเลขในหน้านี้ยังไม่รวมค่าเช่า ซึ่งดูได้เฉพาะเจ้าของร้านและแอดมิน — จำนวนที่ต้องขายจริงจึงสูงกว่าที่แสดง</Notice>}
         {props.salesError && <Notice>โหลดยอดขายไม่สำเร็จ: {props.salesError}</Notice>}
         {props.budgetsError && <Notice>โหลดรายการต้นทุนไม่สำเร็จ: {props.budgetsError}</Notice>}
         {lowCoverage && (
@@ -294,7 +299,7 @@ export function BreakEvenPlanner(props: Props) {
             ต้นทุนคงที่รายเดือน
           </h2>
           {canEdit && (
-            <button type="button" className="btn-primary min-h-10" onClick={() => setDraft(emptyDraft("monthly"))} disabled={pending}>
+            <button type="button" className="btn-primary min-h-10" onClick={() => setDraft(emptyDraft("monthly", canViewRent))} disabled={pending}>
               + เพิ่มรายการ
             </button>
           )}
@@ -304,8 +309,8 @@ export function BreakEvenPlanner(props: Props) {
           <div className="mt-3">
             <p className="text-sm text-[var(--muted)]">กดเพื่อเติมรายการที่ร้านส่วนใหญ่มี (รวมที่ร้านใหม่มักลืม):</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              {BUDGET_PRESETS.map((preset) => (
-                <button key={preset.name} type="button" className="min-h-9 rounded-full border border-[var(--border)] px-3 text-sm text-[var(--ink)] hover:bg-[var(--surface-muted)]" onClick={() => setDraft({ ...emptyDraft("monthly"), costType: preset.costType, name: preset.name })}>
+              {BUDGET_PRESETS.filter((p) => canViewRent || !isRentCost(p)).map((preset) => (
+                <button key={preset.name} type="button" className="min-h-9 rounded-full border border-[var(--border)] px-3 text-sm text-[var(--ink)] hover:bg-[var(--surface-muted)]" onClick={() => setDraft({ ...emptyDraft("monthly", canViewRent), costType: preset.costType, name: preset.name })}>
                   + {preset.name}
                 </button>
               ))}
@@ -370,7 +375,7 @@ export function BreakEvenPlanner(props: Props) {
             <p className="text-xs text-[var(--muted)]">เครื่องชง ตู้เย็น ตกแต่ง ฯลฯ — ใส่อายุใช้งานเพื่อเฉลี่ยเป็นค่าเสื่อมต่อเดือน</p>
           </div>
           {canEdit && (
-            <button type="button" className="btn-primary min-h-10" onClick={() => setDraft(emptyDraft("startup"))} disabled={pending}>
+            <button type="button" className="btn-primary min-h-10" onClick={() => setDraft(emptyDraft("startup", canViewRent))} disabled={pending}>
               + เพิ่มเงินลงทุน
             </button>
           )}
@@ -380,11 +385,11 @@ export function BreakEvenPlanner(props: Props) {
       </section>
 
       {draft && canEdit && (
-        <BudgetForm draft={draft} pending={pending} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submitDraft} />
+        <BudgetForm canViewRent={canViewRent} draft={draft} pending={pending} onChange={setDraft} onCancel={() => setDraft(null)} onSubmit={submitDraft} />
       )}
 
       {/* ตั้งราคา */}
-      <PricingCard products={costedProducts} overhead={overhead} unitsForOverhead={unitsForOverhead} settings={settings} />
+      <PricingCard noRent={noRent} products={costedProducts} overhead={overhead} unitsForOverhead={unitsForOverhead} settings={settings} />
 
       {/* what-if */}
       <section className={CARD} aria-labelledby="be-whatif">
@@ -408,7 +413,7 @@ export function BreakEvenPlanner(props: Props) {
           ) : (
             <>
               {units(whatIfMonthUnits)} ชิ้น/เดือน → {whatIfProfit >= 0 ? "กำไร" : "ขาดทุน"}{" "}
-              <b className={`tabular-nums ${whatIfProfit >= 0 ? "text-emerald-700" : "text-red-700"}`}>{baht(Math.abs(whatIfProfit))}</b> ต่อเดือน
+              <b className={`tabular-nums ${whatIfProfit >= 0 ? "text-emerald-700" : "text-red-700"}`}>{baht(Math.abs(whatIfProfit))}</b> ต่อเดือน{noRent}
             </>
           )}
         </p>
@@ -442,7 +447,7 @@ export function BreakEvenPlanner(props: Props) {
                   onChange={(e) => run(() => setCategoryCostTypeAction({ categoryId: category.id, costType: (e.target.value || null) as CostType | null }), "จับคู่หมวดแล้ว")}
                 >
                   <option value="">— ยังไม่ระบุ —</option>
-                  {COST_TYPES.map((type) => (
+                  {COST_TYPES.filter((type) => canViewRent || type !== "rent").map((type) => (
                     <option key={type} value={type}>
                       {COST_TYPE_LABELS[type]}
                     </option>
@@ -514,7 +519,7 @@ function BudgetList(props: {
   );
 }
 
-function BudgetForm(props: { draft: Draft; pending: boolean; onChange: (d: Draft) => void; onCancel: () => void; onSubmit: () => void }) {
+function BudgetForm(props: { canViewRent: boolean; draft: Draft; pending: boolean; onChange: (d: Draft) => void; onCancel: () => void; onSubmit: () => void }) {
   const { draft } = props;
   const set = (patch: Partial<Draft>) => props.onChange({ ...draft, ...patch });
   return (
@@ -536,7 +541,7 @@ function BudgetForm(props: { draft: Draft; pending: boolean; onChange: (d: Draft
         <label className="space-y-1 text-sm">
           <span className="text-[var(--muted)]">ประเภท</span>
           <select className={INPUT} style={INPUT_STYLE} value={draft.costType} onChange={(e) => set({ costType: e.target.value as CostType })}>
-            {FIXED_COST_TYPES.map((type) => (
+            {FIXED_COST_TYPES.filter((type) => props.canViewRent || type !== "rent").map((type) => (
               <option key={type} value={type}>
                 {COST_TYPE_LABELS[type]}
               </option>
@@ -566,7 +571,7 @@ function BudgetForm(props: { draft: Draft; pending: boolean; onChange: (d: Draft
   );
 }
 
-function PricingCard(props: { products: PlannerProduct[]; overhead: number | null; unitsForOverhead: number; settings: StoreCostSettings }) {
+function PricingCard(props: { noRent: string; products: PlannerProduct[]; overhead: number | null; unitsForOverhead: number; settings: StoreCostSettings }) {
   const [productId, setProductId] = useState(props.products[0]?.id ?? "");
   // เมนูที่เลือกไว้หายหลัง revalidate → ใช้เมนูแรก (select แสดงตรงกับตาราง)
   const product = props.products.find((p) => p.id === productId) ?? props.products[0] ?? null;
@@ -575,7 +580,7 @@ function PricingCard(props: { products: PlannerProduct[]; overhead: number | nul
       <h2 id="be-pricing" className="text-base font-semibold text-[var(--ink)]">
         ตั้งราคาเมื่อคิดต้นทุนทั้งหมด
       </h2>
-      <p className="text-xs text-[var(--muted)]">ต้นทุนรวม = วัตถุดิบ + บรรจุภัณฑ์ + ต้นทุนดำเนินการต่อชิ้น · ปัดราคาตามกติกาของร้าน</p>
+      <p className="text-xs text-[var(--muted)]">ต้นทุนรวม = วัตถุดิบ + บรรจุภัณฑ์ + ต้นทุนดำเนินการต่อชิ้น{props.noRent} · ปัดราคาตามกติกาของร้าน</p>
       {props.products.length === 0 ? (
         <p className="mt-2 text-sm text-[var(--muted)]">
           ยังไม่มีเมนูที่ตั้งสูตร — <Link className="font-semibold text-[var(--tenant-primary)]" href="/costing/menu">ตั้งสูตรเมนู</Link>

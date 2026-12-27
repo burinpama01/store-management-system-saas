@@ -6,6 +6,7 @@ import { DELIVERY_APP_LABELS, SOCIAL_LABELS } from "./templates";
 import type { WebsiteRenderData } from "./repository";
 import type { FestivalView } from "./festivals";
 import { FestivalOverlay } from "./FestivalOverlay";
+import { FestivalButtonAccent } from "./FestivalArtwork";
 
 /**
  * ตัวเรนเดอร์เว็บไซต์ร้าน — คอมโพเนนต์แสดงผลล้วน (ไม่ดึงข้อมูลเอง)
@@ -61,7 +62,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h2 style={{ fontSize: 18, fontWeight: 700, margin: "0 0 10px" }}>{children}</h2>;
 }
 
-function Block({ block, theme, data, today }: { block: WebsiteBlock; theme: WebsiteTheme; data: WebsiteRenderData; today: string }) {
+function Block({ block, theme, data, today, festival }: { block: WebsiteBlock; theme: WebsiteTheme; data: WebsiteRenderData; today: string; festival: FestivalView | null }) {
   switch (block.type) {
     case "hero":
       return (
@@ -156,8 +157,8 @@ function Block({ block, theme, data, today }: { block: WebsiteBlock; theme: Webs
             ))}
           </div>
           {data.memberUrl && (
-            <a href={data.memberUrl} style={{ display: "block", marginTop: 10, textAlign: "center", padding: 12, borderRadius: "var(--w-radius)", background: "var(--w-primary)", color: "#fff", fontWeight: 700, textDecoration: "none" }}>
-              ซื้อแพ็กออนไลน์ (เข้าสู่ระบบสมาชิก)
+            <a href={data.memberUrl} className="wf-cta" style={{ display: "block", marginTop: 10, textAlign: "center", padding: 12, borderRadius: "var(--w-radius)", background: "var(--w-primary)", color: "#fff", fontWeight: 700, textDecoration: "none" }}>
+              ซื้อแพ็กออนไลน์ (เข้าสู่ระบบสมาชิก)<FestivalButtonAccent festival={festival}/>
             </a>
           )}
         </section>
@@ -189,8 +190,8 @@ function Block({ block, theme, data, today }: { block: WebsiteBlock; theme: Webs
             ))}
           </div>
           {data.orderUrl && (
-            <a href={data.orderUrl} style={{ display: "block", marginTop: 12, textAlign: "center", padding: 12, borderRadius: "var(--w-radius)", background: "var(--w-primary)", color: "#fff", fontWeight: 700, textDecoration: "none" }}>
-              สั่งออนไลน์ · รับที่ร้าน / ส่งถึงบ้าน
+            <a href={data.orderUrl} className="wf-cta" style={{ display: "block", marginTop: 12, textAlign: "center", padding: 12, borderRadius: "var(--w-radius)", background: "var(--w-primary)", color: "#fff", fontWeight: 700, textDecoration: "none" }}>
+              สั่งออนไลน์ · รับที่ร้าน / ส่งถึงบ้าน<FestivalButtonAccent festival={festival}/>
             </a>
           )}
         </section>
@@ -205,8 +206,8 @@ function Block({ block, theme, data, today }: { block: WebsiteBlock; theme: Webs
             <b style={{ display: "block" }}>{block.title}</b>
             <span style={{ fontSize: 13, opacity: 0.75 }}>{block.description}</span>
           </span>
-          <a href={data.memberUrl} style={{ padding: "8px 14px", borderRadius: "var(--w-radius)", background: "var(--w-primary)", color: "#fff", fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>
-            เข้าสู่ระบบ
+          <a href={data.memberUrl} className="wf-cta" style={{ padding: "8px 14px", borderRadius: "var(--w-radius)", background: "var(--w-primary)", color: "#fff", fontWeight: 700, textDecoration: "none", whiteSpace: "nowrap" }}>
+            เข้าสู่ระบบ<FestivalButtonAccent festival={festival} compact/>
           </a>
         </Card>
       );
@@ -223,13 +224,13 @@ function Block({ block, theme, data, today }: { block: WebsiteBlock; theme: Webs
           ))}
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
             {phone && (
-              <a href={`tel:${phone.replace(/[^0-9+]/g, "")}`} style={{ padding: "8px 14px", borderRadius: "var(--w-radius)", border: "1px solid var(--w-primary)", color: "var(--w-primary)", textDecoration: "none", fontWeight: 600 }}>
-                📞 โทร
+              <a href={`tel:${phone.replace(/[^0-9+]/g, "")}`} className="wf-cta" style={{ padding: "8px 14px", borderRadius: "var(--w-radius)", border: "1px solid var(--w-primary)", color: "var(--w-primary)", textDecoration: "none", fontWeight: 600 }}>
+                📞 โทร<FestivalButtonAccent festival={festival} compact/>
               </a>
             )}
             {block.mapUrl && (
-              <a href={block.mapUrl} target="_blank" rel="noopener noreferrer nofollow" style={{ padding: "8px 14px", borderRadius: "var(--w-radius)", background: "var(--w-primary)", color: "#fff", textDecoration: "none", fontWeight: 600 }}>
-                🗺️ นำทาง
+              <a href={block.mapUrl} className="wf-cta" target="_blank" rel="noopener noreferrer nofollow" style={{ padding: "8px 14px", borderRadius: "var(--w-radius)", background: "var(--w-primary)", color: "#fff", textDecoration: "none", fontWeight: 600 }}>
+                🗺️ นำทาง<FestivalButtonAccent festival={festival} compact/>
               </a>
             )}
           </div>
@@ -256,8 +257,8 @@ function Block({ block, theme, data, today }: { block: WebsiteBlock; theme: Webs
             {block.apps.map((entry) => {
               const meta = DELIVERY_APP_LABELS[entry.app];
               return (
-                <a key={entry.app} href={entry.url} target="_blank" rel="noopener noreferrer nofollow" style={{ padding: 12, borderRadius: "var(--w-radius)", background: meta?.color ?? "#333", color: "#fff", textAlign: "center", fontWeight: 700, textDecoration: "none" }}>
-                  {meta?.name ?? entry.app}
+                <a key={entry.app} href={entry.url} className="wf-cta" target="_blank" rel="noopener noreferrer nofollow" style={{ padding: 12, borderRadius: "var(--w-radius)", background: meta?.color ?? "#333", color: "#fff", textAlign: "center", fontWeight: 700, textDecoration: "none" }}>
+                  {meta?.name ?? entry.app}<FestivalButtonAccent festival={festival} compact/>
                 </a>
               );
             })}
@@ -433,7 +434,7 @@ export function WebsiteRenderer({
       <div style={{ maxWidth: 720, margin: "0 auto", paddingBottom: 32 }}>
         {visible.map((block, index) => (
           <div key={block.id} data-block-id={editorMode ? block.id : undefined} style={block.type === "hero" && index === 0 ? undefined : { padding: "14px 16px 0" }}>
-            <Block block={block} theme={document.theme} data={data} today={today} />
+            <Block block={block} theme={document.theme} data={data} today={today} festival={festival} />
           </div>
         ))}
         <p style={{ textAlign: "center", fontSize: 12, opacity: 0.5, marginTop: 28 }}>เว็บไซต์ร้านโดย StoreOS</p>

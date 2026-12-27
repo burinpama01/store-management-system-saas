@@ -176,13 +176,14 @@ describe("wiring หน้า /costing/break-even (source)", () => {
       expect(src).toContain(`export async function ${fn}`);
     }
     expect(src.match(/await requireEditor\(\)/g)?.length).toBe(4);
-    expect(src.match(/await logBreakEven\(/g)?.length).toBe(4);
+    // 4 action + การปฏิเสธคนที่ไม่มีสิทธิ์แก้ค่าเช่า (denyRent)
+    expect(src.match(/await logBreakEven\(/g)?.length).toBe(5);
     expect(src).toContain('source: "costing.break_even"');
   });
 
   it("เขียน/ลบตรวจ 0 แถว (RLS ปฏิเสธเงียบ) และรายจ่ายดึงทีละหน้า", () => {
     const src = read("src/modules/costing/break-even-repository.ts");
-    expect(src).toContain('.from("store_cost_budgets").delete().eq("id", id).eq("store_id", storeId).select("id")');
+    expect(src).toContain('.from("store_cost_budgets").delete().eq("id", id).eq("store_id", storeId)');
     expect(src).toContain("data.length === 0");
     expect(src).toContain('.order("id")');
     expect(src).toContain(".range(from, from + PAGE - 1)");

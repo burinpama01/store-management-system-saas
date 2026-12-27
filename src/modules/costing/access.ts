@@ -3,7 +3,7 @@ import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock } from "@/modules/billing/types";
 import { parseSetupProfileOrNull } from "@/modules/onboarding/setup-profile";
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
-import { decideCostingAccess, type CostingAccessDecision } from "./access-policy";
+import { canViewRent, decideCostingAccess, type CostingAccessDecision } from "./access-policy";
 
 /** ด่านเดียวของหน้า/แอ็กชันต้นทุน */
 export async function getCostingAccess() {
@@ -21,5 +21,5 @@ export async function getCostingAccess() {
     planLockMessage: hasAdvancedReports ? null : explainFeatureLock(billing, "advancedReports"),
     businessMode: profile?.businessMode ?? null,
   });
-  return { user, ctx, decision };
+  return { user, ctx, decision, canViewRent: canViewRent(ctx.role) };
 }

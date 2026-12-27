@@ -29,6 +29,12 @@ export function isCostType(value: unknown): value is CostType {
   return typeof value === "string" && (COST_TYPES as readonly string[]).includes(value);
 }
 
+/** ค่าเช่า = ประเภท rent หรือตั้งชื่อว่า "ค่าเช่า…" ไว้ในประเภทอื่น (กติกาเดียวกับ RLS ใน 20270104120000) */
+export const RENT_NAME = "ค่าเช่า";
+export function isRentCost(item: { costType: CostType | null; name: string }): boolean {
+  return item.costType === "rent" || item.name.includes(RENT_NAME);
+}
+
 export type BudgetKind = "monthly" | "startup";
 
 export interface CostBudget {
