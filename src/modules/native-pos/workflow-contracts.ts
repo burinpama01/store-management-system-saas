@@ -2,7 +2,7 @@ import type { NativeLine, NativeOrder } from './contracts';
 export interface NativeCashSession { id: string; status: string; openingSatang: number; expectedSatang: number | null; openedAt: string; closingSatang?: number; varianceSatang?: number }
 export interface NativeTicket { id: string; label: string; updatedAt: string; totalSatang: number; lineCount: number; resumable: boolean; blockedReason?: string }
 export type NativeSavedTicket = NativeTicket;
-export interface NativeTicketResume { id: string; label: string; lines: NativeLine[]; checkoutOperationId: string }
+export interface NativeTicketResume { id: string; label: string; lines: NativeLine[]; checkoutOperationId: string; /** มีเมื่อราคาสินค้าเปลี่ยนหลังพักบิล: ยอดเดิมก่อนเปลี่ยน */ previousTotalSatang?: number }
 /** ข้อมูลเสริมบนใบเสร็จ — optional ทั้งหมด (เซิร์ฟเวอร์รุ่นเก่าไม่มี) */
 export interface NativeReceiptExtras {
   /** ออร์เดอร์ที่เท่าไหร่ของวันตามเวลาร้าน */

@@ -56,7 +56,7 @@ import { salesFingerprint, confirmedSale, type ConfirmedSale } from './src/domai
 import { theme } from './src/theme';
 import { PosWorkflow } from './src/PosWorkflow';
 import { createDemoWorkflow } from './src/demo-workflow';
-import { startParking, finishParking, startResuming, finishResuming, workflowBlocked } from './src/domain/workflow';
+import { startParking, finishParking, startResuming, releaseWorkflow, finishResuming, workflowBlocked } from './src/domain/workflow';
 import type { NativeTicketResume } from '../../src/modules/native-pos/workflow-contracts';
 import { cartCounts, nextTileSize, parseTileSize, quickSaleLine, saleLayout, TILE_SIZE_KEY, TILE_SIZE_LABEL, type TileSize } from './src/domain/sale-layout';
 import { FEATURES, LEGAL_LINKS } from './src/features';
@@ -291,13 +291,18 @@ function PosApp({ onReady }: { onReady: () => void }) {
     if (!session || !boot?.store) throw new Error('กรุณาเข้าสู่ระบบและเลือกร้าน');
     return api<T>(session, boot.store.id, operation, body);
   }
+  /** ปฏิเสธแน่นอน (notCreated) = ปลดล็อกหน้าขายให้เลย · เน็ตหลุด/ไม่ทราบผล = ล็อกไว้ให้ตรวจคำขอเดิม */
+  async function releaseRefused(intent: Draft, error: unknown): Promise<never> {
+    if (error instanceof ApiError && error.notCreated) await change(releaseWorkflow(intent), null);
+    throw error;
+  }
   async function parkBill(label: string) {
     const draft = cartRef.current;
     if (!draft || pending) throw new Error('ตรวจบิลที่รอชำระก่อนพักบิล');
     if(salesRef.current.customerId||salesRef.current.couponCode||salesRef.current.manualDiscountSatang||salesRef.current.deliveryAppId||draft.lines.some(line=>line.passId))throw new Error('ลูกค้า ส่วนลด และแพ็กยังไม่รองรับบิลพัก กรุณาล้างในเครื่องมือบิลก่อนพัก');
     const intent = draft.parking ? draft : startParking(draft, label, Crypto.randomUUID(), !!pending);
     if (!draft.parking) await change(intent, null);
-    const result = await workflowRequest<{ ticket: { id: string } }>('ticket-save', { id: intent.parking!.id, label: intent.parking!.label, lines: intent.lines, expectedTotalSatang: totalSatang(intent) });
+    const result = await workflowRequest<{ ticket: { id: string } }>('ticket-save', { id: intent.parking!.id, label: intent.parking!.label, lines: intent.lines, expectedTotalSatang: totalSatang(intent) }).catch(error => releaseRefused(intent, error));
     await change(finishParking(intent, result.ticket.id), null);
     setMessage('พักบิลแล้ว รายการเก็บบนระบบหลังบ้าน · พร้อมเริ่มบิลใหม่');
   }
@@ -307,9 +312,10 @@ function PosApp({ onReady }: { onReady: () => void }) {
     if (!draft.resuming && !ticket) throw new Error('กรุณาเลือกบิลพัก');
     const intent = draft.resuming ? draft : startResuming(draft, ticket!, Crypto.randomUUID(), !!pending);
     if (!draft.resuming) await change(intent, null);
-    const result = await workflowRequest<NativeTicketResume>('ticket-resume', intent.resuming);
-    await change(finishResuming(intent, result), null);
-    setMessage('เรียกบิลกลับแล้ว เปิดหน้าขายเพื่อตรวจรายการและรับชำระ');
+    const result = await workflowRequest<NativeTicketResume>('ticket-resume', intent.resuming).catch(error => releaseRefused(intent, error));
+    const resumed = finishResuming(intent, result);
+    await change(resumed, null);
+    setMessage(result.previousTotalSatang === undefined ? 'เรียกบิลกลับแล้ว เปิดหน้าขายเพื่อตรวจรายการและรับชำระ' : `เรียกบิลกลับแล้ว · ราคาสินค้าเปลี่ยนหลังพักบิล ยอดเดิม ${money(result.previousTotalSatang)} ยอดใหม่ ${money(totalSatang(resumed))} กรุณาแจ้งลูกค้าก่อนรับชำระ`);
   }
 
   async function abandonClaimedBill() {
@@ -630,7 +636,7 @@ const counts = cartCounts(cart.lines);
       </>}
     </>}
     {FEATURES.ai && sheet === 'ai' && <><Text style={s.muted}>พิมพ์คำสั่งเพิ่มสินค้า โดยระบุชื่อ จำนวน และตัวเลือกให้ครบ AI เสนอ แล้วคุณตรวจและยืนยัน</Text><TextInput accessibilityLabel="คำสั่ง AI" style={[s.input, { minHeight: 90 }]} multiline maxLength={500} value={utterance} onChangeText={text => { setUtterance(text); setProposal(null); }} placeholder="เพิ่มบราวนี 2 ชิ้น" /><Button label="ให้ AI เสนอรายการ" disabled={busy || !utterance.trim()} onPress={() => void run(askAi)} />{proposal && <View style={s.orderCard}>{proposal.lines.map((line, i) => <Text style={s.sectionTitle} key={i}>{line.quantity} × {line.name} · {line.choiceLabel}</Text>)}<Button label="ตรวจแล้ว เพิ่มลงบิล" disabled={busy} onPress={() => void run(async () => { if (!cartRef.current) return; await change(acceptAiProposal(cartRef.current, proposal)); setProposal(null); setSheet(null); })} /></View>}<Text style={s.small}>รุ่นนี้รับข้อความก่อน ยังไม่เปิดไมโครโฟน · ไม่อนุญาตให้ AI รับชำระ ลดราคา หรือยกเลิกบิล</Text></>}
-    </ScrollView>{sheet === 'payment' && !isBeamPending(pending) ? <View style={bs.payFooter}>{message ? <Text accessibilityRole="alert" style={[s.error, { marginBottom: 0 }]}>{message}</Text> : null}{method === 'cash' ? <Text numberOfLines={1} style={bs.payCash}>{cashSummary(received, total, !!gpApp)}</Text> : null}<Button primary label={payAction.label} disabled={payAction.off} onPress={() => void run(payAction.go)} /></View> : null}</ScreenTransition></KeyboardAvoidingView></Modal>
+    </ScrollView>{sheet === 'payment' && !isBeamPending(pending) ? <View style={bs.payFooter}>{message ? <Text accessibilityRole="alert" style={[s.error, { marginBottom: 0 }]}>{message}</Text> : null}{method === 'cash' ? <Text style={bs.payCash}>{cashSummary(received, total, !!gpApp)}</Text> : null}<Button primary label={payAction.label} disabled={payAction.off} onPress={() => void run(payAction.go)} /></View> : null}</ScreenTransition></KeyboardAvoidingView></Modal>
     <Modal visible={sheet === 'cart'} transparent animationType="slide" onRequestClose={() => !busy && setSheet(null)}><SafeAreaView style={s.scrim}><View style={[s.modal, { flex: 1 }]}><View style={s.rowBetween}><Text style={s.sectionTitle}>ตรวจรายการ</Text><Button secondary label="กลับไปเลือกสินค้า" disabled={busy} onPress={() => setSheet(null)} /></View>{cartPanel}</View></SafeAreaView></Modal>
     <ReceiptPrinter job={receiptJobs[0] ?? null} request={workflowRequest} storeName={boot.store.name} header={parity?.receipt} onDone={(job, result) => { printGuard.current.end(job.orderId); setReceiptPrints(all => ({ ...all, [job.orderId]: { busy: false, ...result } })); setReceiptJobs(queue => queue.filter(item => item.id !== job.id)); }} />
     <StationPrinter job={stationJobs[0] ?? null} request={workflowRequest} onDone={text => { if (text) setMessage(previous => previous ? `${previous} · ${text}` : text); setStationJobs(queue => queue.slice(1)); }} /></SafeAreaView>;

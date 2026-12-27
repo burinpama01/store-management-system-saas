@@ -12,6 +12,7 @@ import type { Order, SavedOrderTicket, Cart } from '@/modules/pos/types';
 import type { NativeLine, NativeOrder } from './contracts';
 import type { NativeCashSession } from './workflow-contracts';
 import { receiptExtras } from './receipt-details';
+import { logSystemEvent } from '@/modules/system/event-log';
 
 const id = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const money = z.number().int().min(0).max(1000000000);
@@ -64,6 +65,23 @@ async function canonicalCart(scope: WorkflowScope, lines: NativeLine[], expected
   const cart = authoritativeCart(scope.storeId, { operationId: '', lines, expectedTotalSatang: expected, method: 'cash', receivedSatang: 0 }, products.data ?? []);
   if (satang(cart.total) !== expected || lines.some((item, index) => satang(cart.items[index].unitPrice) !== item.unitSatang)) throw new Error('ราคาสินค้าเปลี่ยน กรุณาตรวจบิลผ่านเว็บก่อน');
   return cart;
+}
+/**
+ * เรียกบิลกลับด้วยราคาปัจจุบัน: ตอนรับชำระระบบใช้ราคาปัจจุบันอยู่แล้ว จึงไม่ปฏิเสธเพราะราคาเปลี่ยน
+ * (เดิมปฏิเสธถาวร และบิลพักของแอปเปิดบนเว็บไม่ได้ เครื่องจึงล็อกค้าง) · ขายไม่ได้จริงจะบอกชื่อสินค้า
+ */
+async function resumableCart(scope: WorkflowScope, lines: NativeLine[]): Promise<Cart> {
+  const products = await listProducts(scope.storeId, { productIds: [...new Set(lines.map(item => item.productId))] });
+  if (products.error) throw new CatalogUnavailable('ตรวจสอบรายการสินค้าไม่สำเร็จ กรุณาลองใหม่');
+  const cart = (items: NativeLine[]) => authoritativeCart(scope.storeId, { operationId: '', lines: items, expectedTotalSatang: 0, method: 'cash', receivedSatang: 0 }, products.data ?? []);
+  for (const item of lines) {
+    try { cart([item]); } catch (error) { throw new Error(`${item.name}: ${(error as Error).message}`); }
+  }
+  return cart(lines);
+}
+class CatalogUnavailable extends Error {}
+async function logRefusal(scope: WorkflowScope, action: string, ticketId: string, reason: string) {
+  await logSystemEvent({ level: 'warn', source: 'native-pos.tickets', action, message: reason, organizationId: scope.organizationId, storeId: scope.storeId, actorUserId: scope.userId, context: { ticketId } }).catch(() => undefined);
 }
 // New RPCs are service-only: the verified HTTP actor and store are passed explicitly.
 // Do not fall back to get/delete when the migration is unavailable.
@@ -138,28 +156,47 @@ export async function nativeWorkflow(operation: string, method: string, url: URL
       return response({ ticket: { id: ticket.id, label: ticket.label, updatedAt: ticket.updatedAt } });
     }
     let cart: Cart;
-    try { cart = await canonicalCart(scope, parsed.data.lines, parsed.data.expectedTotalSatang); } catch (error) { return failure((error as Error).message, 409); }
+    try { cart = await canonicalCart(scope, parsed.data.lines, parsed.data.expectedTotalSatang); } catch (error) {
+      // คำขอเดิมที่มาช้าอาจบันทึกไปแล้ว: ปลดล็อกแอปได้เฉพาะเมื่อยืนยันว่ายังไม่มีบิลพักนี้
+      const late = await service.from('native_pos_saved_tickets').select('*').eq('id', parsed.data.id).maybeSingle();
+      await logRefusal(scope, 'ticketSaveRefused', parsed.data.id, (error as Error).message);
+      return response({ error: (error as Error).message, ...(!late.error && !late.data ? { notCreated: true } : {}) }, 409);
+    }
     return ticketRpc('native_pos_save_ticket', { p_ticket_id: parsed.data.id, p_store_id: scope.storeId, p_organization_id: scope.organizationId, p_actor_id: scope.userId, p_label: parsed.data.label, p_cart: cart });
   }
   if (method === 'POST' && operation === 'ticket-resume') {
     const parsed = resumeSchema.safeParse(body);
     if (!parsed.success || !scope.userId) return failure('ข้อมูลเรียกบิลพักไม่ถูกต้อง');
     // Recovery must be checked before reading the deleted source ticket.
-    const recovered = await ticketRpc('native_pos_ticket_result', { p_claim_id: parsed.data.claimId, p_ticket_id: parsed.data.id, p_store_id: scope.storeId, p_actor_id: scope.userId });
+    const claimResult = () => ticketRpc('native_pos_ticket_result', { p_claim_id: parsed.data.claimId, p_ticket_id: parsed.data.id, p_store_id: scope.storeId, p_actor_id: scope.userId! });
+    const recovered = await claimResult();
     if (recovered.status !== 200 || recovered.body) return recovered;
+    // ปฏิเสธแน่นอน = ตรวจซ้ำว่าคำขอนี้ไม่ได้เรียกบิลไปแล้ว จึงบอกแอปว่าปลดล็อกได้ (notCreated)
+    const refuse = async (error: string, status = 409) => {
+      const claimed = await claimResult();
+      if (claimed.status !== 200 || claimed.body) return claimed;
+      await logRefusal(scope, 'ticketResumeRefused', parsed.data.id, error);
+      return response({ error, notCreated: true }, status);
+    };
     const { service } = await nativeTicketQuery(scope);
     const result = await service.from('native_pos_saved_tickets').select('*').eq('id', parsed.data.id).eq('store_id', scope.storeId).eq('organization_id', scope.organizationId).maybeSingle();
     if (result.error) return failure('ตรวจสอบบิลพักไม่สำเร็จ', 502);
     const ticket = result.data ? nativeSavedTicket(result.data) : null;
-    if (!ticket || ticket.cart.storeId !== scope.storeId) return failure('ไม่พบบิลพักในร้านนี้', 404);
-    if (Date.parse(ticket.updatedAt) !== Date.parse(parsed.data.updatedAt)) return failure('บิลพักเปลี่ยนแล้ว กรุณาโหลดใหม่', 409);
+    if (!ticket || ticket.cart.storeId !== scope.storeId) return refuse('ไม่พบบิลพักนี้แล้ว อาจถูกเรียกจากเครื่องอื่น', 404);
+    if (Date.parse(ticket.updatedAt) !== Date.parse(parsed.data.updatedAt)) return refuse('บิลพักเปลี่ยนแล้ว กรุณาโหลดใหม่');
     const reason = blockedReason(ticket);
-    if (reason) return failure(reason, 409);
+    if (reason) return refuse(reason);
     const lines = cartLines(ticket.cart);
-    if (!z.array(line).min(1).max(100).safeParse(lines).success) return failure('ข้อมูลบิลพักไม่รองรับ กรุณาตรวจผ่านเว็บ', 409);
+    if (!z.array(line).min(1).max(100).safeParse(lines).success) return refuse('ข้อมูลบิลพักไม่รองรับ');
     let cart: Cart;
-    try { cart = await canonicalCart(scope, lines, satang(ticket.cart.total)); } catch (error) { return failure((error as Error).message, 409); }
-    return ticketRpc('native_pos_claim_ticket', { p_claim_id: parsed.data.claimId, p_ticket_id: parsed.data.id, p_store_id: scope.storeId, p_organization_id: scope.organizationId, p_actor_id: scope.userId, p_updated_at: parsed.data.updatedAt, p_expected_cart: ticket.cart, p_result: { id: ticket.id, label: ticket.label, lines: cartLines(cart), checkoutOperationId: parsed.data.claimId } });
+    try { cart = await resumableCart(scope, lines); } catch (error) {
+      if (error instanceof CatalogUnavailable) return failure(error.message, 502);
+      return refuse(`${(error as Error).message} · บิลยังอยู่ในบิลพัก`);
+    }
+    const previousTotalSatang = satang(ticket.cart.total), currentTotalSatang = satang(cart.total);
+    const claimed = await ticketRpc('native_pos_claim_ticket', { p_claim_id: parsed.data.claimId, p_ticket_id: parsed.data.id, p_store_id: scope.storeId, p_organization_id: scope.organizationId, p_actor_id: scope.userId, p_updated_at: parsed.data.updatedAt, p_expected_cart: ticket.cart, p_result: { id: ticket.id, label: ticket.label, lines: cartLines(cart), checkoutOperationId: parsed.data.claimId, ...(previousTotalSatang !== currentTotalSatang ? { previousTotalSatang } : {}) } });
+    // RPC ปฏิเสธ (ถูกเรียกจากเครื่องอื่น/เปลี่ยนระหว่างทาง) = ไม่มีการเรียกบิลด้วยคำขอนี้
+    return claimed.status === 409 ? refuse((claimed.body as { error: string }).error) : claimed;
   }
   return failure('ไม่พบรายการที่เรียก', 404);
 }

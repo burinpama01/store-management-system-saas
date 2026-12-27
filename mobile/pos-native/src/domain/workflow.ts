@@ -24,6 +24,11 @@ export function startResuming(draft: Draft, ticket: { id: string; updatedAt: str
   if (!restoreDraft(JSON.stringify(next), draft.storeId, draft.userId)) throw new Error('บิลพักไม่ถูกต้อง');
   return next;
 }
+/** เซิร์ฟเวอร์ยืนยันแล้วว่าคำขอนี้ไม่ได้เรียก/พักบิล: เลิกล็อก รายการในตะกร้าอยู่ครบ และบิลพักยังอยู่บนระบบ */
+export function releaseWorkflow(draft: Draft): Draft {
+  const { parking: _parking, resuming: _resuming, ...rest } = draft;
+  return rest;
+}
 export function finishResuming(draft: Draft, result: { id: string; checkoutOperationId: string; lines: NativeLine[] }): Draft {
   if (!draft.resuming || result.id !== draft.resuming.id || result.checkoutOperationId !== draft.resuming.claimId || !Array.isArray(result.lines) || !result.lines.length) throw new Error('ผลเรียกบิลไม่ตรงกับคำขอ');
   const next = result.lines.reduce(addLine, emptyDraft(draft.storeId, draft.userId));
