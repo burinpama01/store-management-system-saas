@@ -30,6 +30,7 @@ import {
   type WebsiteTemplate,
 } from "@/modules/store-website/templates";
 import { WebsiteRenderer } from "@/modules/store-website/WebsiteRenderer";
+import type { PublicFloorPlanSnapshot } from "@/modules/store-website/public-floor-plan-types";
 import { festivalPreview, type FestivalView } from "@/modules/store-website/festivals";
 import { FestivalPanel, type UpcomingFestival } from "./FestivalPanel";
 import { PosterEditor } from "./PosterEditor";
@@ -101,8 +102,10 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
   );
 }
 
-function BlockForm({ block, onChange, renderData }: { block: WebsiteBlock; onChange: (b: WebsiteBlock) => void; renderData: WebsiteRenderData }) {
+function BlockForm({ block, onChange, renderData, floorPlanAvailable=false }: { block: WebsiteBlock; onChange: (b: WebsiteBlock) => void; renderData: WebsiteRenderData; floorPlanAvailable?:boolean }) {
   switch (block.type) {
+    case "table_status":
+      return <div className="space-y-2"><Text label="หัวข้อ" value={block.title} max={80} onChange={(title)=>onChange({...block,title})}/><p className="text-xs text-[var(--color-text-muted)]">ลูกค้าเห็นผังที่เผยแพร่แล้ว ชื่อโซน เลขโต๊ะ จำนวนที่นั่ง และสถานะเท่านั้น ไม่เห็นยอดบิล ข้อมูลลูกค้า หรือ QR สั่งอาหาร · ไม่ใช่การจองโต๊ะ · ไม่ควรใส่ชื่อบุคคลในชื่อโซนหรือเลขโต๊ะ</p>{!floorPlanAvailable&&<p className="text-xs text-amber-700">ยังไม่พบผังร้านที่เผยแพร่แล้ว บล็อกจะไม่แสดงข้อมูลจริงจนกว่าจะเผยแพร่ผังร้าน</p>}<a className="text-xs underline" href="/settings/tables">จัดการผังร้าน</a></div>;
     case "hero":
       return (
         <div className="space-y-2">
@@ -339,6 +342,8 @@ export function WebsiteEditor({
   currentFestival,
   upcomingFestivals,
   pendingLunarKeys,
+  floorPlanAvailable=false,
+  floorPlanPreview=null,
 }: {
   website: StoreWebsite;
   renderData: WebsiteRenderData;
@@ -350,6 +355,8 @@ export function WebsiteEditor({
   currentFestival: FestivalView | null;
   upcomingFestivals: UpcomingFestival[];
   pendingLunarKeys: string[];
+  floorPlanAvailable?: boolean;
+  floorPlanPreview?:PublicFloorPlanSnapshot|null;
 }) {
   const router = useRouter();
   const { confirm, confirmDialog } = useConfirm();
@@ -590,19 +597,20 @@ export function WebsiteEditor({
               </div>
               {openId === block.id && (
                 <div className="border-t border-[var(--color-border)] p-3">
-                  <BlockForm block={block} renderData={renderData} onChange={(b) => updateBlock(block.id, b)} />
+                  <BlockForm block={block} renderData={renderData} floorPlanAvailable={floorPlanAvailable} onChange={(b) => updateBlock(block.id, b)} />
                 </div>
               )}
             </div>
           ))}
           {doc.blocks.length < MAX_BLOCKS && (
             <div className="flex flex-wrap gap-1 pt-1">
-              {(Object.keys(BLOCK_LABELS) as WebsiteBlock["type"][]).map((type) => (
+              {(Object.keys(BLOCK_LABELS) as WebsiteBlock["type"][]).filter(type=>type!=="table_status"||(floorPlanAvailable&&!doc.blocks.some(b=>b.type==="table_status"))).map((type) => (
                 <button key={type} type="button" className="btn-secondary text-xs"
                   onClick={() => { const block = emptyBlock(type, renderData.store.name); update({ ...doc, blocks: [...doc.blocks, block] }); setOpenId(block.id); }}>
                   + {BLOCK_LABELS[type]}
                 </button>
               ))}
+              {!floorPlanAvailable&&!doc.blocks.some(b=>b.type==="table_status")&&<a href="/settings/tables" className="btn-secondary text-xs">เผยแพร่ผังร้านก่อนเพิ่มสถานะโต๊ะ</a>}
             </div>
           )}
         </div>
@@ -664,7 +672,7 @@ export function WebsiteEditor({
         {device === "mobile" ? (
           <div className="mx-auto w-full max-w-[380px] rounded-[32px] bg-[#121110] p-2.5 shadow-xl">
             <div className="h-[640px] cursor-pointer overflow-y-auto rounded-[24px]" aria-label="พรีวิวเว็บไซต์ร้าน — แตะบล็อกเพื่อแก้" onClickCapture={selectFromPreview}>
-              <WebsiteRenderer document={doc} data={renderData} today={today} festival={previewFestival} editorMode />
+              <WebsiteRenderer document={doc} data={renderData} today={today} festival={previewFestival} editorMode siteSlug={website.slug} floorPlanPreview={floorPlanPreview} />
             </div>
           </div>
         ) : (
@@ -672,7 +680,7 @@ export function WebsiteEditor({
             {/* จำลองจอกว้าง 1024px แล้วย่อให้พอดีช่อง (368 / 1024) */}
             <div className="h-[420px] cursor-pointer overflow-y-auto overflow-x-hidden" aria-label="พรีวิวจอคอมพิวเตอร์ — แตะบล็อกเพื่อแก้" onClickCapture={selectFromPreview}>
               <ScaledPreview width={1024} scale={0.359}>
-                <WebsiteRenderer document={doc} data={renderData} today={today} festival={previewFestival} editorMode />
+                <WebsiteRenderer document={doc} data={renderData} today={today} festival={previewFestival} editorMode siteSlug={website.slug} floorPlanPreview={floorPlanPreview} />
               </ScaledPreview>
             </div>
           </div>

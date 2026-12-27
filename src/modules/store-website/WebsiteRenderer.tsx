@@ -7,6 +7,8 @@ import type { WebsiteRenderData } from "./repository";
 import type { FestivalView } from "./festivals";
 import { FestivalOverlay } from "./FestivalOverlay";
 import { FestivalButtonAccent } from "./FestivalArtwork";
+import { PublicFloorPlanBlock } from "./PublicFloorPlanBlock";
+import type { PublicFloorPlanSnapshot } from "./public-floor-plan-types";
 
 /**
  * ตัวเรนเดอร์เว็บไซต์ร้าน — คอมโพเนนต์แสดงผลล้วน (ไม่ดึงข้อมูลเอง)
@@ -62,8 +64,10 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h2 style={{ fontSize: 18, fontWeight: 700, margin: "0 0 10px" }}>{children}</h2>;
 }
 
-function Block({ block, theme, data, today, festival }: { block: WebsiteBlock; theme: WebsiteTheme; data: WebsiteRenderData; today: string; festival: FestivalView | null }) {
+function Block({ block, theme, data, today, festival, editorMode, siteSlug, floorPlanPreview }: { block: WebsiteBlock; theme: WebsiteTheme; data: WebsiteRenderData; today: string; festival: FestivalView | null; editorMode:boolean; siteSlug?:string; floorPlanPreview?:PublicFloorPlanSnapshot|null }) {
   switch (block.type) {
+    case "table_status":
+      return siteSlug || editorMode ? <PublicFloorPlanBlock siteSlug={siteSlug ?? ""} title={block.title || "เช็กโต๊ะว่าง"} editorMode={editorMode} preview={floorPlanPreview}/> : null;
     case "hero":
       return (
         <header
@@ -406,12 +410,18 @@ export function WebsiteRenderer({
   today,
   festival = null,
   editorMode = false,
+  siteSlug,
+  floorPlanPreview,
 }: {
   document: WebsiteDocument;
   data: WebsiteRenderData;
   today: string;
   /** พรีวิวในหลังร้าน: ใส่ data-block-id ให้แตะบล็อกเพื่อแก้ (หน้าสาธารณะไม่ใส่) */
   editorMode?: boolean;
+  /** slug ของเว็บไซต์ ไม่ใช่ slug ของ QR หรือ store */
+  siteSlug?: string;
+  /** เฉพาะ editor; ห้ามใช้ข้อมูลโต๊ะจริงในหน้าที่แคช ISR */
+  floorPlanPreview?: PublicFloorPlanSnapshot | null;
   /** ชั้นตกแต่งเทศกาล (S1) — null = ไม่มี */
   festival?: FestivalView | null;
 }) {
@@ -434,7 +444,7 @@ export function WebsiteRenderer({
       <div style={{ maxWidth: 720, margin: "0 auto", paddingBottom: 32 }}>
         {visible.map((block, index) => (
           <div key={block.id} data-block-id={editorMode ? block.id : undefined} style={block.type === "hero" && index === 0 ? undefined : { padding: "14px 16px 0" }}>
-            <Block block={block} theme={document.theme} data={data} today={today} festival={festival} />
+            <Block block={block} theme={document.theme} data={data} today={today} festival={festival} editorMode={editorMode} siteSlug={siteSlug} floorPlanPreview={floorPlanPreview} />
           </div>
         ))}
         <p style={{ textAlign: "center", fontSize: 12, opacity: 0.5, marginTop: 28 }}>เว็บไซต์ร้านโดย StoreOS</p>

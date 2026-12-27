@@ -63,3 +63,8 @@ export function rewritePathForStoreDomain(pathname: string, slug: string): strin
   if (pathname === "/order" || pathname.startsWith("/order/")) return `/s/${slug}${pathname}`;
   return null;
 }
+
+/** เฉพาะ endpoint สถานะโต๊ะสาธารณะใหม่เท่านั้น; ไม่ให้ prefix อื่นข้าม auth */
+export function publicFloorPlanSlugFromPath(pathname: string): string | null {
+  return /^\/api\/store-website\/([a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9]))\/table-status$/.exec(pathname)?.[1] ?? null;
+}
