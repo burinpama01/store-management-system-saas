@@ -6,6 +6,8 @@ import { runPrintJob } from '../domain/printing';
 import { SUNMI_CUT, sunmiProblem } from '../domain/sunmi-printer';
 import { captureRaster } from './capture';
 
+const withCut = (raster: Uint8Array) => { const bytes = new Uint8Array(raster.length + SUNMI_CUT.length); bytes.set(raster); bytes.set(SUNMI_CUT, raster.length); return bytes; };
+
 /** ตรวจกระดาษ/ฝาก่อนส่ง แล้วส่งครั้งเดียว ไม่ส่งซ้ำเอง */
 export async function printViewToSunmi(view: RefObject<View | null>, printer: SavedBtPrinter) {
   const info = await sunmiNative.info();
@@ -13,6 +15,6 @@ export async function printViewToSunmi(view: RefObject<View | null>, printer: Sa
   const problem = sunmiProblem(info.state);
   if (problem) throw new Error(`${problem} · ยังไม่ได้ส่งงานพิมพ์`);
   const raster = await captureRaster(view, printer.dots, false);
-  const bytes = printer.dots === 576 ? Uint8Array.from([...raster, ...SUNMI_CUT]) : raster;
+  const bytes = printer.dots === 576 ? withCut(raster) : raster;
   return runPrintJob(async () => { await sunmiNative.print(bytes); return { confirmed: false }; });
 }

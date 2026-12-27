@@ -31,7 +31,7 @@ it('uses the web POS breakpoints: nav rail from 820, order panel only from 1024'
   expect(saleLayout(820)).toMatchObject({ rail: true, wide: false });
   expect(saleLayout(834)).toMatchObject({ rail: true, wide: false });
   expect(saleLayout(1024)).toMatchObject({ rail: true, wide: true, cartWidth: 320 });
-  expect(saleLayout(1366)).toMatchObject({ rail: true, wide: true, cartWidth: 350 });
+  expect(saleLayout(1366)).toMatchObject({ rail: true, wide: true, cartWidth: 451 });
   expect(saleLayout(1366, 2)).toMatchObject({ rail: false, wide: false });
   // Phone landscape keeps the side panel: the bottom bar would leave no room for the menu.
   expect(saleLayout(640, 1, undefined, 360)).toMatchObject({ rail: true, wide: true, compact: true, cartWidth: 260, sidebarWidth: 72 });
@@ -66,11 +66,15 @@ it('remembers a valid card size per device and counts bill quantities per produc
 
 it('never lets a stale wide measurement squeeze the order panel (iPad Air 4 landscape 1180×820)', () => {
   const layout = saleLayout(1180, 1, 1060, 820, 'medium');
-  expect(layout.cartWidth).toBe(350);
-  expect(layout.catalogWidth).toBe(1180 - 88 - 350 - 32);
-  expect(layout.cardWidth * layout.columns + (layout.columns - 1) * 12).toBeLessThanOrEqual(1180 - 88 - 350 - 32);
+  expect(layout.cartWidth).toBe(389);
+  expect(layout.catalogWidth).toBe(1180 - 88 - 389 - 32);
+  expect(layout.cardWidth * layout.columns + (layout.columns - 1) * 12).toBeLessThanOrEqual(1180 - 88 - 389 - 32);
   // A narrower real measurement (safe-area insets) is still honoured.
   expect(saleLayout(1180, 1, 600, 820).catalogWidth).toBe(600);
+});
+
+it('gives the bill about a third of a wide till (SUNMI T2) and still fits the menu', () => {
+  for (const [w, cart] of [[1280, 422], [1920, 460]]) { const l = saleLayout(w, 1, undefined, 720); expect(l.cartWidth).toBe(cart); expect(l.columns).toBeGreaterThanOrEqual(4); }
 });
 
 it('puts search and categories on one row on landscape tablets only', () => {

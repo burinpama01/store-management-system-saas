@@ -5,6 +5,7 @@ import { sunmiNative } from '../../modules/sunmi-printer';
 import { btPrintMessage, clearBtPrinter, loadBtPrinter, saveBtPrinter } from '../domain/bt-printer';
 import type { PaperDots } from '../domain/lan-printer';
 import { isSunmiPrinter, makeSunmiPrinter, sunmiPaperDots, sunmiProblem } from '../domain/sunmi-printer';
+import { lastPrintTiming, printTimingText } from '../domain/print-timing';
 import { theme } from '../theme';
 
 /** แสดงเฉพาะเครื่องที่มีเครื่องพิมพ์ในตัวของ SUNMI */
@@ -43,6 +44,7 @@ export function SunmiPrinterSettings() {
     <Text style={{ fontSize: 18, fontWeight: '600', color: theme.text }}>เครื่องพิมพ์ในตัว SUNMI</Text>
     <Text style={{ color: theme.muted, lineHeight: 23 }}>พบเครื่องพิมพ์ในเครื่องนี้แล้ว ไม่ต้องค้นหา Bluetooth พิมพ์ทดสอบก่อนบันทึก</Text>
     <Text style={{ color: theme.text }}>{saved ? 'ใช้พิมพ์ใบเสร็จอยู่' : 'ยังไม่ได้เลือกใช้พิมพ์ใบเสร็จ'}</Text>
+    {lastPrintTiming() ? <Text style={{ color: theme.muted, lineHeight: 23 }}>{printTimingText(lastPrintTiming())}</Text> : null}
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{button('80 mm', () => setDots(576), dots === 576)}{button('58 mm', () => setDots(384), dots === 384)}</View>
     {button(busy ? 'กำลังทำงาน…' : 'พิมพ์ทดสอบภาษาไทย', () => void test(), true)}
     {button('ใช้เครื่องนี้พิมพ์ใบเสร็จ', () => void save())}

@@ -79,10 +79,6 @@ function AdSlideshow({ ads, fallback }: { ads: DisplayAds; fallback: React.React
   const slides = displayImageSlides(ads);
   const [index, setIndex] = useState(0);
   const [broken, setBroken] = useState<ReadonlySet<string>>(new Set());
-  // พื้นที่แนวตั้ง (มือถือ/แท็บเล็ตตั้ง): แสดงรูปทั้งภาพ ไม่ให้ขอบ/QR ในโปสเตอร์ถูกตัด — เหมือนเว็บที่จอแคบ
-  // วัดจากพื้นที่ของตัวเอง (ไม่ใช้ useWindowDimensions เพราะบนจอที่สองจะได้ขนาดหน้าต่างหลัก)
-  const [portrait, setPortrait] = useState(false);
-  const measure = (e: LayoutChangeEvent) => { const { width, height } = e.nativeEvent.layout; setPortrait(height > width); };
   const usable = slides.filter(slide => !broken.has(slide.id));
   const slide = usable.length ? usable[index % usable.length] : null;
   useEffect(() => {
@@ -94,7 +90,11 @@ function AdSlideshow({ ads, fallback }: { ads: DisplayAds; fallback: React.React
   const allBroken = !slide;
   useEffect(() => { if (!allBroken) return; const timer = setTimeout(() => setBroken(new Set()), 60_000); return () => clearTimeout(timer); }, [allBroken]);
   if (!slide) return fallback;
-  return <View onLayout={measure} style={[s.fill, { backgroundColor: '#000' }]}><Image key={slide.id} accessibilityLabel="โฆษณาร้าน" source={{ uri: slide.url }} resizeMode={slide.fit === 'contain' || portrait ? 'contain' : 'cover'} style={[s.fill, { backgroundColor: '#000' }]} onError={() => setBroken(prev => new Set(prev).add(slide.id))} /></View>;
+  // สัดส่วนรูปกับจอไม่ตรงกัน: โชว์รูปครบทั้งใบเสมอ (โปสเตอร์/QR ห้ามถูกตัดขอบ) แล้วเติมพื้นที่เหลือด้วยรูปเดียวกันแบบเบลอ จอจึงเต็ม
+  return <View style={[s.fill, { backgroundColor: '#000' }]}>
+    <Image key={`bg.${slide.id}`} accessible={false} source={{ uri: slide.url }} resizeMode="cover" blurRadius={24} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} />
+    <Image key={slide.id} accessibilityLabel="โฆษณาร้าน" source={{ uri: slide.url }} resizeMode="contain" style={StyleSheet.absoluteFill} onError={() => setBroken(prev => new Set(prev).add(slide.id))} />
+  </View>;
 }
 
 const s = StyleSheet.create({

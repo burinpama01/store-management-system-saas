@@ -32,15 +32,17 @@ export function updatePrompt(installed: number | null, info: NativeAppUpdate | n
 }
 
 type UpdateConfig = { appUpdate?: NativeAppUpdate; appUpdateAndroid?: NativeAppUpdate } | null | undefined;
+type Embedded = { android?: { versionCode?: unknown } | null } | null | undefined;
 type InstalledPlatform = { ios?: { buildNumber?: unknown } | null; android?: { versionCode?: unknown } | null } | null | undefined;
 
 /**
  * เลือกข้อมูลรุ่นตามแพลตฟอร์ม: iOS เทียบ CFBundleVersion กับ appUpdate (App Store/TestFlight),
  * Android เทียบ versionCode กับ appUpdateAndroid (APK ผ่านเว็บ) — แพลตฟอร์มอื่น/ข้อมูลไม่ครบ = ไม่ชวน
+ * expo-constants รุ่นนี้ส่ง platform.android เป็นค่าว่างเสมอ จึงต้องอ่านจากค่า app.json ที่ฝังใน APK (`embedded`)
  */
-export function platformUpdate(os: string, config: UpdateConfig, platform: InstalledPlatform): { installed: number | null; info: NativeAppUpdate | null } {
+export function platformUpdate(os: string, config: UpdateConfig, platform: InstalledPlatform, embedded?: Embedded): { installed: number | null; info: NativeAppUpdate | null } {
   if (os === 'ios') return { installed: parseBuild(platform?.ios?.buildNumber), info: config?.appUpdate ?? null };
-  if (os === 'android') return { installed: parseBuild(platform?.android?.versionCode), info: config?.appUpdateAndroid ?? null };
+  if (os === 'android') return { installed: parseBuild(platform?.android?.versionCode) ?? parseBuild(embedded?.android?.versionCode), info: config?.appUpdateAndroid ?? null };
   return { installed: null, info: null };
 }
 
