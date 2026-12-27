@@ -6,19 +6,30 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
+import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.Executors
 
 /**
  * งานที่เครื่อง POS CPU ช้า (เช่น SUNMI T2) ทำใน JS ไม่ไหว + เสียงของเครื่อง
  * - raster: ภาพใบพิมพ์ → ESC/POS ผลต้องตรงกับ src/domain/raster.ts ทุกไบต์ (แก้ที่ไหนต้องแก้ทั้งสองที่)
+ * - thumb: รูปเมนูย่อเก็บเป็นไฟล์ใน cache ของแอป (ชื่อไฟล์จาก URL)
  * - volume: ระดับเสียงสื่อ (เพลง) ของเครื่อง
  */
 class PosDeviceModule : Module() {
   private val audio: AudioManager?
     get() = appContext.reactContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+  // แยกคิวจากงานพิมพ์: เน็ตช้าตอนโหลดรูปต้องไม่ทำให้ใบเสร็จรอ
+  private val images = Executors.newFixedThreadPool(2)
 
   @Suppress("DEPRECATION")
   private fun volume(): Map<String, Any>? = audio?.let {
@@ -45,6 +56,65 @@ class PosDeviceModule : Module() {
 
     // ทำงานนอก JS และนอก main thread
     AsyncFunction("raster") { uri: String, dots: Int, cut: Boolean -> raster(uri, dots, cut) }
+
+    AsyncFunction("thumb") { url: String, promise: Promise ->
+      images.execute {
+        try { promise.resolve(Uri.fromFile(thumb(url)).toString()) }
+        catch (error: Throwable) { promise.reject(CodedException("ERR_THUMB", "เก็บรูปเมนูไม่ได้", error)) }
+      }
+    }
+
+    OnDestroy { images.shutdown() }
+  }
+
+  private fun thumb(url: String): File {
+    require(url.startsWith("https://"))
+    val folder = File(appContext.cacheDirectory, "menu-thumbs").apply { mkdirs() }
+    val name = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+    val file = File(folder, "$name.img")
+    if (file.length() > 0) { file.setLastModified(System.currentTimeMillis()); return file }
+    val small = shrink(download(url))
+    try {
+      // เขียนไฟล์ชั่วคราวก่อน: แอปถูกปิดกลางทางต้องไม่เหลือรูปครึ่งใบ
+      val draft = File(folder, "${UUID.randomUUID()}.tmp")
+      try {
+        draft.outputStream().use { small.compress(if (small.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, it) }
+        check(draft.renameTo(file))
+      } finally { draft.delete() }
+    } finally { small.recycle() }
+    val saved = folder.listFiles().orEmpty()
+    if (saved.size > THUMB_MAX_FILES) saved.sortedBy { it.lastModified() }.take(saved.size - THUMB_MAX_FILES + 50).forEach { it.delete() }
+    return file
+  }
+
+  private fun download(url: String): ByteArray {
+    val connection = URL(url).openConnection() as HttpURLConnection
+    connection.connectTimeout = 10_000; connection.readTimeout = 15_000
+    try {
+      check(connection.responseCode == 200)
+      val out = ByteArrayOutputStream(); val buffer = ByteArray(16_384)
+      connection.inputStream.use { input ->
+        while (true) {
+          val count = input.read(buffer); if (count < 0) break
+          out.write(buffer, 0, count); check(out.size() <= THUMB_MAX_BYTES)
+        }
+      }
+      return out.toByteArray()
+    } finally { connection.disconnect() }
+  }
+
+  private fun shrink(bytes: ByteArray): Bitmap {
+    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    check(options.outWidth > 0 && options.outHeight > 0)
+    var sample = 1
+    while (minOf(options.outWidth, options.outHeight) / (sample * 2) >= THUMB_SIDE) sample *= 2
+    val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: error("decode")
+    val scale = THUMB_SIDE.toFloat() / minOf(image.width, image.height)
+    if (scale >= 1f) return image
+    val small = Bitmap.createScaledBitmap(image, maxOf(1, (image.width * scale).toInt()), maxOf(1, (image.height * scale).toInt()), true)
+    if (small !== image) image.recycle()
+    return small
   }
 
   private fun raster(uri: String, dots: Int, cut: Boolean): ByteArray {
@@ -111,6 +181,9 @@ class PosDeviceModule : Module() {
   }
 
   private companion object {
+    const val THUMB_SIDE = 400
+    const val THUMB_MAX_FILES = 600
+    const val THUMB_MAX_BYTES = 15_000_000
     const val INK_BELOW = 160.0
     const val INLINE_WHITE_MAX_DOTS = 96
     const val CUT_MARGIN_DOTS = 24
