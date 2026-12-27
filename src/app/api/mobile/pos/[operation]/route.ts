@@ -6,7 +6,7 @@ import { createSupabaseServiceClient } from '@/server/integrations/supabase/serv
 import { withNativeRequestContext } from '@/modules/native-pos/request-context';
 import { getUserStores } from '@/modules/auth/session';
 import { getResolvedCurrentPermissions, requireFeature } from '@/modules/auth/guards';
-import { cancelNativeBeam, prepareNativeBeam, checkNativeBeam } from '@/modules/native-pos/beam';
+import { cancelNativeBeam, checkLateNativeBeam, prepareNativeBeam, checkNativeBeam } from '@/modules/native-pos/beam';
 import { isBeamReadyForStore } from '@/modules/payments/beam-service';
 import { getOrganizationBillingState } from '@/modules/billing/billing-service';
 import { hasBillingAccess } from '@/modules/billing/pricing';
@@ -162,6 +162,11 @@ async function handle(request: Request, context: { params: Promise<{ operation: 
         const parsed=beamStatusSchema.safeParse(body);if(!parsed.success)return json({error:'คำขอตรวจ Beam ไม่ถูกต้อง'},400);
         try {await requireFeature('byoPaymentGateway');}catch{return json({error:'แพ็กเกจนี้ไม่รองรับ Beam'},403);}
         try{return json({qr:await checkNativeBeam({storeId,organizationId:ctx.organizationId,userId:data.user.id},parsed.data.operationId,parsed.data.gatewayPaymentId,parsed.data.expectedTotalSatang)});}catch(error){return json({error:error instanceof Error?error.message:'ตรวจ Beam ไม่สำเร็จ'},409);}
+      }
+      if(operation==='beam-late'){
+        if(ctx.storeId!==storeId||!resolved.can('pos.use'))return json({error:'ไม่มีสิทธิ์ใช้งาน POS ในร้านนี้'},403);
+        const parsed=beamCancelSchema.safeParse(body);if(!parsed.success)return json({error:'คำขอตรวจ Beam ไม่ถูกต้อง'},400);
+        try{return json(await checkLateNativeBeam({storeId,organizationId:ctx.organizationId,userId:data.user.id},parsed.data.operationId,parsed.data.expectedTotalSatang));}catch(error){return json({error:error instanceof Error?error.message:'ตรวจ Beam ไม่สำเร็จ'},502);}
       }
       if(operation==='beam-cancel'){
         if(ctx.storeId!==storeId||!resolved.can('pos.use'))return json({error:'ไม่มีสิทธิ์ใช้งาน POS ในร้านนี้'},403);

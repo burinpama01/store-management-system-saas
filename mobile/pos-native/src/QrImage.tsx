@@ -19,7 +19,7 @@ function QrFrame({ source, style, label, onFailed }: Props) {
     return () => clearTimeout(timer);
   }, [attempt, ready]);
   return <View style={{ alignItems: 'center', alignSelf: 'stretch' }}>
-    <Image key={attempt} accessibilityLabel={label} source={source} resizeMode="contain" fadeDuration={0} style={style} onLoad={() => setReady(true)} />
+    <Image key={attempt} accessibilityLabel={label} source={source} resizeMode="contain" fadeDuration={0} style={style} onLoad={() => setReady(true)} onError={() => onFailed?.(true)} />
     {/* อยู่ใต้รูป ไม่ทับ QR เผื่อเครื่องไม่แจ้งว่าโหลดเสร็จ */}
     {!ready && attempt > 0 ? <Text style={{ color: theme.muted, marginTop: 6 }}>กำลังโหลด QR…</Text> : null}
   </View>;

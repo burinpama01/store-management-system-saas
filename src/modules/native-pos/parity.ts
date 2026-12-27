@@ -53,13 +53,15 @@ import {
   getRiderRouteOrsAction,
 } from '@/app/rider/actions';
 import { beamQrImage } from './beam';
+import { isNativeMusicAllowed, nativeMusic } from './music';
 import { clockInAction, clockOutAction, decideBackdateRequestAction, selfBackdatedClockAction } from '@/app/(dashboard)/attendance/actions';
 import { decideApprovalAction, getAdvanceCapAction, getLeaveImageAction } from '@/app/(dashboard)/approvals/actions';
 import { cancelLeaveAction, requestLeaveAction } from '@/app/(dashboard)/my-leave/actions';
-import { cancelSalaryAdvanceAction } from '@/app/(dashboard)/my-advance/actions';
+import { cancelSalaryAdvanceAction, requestSalaryAdvanceAction } from '@/app/(dashboard)/my-advance/actions';
 import { countPendingApprovals, loadApprovals, loadMyRequests } from '@/modules/approvals/load';
 import type { ApprovalItem } from '@/modules/approvals/items';
 import { getAdvancedPayrollAccess } from '@/modules/hr/advanced/store-payroll';
+import { getAdvanceAvailability } from '@/modules/hr/advanced/salary-advance-service';
 import { getStoreLocalDate } from '@/modules/attendance/date';
 import { getActiveRecordToday } from '@/modules/attendance/repository';
 import { loadMyAttendanceView, storeClock } from '@/modules/attendance/my-view';
@@ -89,6 +91,7 @@ import type {
   NativeApprovalItem,
   NativeApprovals,
   NativeApprovalsCount,
+  NativeMyAdvance,
   NativeMyRequests,
   NativeAttendanceView,
   NativeCodHeld,
@@ -185,6 +188,13 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'my-requests': 'GET',
   'my-request-cancel': 'POST',
   'leave-request': 'POST',
+  'my-advance': 'GET',
+  'advance-request': 'POST',
+  'music-open': 'GET',
+  'music-state': 'GET',
+  'music-history': 'GET',
+  'music-search': 'POST',
+  'music-control': 'POST',
   'sales-target': 'GET',
   'customer-display': 'GET',
   'customer-display-event': 'POST',
@@ -218,13 +228,15 @@ export async function storePromptPayId(storeId: string, organizationId: string):
 
 async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
   const billing = (await getOrganizationBillingState(scope.organizationId)) ?? DEFAULT_BILLING_STATE;
-  const [promptpay, tables, settings, stations, memberSwitch, deliveryApps] = await Promise.all([
+  const [promptpay, tables, settings, stations, memberSwitch, deliveryApps, advance, music] = await Promise.all([
     storePromptPayId(scope.storeId, scope.organizationId).catch(() => null),
     listStoreTables(scope.storeId),
     getReceiptSettings(scope.storeId),
     listKitchenStations(scope.storeId),
     isMemberCodeEnabled(scope.storeId).catch(() => false),
     scope.can('pos.discount') ? listDeliveryAppsForSale(scope) : Promise.resolve([]),
+    scope.can('attendance.clock') ? advancesEnabled(scope).catch(() => false) : Promise.resolve(false),
+    isNativeMusicAllowed(scope, billing).catch(() => false),
   ]);
   const passAccess = memberSwitch ? await resolveMemberPassAccess(scope.organizationId, billing) : { privileges: false, grace: false };
   const loyalty = canUseFeature(billing, 'loyaltyPoints');
@@ -248,6 +260,8 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     // พนักงานหน้างาน: เปิดแอปแล้วไปหน้าลงเวลาก่อน (กติกาเดียวกับหน้าแรกของเว็บ)
     attendanceHome: startsAtAttendance(scope.role, scope.can('attendance.clock')),
     leave: scope.can('attendance.clock'),
+    advance,
+    music,
     approvals: scope.can('attendance.manage'),
     billingNotice: nativeBillingNotice(billing),
     canManageBilling: scope.can('billing.manage'),
@@ -502,7 +516,7 @@ async function log(scope: ParityScope, action: string, message: string, context:
 const pushToken = z.object({ token: z.string().regex(/^[A-Za-z0-9_:\-]{20,512}$/), platform: z.enum(['ios', 'android']) }).strict();
 
 // ลงเวลาเข้า-ออกงาน: ใช้สิทธิ์ attendance.clock แทน pos.use (พนักงานครัว/คนส่งลงเวลาได้) — กติกาทั้งหมดอยู่ใน action ของ /attendance
-const ATTENDANCE_OPERATIONS = new Set(['attendance', 'attendance-clock', 'attendance-backdate', 'attendance-backdate-cancel', 'my-requests', 'my-request-cancel', 'leave-request']);
+const ATTENDANCE_OPERATIONS = new Set(['attendance', 'attendance-clock', 'attendance-backdate', 'attendance-backdate-cancel', 'my-requests', 'my-request-cancel', 'leave-request', 'my-advance', 'advance-request']);
 // รออนุมัติ: เจ้าของ/ผู้จัดการ (attendance.manage) เหมือน /approvals — action ตรวจสิทธิ์ สาขา และห้ามอนุมัติของตัวเองซ้ำอีกชั้น
 const APPROVAL_OPERATIONS = new Set(['approvals', 'approvals-count', 'approval-decide', 'approval-advance-cap', 'approval-leave-image']);
 const approvalKind = z.enum(['backdate', 'advance', 'leave']);
@@ -514,6 +528,11 @@ const leaveRequest = z.object({
   dateTo: ymd,
   reason: z.string().trim().max(200),
   imageBase64: z.string().min(1).max(MAX_LEAVE_IMAGE_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable(),
+}).strict();
+const advanceRequest = z.object({
+  amountSatang: z.number().int().positive().max(10_000_000_000),
+  payMethod: z.enum(['cash', 'transfer']),
+  reason: z.string().trim().max(200),
 }).strict();
 
 function approvalDto(item: ApprovalItem): NativeApprovalItem {
@@ -568,6 +587,7 @@ export { nativeDisplaySlides } from '@/modules/customer-display-link/native-ads'
 export async function nativeParity(operation: string, method: string, url: URL, body: unknown, scope: ParityScope): Promise<Result | null> {
   if (!parityOperations.has(operation)) return null;
   if (ROUTES[operation] !== method) return fail(`${operation} ต้องเรียกด้วย ${ROUTES[operation]}`, 405);
+  if (operation.startsWith('music-')) return nativeMusic(operation, body, scope);
   if (ATTENDANCE_OPERATIONS.has(operation)) {
     if (!scope.can('attendance.clock')) return fail('ไม่มีสิทธิ์ลงเวลา', 403);
   } else if (APPROVAL_OPERATIONS.has(operation)) {
@@ -1090,6 +1110,47 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       if (imageBase64) fd.append('image', new File([Buffer.from(imageBase64, 'base64')], 'leave.jpg', { type: 'image/jpeg' }));
       const result = await requestLeaveAction(fd);
       if (result.error) return fail(result.error, 409);
+      return ok({ requested: true });
+    }
+    // เบิกเงินของฉัน — เพดาน สิทธิ์ กันส่งซ้อน แจ้งผู้จัดการ และ log อยู่ใน action ของ /my-advance
+    case 'my-advance': {
+      const av = await getAdvanceAvailability({ organizationId: scope.organizationId, storeId: scope.storeId, userId: scope.userId });
+      if (!av.enabled) return ok({ enabled: false } satisfies NativeMyAdvance);
+      return ok({
+        enabled: true,
+        cycle: { kind: av.cycle.kind, start: av.cycle.start, end: av.cycle.end },
+        hasProfile: av.hasProfile,
+        workedDays: av.workedDays,
+        earnedSatang: satang(av.earned),
+        weeklyPaidSatang: satang(av.weeklyPaidInCycle),
+        availableSatang: satang(av.cap.available),
+        cashMaxSatang: satang(av.cashMax),
+        cashSessionOpen: av.cashSessionOpen,
+        blockedReason: av.cap.blockedReason,
+        advances: av.advances.map((a) => ({
+          id: a.id,
+          status: a.status,
+          requestedSatang: satang(a.requestedAmount),
+          approvedSatang: a.approvedAmount === null ? null : satang(a.approvedAmount),
+          deductedSatang: satang(a.deducted),
+          reason: a.reason,
+          decisionNote: a.decisionNote,
+          payMethod: a.payMethod,
+          paidDate: a.paidDate,
+          createdDate: a.createdAt.slice(0, 10),
+        })),
+      } satisfies NativeMyAdvance);
+    }
+    case 'advance-request': {
+      const parsed = advanceRequest.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลคำขอเบิกไม่ถูกต้อง');
+      const fd = new FormData();
+      fd.append('amount', (parsed.data.amountSatang / 100).toFixed(2));
+      fd.append('payMethod', parsed.data.payMethod);
+      fd.append('reason', parsed.data.reason);
+      const result = await requestSalaryAdvanceAction(fd);
+      if (result.error) return fail(result.error, 409);
+      await log(scope, 'advanceRequest', 'ส่งคำขอเบิกเงินจากแอป', { amountSatang: parsed.data.amountSatang, payMethod: parsed.data.payMethod });
       return ok({ requested: true });
     }
 
