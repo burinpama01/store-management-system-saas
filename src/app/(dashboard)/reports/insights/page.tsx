@@ -6,6 +6,8 @@ import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock } from "@/modu
 import { storeBusinessDate } from "@/shared/utils/datetime";
 import { resolveInsightsRange } from "@/modules/reports/insights";
 import { getSalesInsights } from "@/modules/reports/insights-repository";
+import { canViewExpenseReport } from "@/modules/reports/expense-report";
+import { getExpenseReport } from "@/modules/reports/expense-report-repository";
 import { loadBreakEvenBasis } from "@/modules/costing/break-even-repository";
 import { InsightsView } from "./InsightsView";
 import { pageMetadata } from "@/shared/navigation/page-titles";
@@ -44,9 +46,12 @@ export default async function SalesInsightsPage({ searchParams }: { searchParams
   const params = await searchParams;
   const today = storeBusinessDate(ctx.storeTimezone, new Date(), ctx.reportDayStartHour);
   const range = resolveInsightsRange({ range: params.range, from: params.from, to: params.to }, today);
-  const [result, breakEven] = await Promise.all([
-    getSalesInsights({ organizationId: ctx.organizationId, storeId: ctx.storeId, userId: user.id }, range.from, range.to),
+  const scope = { organizationId: ctx.organizationId, storeId: ctx.storeId, userId: user.id };
+  const [result, breakEven, expenses] = await Promise.all([
+    getSalesInsights(scope, range.from, range.to),
     loadBreakEvenBasis(ctx.storeId),
+    // คนที่ไม่ใช่เจ้าของ/แอดมิน: ไม่อ่านและไม่ส่งข้อมูลไปเบราว์เซอร์เลย
+    canViewExpenseReport(ctx.role, resolved.can) ? getExpenseReport(scope, range.from, range.to) : null,
   ]);
 
   // key ผูกกับช่วงวันที่: เปลี่ยนช่วงแล้วช่องวันที่กำหนดเองต้องรีเซ็ตตามค่าใหม่ (App Router เก็บ state ของ client component ไว้)
@@ -61,6 +66,7 @@ export default async function SalesInsightsPage({ searchParams }: { searchParams
       data={result.data}
       error={result.error}
       breakEven={breakEven}
+      expenses={expenses}
     />
   );
 }
