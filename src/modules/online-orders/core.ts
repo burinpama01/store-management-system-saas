@@ -166,6 +166,9 @@ export function riderJobStage(o: {
   return null;
 }
 
+/** ร้านยังไม่กดรับ — เครื่องทุกเครื่องของร้านต้องเตือนจนกว่าจะพ้นสถานะนี้ */
+export const AWAITING_ACCEPT_STATUSES: readonly OnlineOrderStatus[] = ["paid", "cod_pending"];
+
 /** สถานะที่ร้านยังต้องจัดการ (แสดงในคิว + นับแจ้งเตือน) */
 export const ACTIVE_STATUSES: OnlineOrderStatus[] = ["paid", "cod_pending", "accepted", "preparing", "ready", "out_for_delivery", "refund_pending"];
 

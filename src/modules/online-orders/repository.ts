@@ -1,7 +1,10 @@
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import type { CouponPolicy } from "@/modules/promotions/types";
 import { parseOrderingHours, type OrderingHours, type OrderingSchedule } from "./hours";
+import { AWAITING_ONLINE_ORDERS_LIMIT } from "@/shared/notifications/online-order-alert";
+import { logSystemEvent } from "@/modules/system/event-log";
 import {
+  AWAITING_ACCEPT_STATUSES,
   DEFAULT_ONLINE_ORDER_SETTINGS,
   PAYMENT_GRACE_MS,
   onlineOrderSettingsSchema,
@@ -373,7 +376,40 @@ export async function transitionOnlineOrder(input: {
     .eq("status", input.from)
     .select("id")
     .maybeSingle();
-  return Boolean(data);
+  if (!data) return false;
+  // พ้นสถานะรอรับ (รับ/ยกเลิก) → ปิดแจ้งเตือนใบนี้ เครื่องอื่นได้ realtime UPDATE แล้วเช็กสถานะเพื่อหยุดเสียงทันที
+  if (AWAITING_ACCEPT_STATUSES.includes(input.from) && !AWAITING_ACCEPT_STATUSES.includes(input.to)) {
+    // รอให้เขียนเสร็จ: งานที่ไม่รอถูกตัดได้บน Vercel และถ้าเลื่อนไปหลังปิดบิล เครื่องอื่นจะหยุดร้องช้าลง
+    await acknowledgeOnlineOrderNotification(db, input);
+  }
+  return true;
+}
+
+/** ทำไม่สำเร็จต้องไม่กระทบการรับออเดอร์ — เครื่องอื่นยังหยุดเองได้จากรอบถามปกติ */
+async function acknowledgeOnlineOrderNotification(db: LooseClient, input: { storeId: string; id: string; userId: string | null }): Promise<void> {
+  let failure: string | null = null;
+  try {
+    const { error } = await db
+      .from("notifications")
+      .update({ status: "acknowledged", acknowledged_by: input.userId, acknowledged_at: new Date().toISOString() })
+      .eq("store_id", input.storeId)
+      .eq("status", "new")
+      .eq("type", "new_online_order")
+      .eq("metadata->>onlineOrderId", input.id);
+    if (error) failure = error.message;
+  } catch (e) {
+    failure = e instanceof Error ? e.message : String(e);
+  }
+  if (!failure) return;
+  void logSystemEvent({
+    level: "warn",
+    source: "online-orders",
+    action: "acknowledgeOnlineOrderNotification",
+    message: `ปิดแจ้งเตือนออเดอร์ออนไลน์ไม่สำเร็จ: ${failure}`,
+    storeId: input.storeId,
+    actorUserId: input.userId,
+    context: { onlineOrderId: input.id },
+  });
 }
 
 export async function getOnlineOrderById(id: string): Promise<OnlineOrder | null> {
@@ -655,14 +691,25 @@ export async function countActiveCodOrders(storeId: string, phone: string): Prom
 /** ออเดอร์ออนไลน์ที่รอร้านกดรับ (จ่ายแล้ว / เก็บปลายทาง) — query เบาสำหรับ POS ถามทุก 15 วิ */
 export async function listAwaitingOnlineOrders(storeId: string): Promise<{ id: string; orderCode: string }[]> {
   const db: LooseClient = await createSupabaseServiceClient();
-  const { data } = await db
+  const { data, error } = await db
     .from("online_orders")
     .select("id, order_code")
     .eq("store_id", storeId)
-    .in("status", ["paid", "cod_pending"])
+    .in("status", [...AWAITING_ACCEPT_STATUSES])
     .order("created_at", { ascending: true })
-    .limit(20);
+    .limit(AWAITING_ONLINE_ORDERS_LIMIT);
+  // ห้ามคืนรายการว่างแทน error — POS/แอปจะเข้าใจว่าไม่มีออเดอร์รอแล้วหยุดร้อง
+  if (error) throw new Error("โหลดออเดอร์ที่รอรับไม่สำเร็จ");
   return ((data ?? []) as { id: string; order_code: string }[]).map((r) => ({ id: r.id, orderCode: r.order_code }));
+}
+
+/** จากรหัสที่เครื่องกำลังเตือนอยู่ ใบไหนพ้นสถานะรอรับแล้ว (หาไม่เจอ = ไม่นับว่ารับแล้ว) — throw เมื่ออ่านไม่สำเร็จ */
+export async function listResolvedOnlineOrderIds(storeId: string, ids: readonly string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const db: LooseClient = await createSupabaseServiceClient();
+  const { data, error } = await db.from("online_orders").select("id, status").eq("store_id", storeId).in("id", [...ids]);
+  if (error) throw new Error("ตรวจสถานะออเดอร์ออนไลน์ไม่สำเร็จ");
+  return ((data ?? []) as { id: string; status: OnlineOrderStatus }[]).filter((r) => !AWAITING_ACCEPT_STATUSES.includes(r.status)).map((r) => r.id);
 }
 
 export interface CodCashHeldItem {

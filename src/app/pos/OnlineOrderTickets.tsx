@@ -22,7 +22,8 @@ import {
   type OnlineOrderVM,
 } from "../(dashboard)/website/orders/actions";
 
-import { ONLINE_ORDER_REFRESH_EVENT } from "./online-order-events";
+import type { AwaitingOnlineSnapshot } from "@/shared/notifications/online-order-alert";
+import { ONLINE_ORDER_AWAITING_EVENT, ONLINE_ORDER_REFRESH_EVENT } from "./online-order-events";
 
 /** สถานะที่ยังต้องอยู่ในแถบตั๋ว (รอรับ → ก่อนสำเร็จ) */
 export const POS_ONLINE_STATUSES: readonly OnlineOrderStatus[] = ["paid", "cod_pending", "accepted", "preparing", "ready", "out_for_delivery"];
@@ -102,15 +103,30 @@ export function useOnlineOrderTickets(enabled: boolean) {
     };
     // setTimeout(0): setState เกิดหลัง effect จบ (กติกา react-hooks/set-state-in-effect)
     timer = window.setTimeout(loop, 0);
-    const onEvent = () => void refresh();
+    // มีออเดอร์ใหม่ หรือเครื่องอื่นรับไปแล้ว → รายการรอรับ (เสียง/แถบเตือน) ต้องอัปเดตด้วย ไม่รอรอบ 15 วิ
+    const onEvent = () => {
+      void refresh();
+      void pollPending(false);
+    };
     // กลับมาที่หน้าขาย (เปิดหน้าต่างโปรแกรมขึ้นมา) → โหลดทันที ไม่ต้องรอรอบ 2 นาที
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh();
     };
     // ออเดอร์รอรับ: ถามทุก 15 วิ — เจอชุดใหม่ (มีใบเพิ่ม/ลด) โหลดรายการเต็มใหม่ทันที
-    const pollPending = async () => {
+    // ถามซ้อนกันได้ (รอบ 15 วิ + event) — คำตอบที่เริ่มถามก่อนห้ามทับคำตอบที่ใหม่กว่า ไม่งั้นใบที่รับแล้วกลับมาร้อง
+    let asked = 0;
+    let applied = 0;
+    const pollPending = async (refreshOnChange = true) => {
+      const seq = ++asked;
+      const startedAt = Date.now();
       const res = await pendingOnlineOrdersAction().catch(() => null);
-      if (cancelled || !res || res.error) return;
+      if (cancelled || !res || res.error || seq < applied) return;
+      applied = seq;
+      window.dispatchEvent(
+        new CustomEvent<AwaitingOnlineSnapshot>(ONLINE_ORDER_AWAITING_EVENT, {
+          detail: { awaitingIds: res.orders.map((o) => o.id), startedAt },
+        }),
+      );
       setAwaiting(res.orders);
       setCashHeld(res.cashHeld ?? []);
       setAwaitingAt(Date.now());
@@ -118,7 +134,7 @@ export function useOnlineOrderTickets(enabled: boolean) {
       const key = [...res.orders.map((o) => o.id), "|", ...(res.cashHeld ?? []).map((c) => c.id)].join(",");
       if (key !== knownAwaitingRef.current) {
         knownAwaitingRef.current = key;
-        void refresh();
+        if (refreshOnChange) void refresh();
       }
     };
     const pendingTimer = window.setInterval(() => void pollPending(), PENDING_POLL_MS);
