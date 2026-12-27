@@ -1,5 +1,5 @@
 import type { FestivalDecoration, FestivalView } from "./festivals";
-import { FestivalMark, FestivalParticle, Firework } from "./FestivalArtwork";
+import { FestivalMark, FestivalParticle, Firework, HalloweenBat, HalloweenGhost } from "./FestivalArtwork";
 
 /**
  * เทศกาลซ้อนบนเว็บไซต์: SVG/CSS จริง, ไม่โหลด asset ภายนอก ไม่ใช้ JS loop
@@ -26,6 +26,11 @@ function AnimatedArtwork({ decoration }: { decoration: FestivalDecoration }) {
     {BURSTS.map((burst, index) => <div key={burst.left} className="wf-fire-position" style={{ left: `${burst.left}%`, top: burst.top }}>
       <Firework index={index} delay={burst.delay}/>
     </div>)}
+  </div>;
+  if (decoration === "pumpkins") return <div className="wf-layer wf-art-pumpkins wf-halloween" aria-hidden="true" data-festival-effect="pumpkins">
+    {[{left:9,top:96,size:43},{left:45,top:112,size:34},{left:85,top:100,size:48}].map((p,i)=><div key={p.left} className="wf-halloween-pumpkin" data-halloween-prop="pumpkin" style={{left:`${p.left}%`,top:p.top,width:p.size,animationDelay:`${i*-1.4}s`}}><FestivalMark decoration="pumpkins" variant={i}/></div>)}
+    {[{left:20,top:18,size:44},{left:63,top:38,size:36},{left:91,top:7,size:38}].map((p,i)=><div key={p.left} className="wf-halloween-ghost" data-halloween-prop="ghost" style={{left:`${p.left}%`,top:p.top,width:p.size,animationDelay:`${i*-2.2}s`}}><HalloweenGhost variant={i}/></div>)}
+    {[{left:36,top:9,size:48},{left:75,top:70,size:40}].map((p,i)=><div key={p.left} className="wf-halloween-bat" data-halloween-prop="bat" style={{left:`${p.left}%`,top:p.top,width:p.size,animationDelay:`${i*-3.2}s`}}><HalloweenBat/></div>)}
   </div>;
   if (decoration === "moon") return <div className="wf-layer wf-moon" aria-hidden="true" data-festival-effect="moon">
     <div className="wf-moon-glow"><FestivalMark decoration="moon"/></div>
@@ -91,6 +96,16 @@ export function FestivalOverlay({ festival }: { festival: FestivalView }) {
         .wf-float{top:115px;animation:wf-float 5s ease-in-out infinite}
         .wf-art-lanterns .wf-sym{width:clamp(28px,5%,50px)!important;height:auto}
         .wf-art-pumpkins .wf-sym{top:125px}
+        .wf-halloween-pumpkin,.wf-halloween-ghost,.wf-halloween-bat{position:absolute;pointer-events:none}
+        .wf-halloween-pumpkin svg,.wf-halloween-ghost svg,.wf-halloween-bat svg{display:block;width:100%;height:auto;filter:drop-shadow(0 2px 3px #0004)}
+        .wf-halloween-pumpkin{animation:wf-pumpkin-bob 5.5s ease-in-out infinite;opacity:.92}
+        .wf-halloween-ghost{animation:wf-ghost-float 7s ease-in-out infinite;opacity:.8}
+        .wf-halloween-bat{animation:wf-bat-drift 6.8s ease-in-out infinite;opacity:.86}
+        @keyframes wf-pumpkin-bob{0%,100%{transform:translate(-50%,0) rotate(-3deg)}50%{transform:translate(-50%,-6px) rotate(4deg)}}
+        @keyframes wf-ghost-float{0%,100%{transform:translate(-50%,0) rotate(-5deg);opacity:.65}50%{transform:translate(-50%,-12px) rotate(5deg);opacity:.94}}
+        @keyframes wf-bat-drift{0%,100%{transform:translate(-50%,0) rotate(-5deg) scaleY(.85)}50%{transform:translate(calc(-50% + 12px),-8px) rotate(7deg) scaleY(1)}}
+
+        .wf-art-balloons{mask-image:linear-gradient(to bottom,#000 0%,#000 54%,transparent 84%)}
         .wf-art-balloons .wf-sym{opacity:.85}
         .wf-art-krathong .wf-sym{top:130px;width:clamp(37px,6%,64px)!important;height:auto}
         .wf-art-krathong .wf-sym:nth-child(even){top:167px}
