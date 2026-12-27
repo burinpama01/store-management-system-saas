@@ -92,8 +92,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "StoreOS ใช้เฉพาะรูปที่คุณเลือกเพื่อแนบคำขอลา เช่น ใบรับรองแพทย์",
-          "cameraPermission": "StoreOS ไม่เปิดกล้องของคุณ ระบบเลือกรูปแนบคำขอลารองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้",
+          "photosPermission": "StoreOS ใช้เฉพาะรูปที่คุณเลือกเพื่อแนบคำขอลา เช่น ใบรับรองแพทย์ และแนบใบเสร็จกับรายรับรายจ่าย",
+          "cameraPermission": "StoreOS ใช้กล้องเฉพาะตอนที่คุณกดถ่ายรูปใบเสร็จเพื่อแนบกับรายรับรายจ่าย",
           "microphonePermission": "StoreOS ไม่บันทึกเสียงของคุณ ระบบเล่นเสียงแจ้งเตือนและเลือกรูปแนบคำขอลารองรับความสามารถนี้ แต่แอปไม่ได้เรียกใช้"
         }
       ]
@@ -114,7 +114,6 @@
       ],
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
-        "android.permission.CAMERA",
         "android.permission.ACCESS_BACKGROUND_LOCATION",
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",

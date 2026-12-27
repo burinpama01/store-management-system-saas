@@ -1,0 +1,225 @@
+import { z } from 'zod';
+import { createTransactionAction } from '@/app/(dashboard)/accounting/actions';
+import { postPurchaseBillAction, uploadPurchaseImageAction } from '@/app/(dashboard)/costing/purchase-actions';
+import { getTransaction, listAccountingCategories, listTransactions } from '@/modules/accounting/repository';
+import { isRentExpense, RENT_EXPENSE_DENIED } from '@/modules/accounting/rent';
+import { countTransactionImages, getTransactionImageUrls, saveTransactionImage } from '@/modules/accounting/transaction-images';
+import { getStoreLocalDate } from '@/modules/attendance/date';
+import { canViewRent } from '@/modules/costing/access-policy';
+import { getPurchaseSubmitAccess } from '@/modules/purchasing/access';
+import { listSubmitOptions } from '@/modules/purchasing/repository';
+import { INGREDIENT_EXPENSE_CATEGORIES } from '@/modules/purchasing/types';
+import { getStore } from '@/modules/stores/repository';
+import { logSystemEvent } from '@/modules/system/event-log';
+import { satang } from './catalog';
+import type { NativeFinance, NativeFinanceBillOptions } from './parity-contracts';
+
+/**
+ * รายรับรายจ่ายในแอป POS — กติกา สิทธิ์ และการตัดเงินสดใช้ action เดิมของ /accounting และ /purchase-bills
+ * - บันทึก: cashflow.record · ดูรายการ: cashflow.view · ค่าเช่าเห็นและบันทึกได้เฉพาะเจ้าของ/แอดมิน
+ * - บิลซื้อวัตถุดิบ: เฉพาะสาขาที่เปิดแนบบิลหรือเปิดคลัง (ด่านเดิม getPurchaseSubmitAccess)
+ */
+export interface NativeFinanceScope { storeId: string; organizationId: string; userId: string; role: string; can: (permission: string) => boolean }
+type Result = { status: number; body: unknown };
+const ok = (body: unknown): Result => ({ status: 200, body });
+const fail = (error: string, status = 400): Result => ({ status, body: { error } });
+
+export const FINANCE_ROUTES = {
+  finance: 'GET',
+  'finance-record': 'POST',
+  'finance-photo': 'POST',
+  'finance-photos': 'POST',
+  'finance-bill-options': 'GET',
+  'finance-bill-photo': 'POST',
+  'finance-bill': 'POST',
+} as const;
+/** รูปส่งเป็น base64 ใน JSON (ใต้เพดาน 4.5MB ของ Vercel) */
+export const MAX_FINANCE_IMAGE_BASE64 = 4_000_000;
+export const FINANCE_IMAGE_OPERATIONS = new Set(['finance-photo', 'finance-bill-photo']);
+
+const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const image = z.string().min(1).max(MAX_FINANCE_IMAGE_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+const recordSchema = z.object({
+  requestId: z.string().uuid(),
+  type: z.enum(['income', 'expense']),
+  categoryId: uuid,
+  amountSatang: z.number().int().positive().max(1_000_000_000),
+  paymentMethod: z.enum(['cash', 'transfer']),
+  note: z.string().trim().max(200),
+  date: ymd,
+}).strict();
+const photoSchema = z.object({ transactionId: uuid, imageId: z.string().uuid(), imageBase64: image }).strict();
+const billSchema = z.object({
+  supplierName: z.string().trim().max(120),
+  billNo: z.string().trim().max(60),
+  billDate: ymd,
+  evidenceKind: z.enum(['tax_invoice', 'receipt', 'handwritten']),
+  pay: z.enum(['cash', 'transfer', 'unpaid']),
+  note: z.string().trim().max(300),
+  imageIds: z.array(uuid).max(10),
+  lines: z.array(z.object({
+    ingredientId: uuid.nullable(),
+    categoryId: uuid.nullable(),
+    name: z.string().trim().min(1).max(200),
+    qty: z.number().positive().max(9_999_999),
+    unit: z.string().trim().max(30),
+    packSize: z.number().positive().max(999_999),
+    amountSatang: z.number().int().min(0).max(1_000_000_000),
+  }).strict()).min(1).max(50),
+  confirmedWarnings: z.array(z.string().max(500)).max(50),
+}).strict();
+
+const RECENT_DAYS = 7;
+const RECENT_LIMIT = 30;
+const isIngredientCategory = (name: string) => INGREDIENT_EXPENSE_CATEGORIES.includes(name.trim());
+const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
+const daysBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
+
+async function log(scope: NativeFinanceScope, action: string, message: string, context: Record<string, unknown>, level: 'info' | 'warn' = 'info') {
+  await logSystemEvent({ level, source: 'native-pos.finance', action, message, organizationId: scope.organizationId, storeId: scope.storeId, actorUserId: scope.userId, context }).catch(() => undefined);
+}
+
+export async function nativeFinance(operation: string, body: unknown, scope: NativeFinanceScope): Promise<Result> {
+  const canRecord = scope.can('cashflow.record');
+  const canView = scope.can('cashflow.view');
+  if (!canRecord && !(canView && (operation === 'finance' || operation === 'finance-photos'))) return fail('ไม่มีสิทธิ์บันทึกรายรับรายจ่าย', 403);
+  const showRent = canViewRent(scope.role);
+
+  switch (operation) {
+    case 'finance': {
+      const store = await getStore(scope.storeId);
+      if (store.error || !store.data?.timezone) return fail('โหลดข้อมูลร้านไม่สำเร็จ', 502);
+      const today = getStoreLocalDate(store.data.timezone);
+      const [categories, bills, listed] = await Promise.all([
+        listAccountingCategories(scope.storeId),
+        getPurchaseSubmitAccess(),
+        canView ? listTransactions(scope.storeId, { canViewRent: showRent, dateFrom: daysBefore(today, RECENT_DAYS - 1), dateTo: today, pageSize: RECENT_LIMIT }) : null,
+      ]);
+      if (categories.error || listed?.error) return fail('โหลดรายรับรายจ่ายไม่สำเร็จ', 502);
+      const rows = (listed?.data ?? []).filter((row) => row.type !== 'cash_adjustment');
+      const counts = await countTransactionImages(rows.map((row) => row.id));
+      const billsRequired = bills.decision.allowed && bills.decision.expenseMode;
+      return ok({
+        today,
+        canRecord,
+        canView,
+        photos: counts !== null,
+        bills: canRecord && bills.decision.allowed,
+        billsRequired,
+        categories: (categories.data ?? [])
+          .filter((c) => c.type !== 'cash_adjustment')
+          .filter((c) => showRent || !isRentExpense({ type: c.type, categoryName: c.name, costType: c.costType }))
+          .filter((c) => !(billsRequired && c.type === 'expense' && isIngredientCategory(c.name)))
+          .map((c) => ({ id: c.id, name: c.name, type: c.type as 'income' | 'expense' })),
+        entries: rows.map((row) => ({
+          id: row.id,
+          type: row.type as 'income' | 'expense',
+          categoryName: row.categoryName,
+          amountSatang: satang(row.amount),
+          paymentMethod: row.paymentMethod,
+          note: row.note ?? null,
+          date: row.date,
+          photos: counts?.get(row.id) ?? 0,
+          mine: row.createdByUserId === scope.userId,
+        })),
+      } satisfies NativeFinance);
+    }
+
+    case 'finance-record': {
+      const parsed = recordSchema.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลรายการไม่ถูกต้อง');
+      const input = parsed.data;
+      const fd = new FormData();
+      fd.append('requestId', input.requestId);
+      fd.append('type', input.type);
+      fd.append('categoryId', input.categoryId);
+      fd.append('amount', (input.amountSatang / 100).toFixed(2));
+      fd.append('paymentMethod', input.paymentMethod);
+      fd.append('note', input.note);
+      fd.append('date', input.date);
+      const result = await createTransactionAction({ error: null }, fd);
+      if (result.error) return fail(result.error, 409);
+      // ไม่เก็บยอด/หมวด/หมายเหตุใน log — อาจเป็นค่าเช่าที่ผู้จัดการห้ามเห็น
+      await log(scope, 'recordTransaction', `บันทึก${input.type === 'income' ? 'รายรับ' : 'รายจ่าย'}จากแอป`, { transactionId: input.requestId, paymentMethod: input.paymentMethod });
+      return ok({ transactionId: input.requestId });
+    }
+
+    case 'finance-photo': {
+      const parsed = photoSchema.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลรูปไม่ถูกต้อง');
+      const { transactionId, imageId, imageBase64 } = parsed.data;
+      // อ่านด้วยสิทธิ์ผู้ใช้: รายการร้านอื่นหรือค่าเช่าที่ไม่มีสิทธิ์เห็น = ไม่พบ
+      const transaction = await getTransaction(transactionId, scope.storeId);
+      if (transaction.error || !transaction.data || transaction.data.type === 'cash_adjustment') return fail('ไม่พบรายการนี้', 404);
+      if (transaction.data.createdByUserId !== scope.userId && !scope.can('cashflow.manage')) return fail('แนบรูปได้เฉพาะรายการที่คุณบันทึก', 403);
+      const saved = await saveTransactionImage({ organizationId: scope.organizationId, storeId: scope.storeId, transactionId, imageId, userId: scope.userId, bytes: Buffer.from(imageBase64, 'base64') });
+      await log(scope, 'attachTransactionPhoto', saved.ok ? 'แนบรูปใบเสร็จกับรายการบัญชี' : `แนบรูปใบเสร็จไม่สำเร็จ: ${saved.error}`, { transactionId, imageId, ...(saved.ok ? { bytes: saved.bytes } : {}) }, saved.ok ? 'info' : 'warn');
+      return saved.ok ? ok({ attached: true }) : fail(saved.error, 409);
+    }
+
+    case 'finance-photos': {
+      const parsed = z.object({ transactionId: uuid }).strict().safeParse(body);
+      if (!parsed.success) return fail('รหัสรายการไม่ถูกต้อง');
+      const urls = await getTransactionImageUrls(scope.storeId, parsed.data.transactionId);
+      return urls ? ok({ urls }) : fail('โหลดรูปไม่สำเร็จ ลองใหม่อีกครั้ง', 502);
+    }
+
+    case 'finance-bill-options': {
+      const { decision } = await getPurchaseSubmitAccess();
+      if (!decision.allowed) return fail(decision.message, 403);
+      const [options, categories] = await Promise.all([listSubmitOptions(scope.storeId), listAccountingCategories(scope.storeId)]);
+      if (options.error !== null || categories.error) return fail('โหลดรายชื่อวัตถุดิบไม่สำเร็จ', 502);
+      return ok({
+        stockOn: decision.stockOn,
+        photoOverSatang: decision.expenseMode ? 10_000 : null,
+        // ชื่อกับหน่วยเท่านั้น ไม่ส่งราคาทุนให้พนักงาน
+        ingredients: options.data.ingredients.map((i) => ({ id: i.id, name: i.name, unit: i.purchaseUnit })),
+        categories: (categories.data ?? [])
+          .filter((c) => c.type === 'expense' && !isIngredientCategory(c.name) && (showRent || !isRentExpense({ type: c.type, categoryName: c.name, costType: c.costType })))
+          .map((c) => ({ id: c.id, name: c.name })),
+      } satisfies NativeFinanceBillOptions);
+    }
+
+    case 'finance-bill-photo': {
+      const parsed = z.object({ imageBase64: image }).strict().safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลรูปไม่ถูกต้อง');
+      const fd = new FormData();
+      fd.append('file', new File([Buffer.from(parsed.data.imageBase64, 'base64')], 'bill.jpg', { type: 'image/jpeg' }));
+      const result = await uploadPurchaseImageAction(fd);
+      return result.error || !result.imageId ? fail(result.error ?? 'อัปโหลดรูปไม่สำเร็จ', 409) : ok({ imageId: result.imageId });
+    }
+
+    case 'finance-bill': {
+      const parsed = billSchema.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลบิลไม่ถูกต้อง');
+      const bill = parsed.data;
+      if (!showRent) {
+        const categories = await listAccountingCategories(scope.storeId);
+        if (categories.error) return fail('โหลดหมวดรายจ่ายไม่สำเร็จ', 502);
+        const byId = new Map((categories.data ?? []).map((c) => [c.id, c]));
+        const rent = bill.lines.some((line) => {
+          const category = line.categoryId ? byId.get(line.categoryId) : undefined;
+          return category && isRentExpense({ type: 'expense', categoryName: category.name, costType: category.costType, note: line.name });
+        });
+        if (rent) return fail(RENT_EXPENSE_DENIED, 403);
+      }
+      const lines = bill.lines.map((line) => {
+        const packSize = line.ingredientId ? line.packSize : 1;
+        const qty = round4(line.qty * packSize);
+        const lineTotal = line.amountSatang / 100;
+        return { ingredientId: line.ingredientId, expenseCategoryId: line.categoryId, rawName: line.name, qty, unitLabel: null, unitPrice: qty > 0 ? round4(lineTotal / qty) : 0, lineTotal, billQty: line.qty, billUnit: line.unit || null, packSize };
+      });
+      const total = bill.lines.reduce((sum, line) => sum + line.amountSatang, 0) / 100;
+      const result = await postPurchaseBillAction({
+        supplierId: null, supplierName: bill.supplierName || null, billNo: bill.billNo || null, billDate: bill.billDate, evidenceKind: bill.evidenceKind,
+        discount: 0, vatAmount: 0, total, paymentStatus: bill.pay === 'unpaid' ? 'unpaid' : 'paid', paymentMethod: bill.pay === 'unpaid' ? null : bill.pay,
+        dueDate: null, note: bill.note || null, source: 'manual', imageIds: bill.imageIds, lines,
+      }, bill.confirmedWarnings);
+      if (result.error) return fail(result.error, 409);
+      if (result.warnings) return ok({ warnings: result.warnings });
+      return ok({ status: result.status ?? 'posted' });
+    }
+  }
+  return fail('ไม่พบรายการที่เรียก', 404);
+}

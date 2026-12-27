@@ -8,18 +8,20 @@ type Row = Record<string, unknown>;
 const m = vi.hoisted(() => ({
   role: "owner",
   catError: false,
+  duplicate: false,
   calls: [] as Array<{ table: string; op: string; args: unknown[] }>,
   log: vi.fn(async (event: Record<string, unknown>) => void event),
 }));
 const ID = (n: number) => `${n}1111111-1111-4111-8111-111111111111`;
 const cat = (n: number, name: string, type: string, cost_type: string | null): Row => ({ id: ID(n), store_id: "s1", organization_id: "o1", name, type, cost_type, is_default: false, sort_order: n });
 const CATS = [cat(1, "สถานที่", "expense", "rent"), cat(2, "ค่าเช่าโกดัง", "expense", null), cat(3, "จิปาถะ", "expense", null), cat(4, "รับค่าเช่าตู้", "income", null)];
-const tx = (n: number, c: Row, amount: number, note: string | null = null): Row => ({ id: ID(n), store_id: "s1", organization_id: "o1", type: c.type, category_id: c.id, category_name: c.name, amount, payment_method: "cash", note, date: "2026-12-20", order_id: null });
+const tx = (n: number, c: Row, amount: number, note: string | null = null): Row => ({ id: ID(n), store_id: "s1", organization_id: "o1", type: c.type, category_id: c.id, category_name: c.name, amount, payment_method: "cash", note, date: "2026-12-20", order_id: null, created_by_user_id: "u1" });
 const TXS = [tx(5, CATS[0], 7123), tx(6, CATS[1], 913), tx(7, CATS[2], 834, "จ่ายค่าเช่า ธ.ค."), tx(8, CATS[2], 56), tx(9, CATS[3], 321, "ค่าเช่าตู้")];
 
 /** จำลองเงื่อนไข .or() ของ withoutRentFilter กับข้อมูล (ไวยากรณ์จริงตรวจกับ PostgREST ในเครื่องแล้ว) */
 function rowsFor(table: string, calls: typeof m.calls): Row[] {
   const or = calls.find((c) => c.op === "or")?.args[0] as string | undefined;
+  if (table === "transaction_images") return [];
   let rows = table === "transactions" ? TXS : CATS;
   if (or && table === "accounting_categories") rows = rows.filter((r) => r.type === "expense" && (r.cost_type === "rent" || String(r.name).includes("ค่าเช่า")));
   if (or && table === "transactions") {
@@ -53,10 +55,11 @@ vi.mock("@/server/integrations/supabase/server", () => ({
       const result = () => {
         const rows = own.some((c) => c.op === "insert") ? [{ ...TXS[3], id: ID(9) }] : rowsFor(table, own);
         const fail = m.catError && table === "accounting_categories" && own.some((c) => c.op === "or");
+        if (m.duplicate && table === "transactions" && own.some((c) => c.op === "insert")) return { data: null, count: 0, error: { code: "23505", message: "duplicate key" } };
         return { data: fail ? null : rows, count: rows.length, error: fail ? { code: "XX", message: "boom" } : null };
       };
       const query: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve(result()).then(ok) };
-      for (const op of ["select", "order", "limit", "eq", "or", "gte", "lte", "range", "insert", "delete"]) {
+      for (const op of ["select", "order", "limit", "eq", "or", "in", "gte", "lte", "range", "insert", "delete"]) {
         query[op] = (...args: unknown[]) => { own.push({ table, op, args }); m.calls.push({ table, op, args }); return query; };
       }
       query.single = async () => { const r = result(); return { data: r.data?.[0] ?? null, error: r.error }; };
@@ -80,7 +83,7 @@ const form = (categoryId: string, note = "") => {
 };
 const wrote = (op: string) => m.calls.filter((c) => c.op === op);
 
-beforeEach(() => { m.role = "owner"; m.catError = false; m.calls = []; m.log.mockClear(); });
+beforeEach(() => { m.role = "owner"; m.catError = false; m.duplicate = false; m.calls = []; m.log.mockClear(); });
 
 describe("รายจ่ายค่าเช่าในหน้าบัญชี", () => {
   it("นับเป็นค่าเช่าจากประเภท ชื่อหมวด และหมายเหตุ เฉพาะรายจ่าย", () => {
@@ -133,6 +136,14 @@ describe("รายจ่ายค่าเช่าในหน้าบัญ�
     m.role = "owner";
     expect((await createTransactionAction({ error: null }, form(ID(1)))).error).toBeNull();
     expect(wrote("insert").filter((c) => c.table === "transactions")).toHaveLength(2);
+  });
+
+  it("แอปส่งคำขอเดิมซ้ำ: ไม่ตัดเงินสดซ้ำ และข้อมูลไม่ตรงของเดิมต้องแจ้ง", async () => {
+    m.duplicate = true;
+    const again = (amount: string) => { const fd = form(ID(3)); fd.set("requestId", ID(8)); fd.set("amount", amount); fd.set("note", ""); fd.set("date", "2026-12-20"); return createTransactionAction({ error: null }, fd); };
+    expect((await again("56")).error).toBeNull();
+    expect((await again("57")).error).toContain("บันทึกไปแล้ว");
+    expect(wrote("insert").every((c) => c.table === "transactions")).toBe(true);
   });
 
   it("ลบ: ผู้จัดการส่ง id ค่าเช่ามาได้ 'ไม่พบรายการ' · เจ้าของลบได้และสมุดเงินสดไม่เขียนว่าค่าเช่า", async () => {

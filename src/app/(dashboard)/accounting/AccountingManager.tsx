@@ -11,6 +11,7 @@ import {
   createAccountingCategoryAction,
   createTransactionAction,
   deleteTransactionAction,
+  getTransactionPhotosAction,
 } from "./actions";
 
 const TYPE_LABEL: Record<TransactionType, string> = {
@@ -29,6 +30,38 @@ function fmt(n: number) {
   return n.toLocaleString("th-TH", { minimumFractionDigits: 2 });
 }
 
+/** ปุ่มเปิดรูปใบเสร็จของรายการ — ขอลิงก์ชั่วคราวตอนกดเท่านั้น */
+function TransactionPhotos({ transactionId, count }: { transactionId: string; count: number }) {
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<{ error: string | null; urls: string[] } | null>(null);
+  const show = async () => {
+    setOpen(true);
+    setState(null);
+    setState(await getTransactionPhotosAction(transactionId).catch(() => ({ error: "โหลดรูปไม่สำเร็จ ลองใหม่อีกครั้ง", urls: [] })));
+  };
+  return (
+    <>
+      <button type="button" onClick={() => void show()} className="ml-2 inline-flex min-h-11 items-center text-xs font-medium text-blue-700 underline">
+        ดูรูป ({count})
+      </button>
+      {open && (
+        <ModalDialog open title="รูปใบเสร็จ" size="md" onClose={() => setOpen(false)}>
+          {!state && <p className="text-sm text-gray-500">กำลังโหลดรูป…</p>}
+          {state?.error && <p role="alert" className="text-sm text-red-600">{state.error}</p>}
+          <div className="space-y-3">
+            {state?.urls.map((url, index) => (
+              <a key={url} href={url} target="_blank" rel="noreferrer" className="block">
+                {/* eslint-disable-next-line @next/next/no-img-element -- ลิงก์เซ็นชั่วคราวจาก bucket ส่วนตัว ไม่ผ่านตัวย่อรูปของ Vercel */}
+                <img src={url} alt={`ใบเสร็จรูปที่ ${index + 1}`} className="w-full rounded border border-gray-200" />
+              </a>
+            ))}
+          </div>
+        </ModalDialog>
+      )}
+    </>
+  );
+}
+
 interface Props {
   storeId: string;
   /** ส่งบิลซื้อได้ (เปิดคลังหรือเปิดแนบบิลแล้ว) */
@@ -42,6 +75,8 @@ interface Props {
   canViewRent: boolean;
   initialTransactions: Transaction[];
   totalCount: number;
+  /** จำนวนรูปใบเสร็จต่อรายการ (แนบจากแอป POS) */
+  photoCounts?: Record<string, number>;
   categories: AccountingCategory[];
   summary: CashflowSummary;
   cashBalance: number;
@@ -60,6 +95,7 @@ export function AccountingManager({
   canViewRent,
   initialTransactions,
   totalCount,
+  photoCounts = {},
   categories,
   summary,
   cashBalance,
@@ -324,6 +360,7 @@ export function AccountingManager({
                       </td>
                       <td className="px-3 py-2 text-gray-500 truncate max-w-[160px]">
                         {tx.note ?? "—"}
+                        {photoCounts[tx.id] > 0 && <TransactionPhotos transactionId={tx.id} count={photoCounts[tx.id]} />}
                       </td>
                       <td
                         className={`px-3 py-2 text-right font-medium tabular-nums ${

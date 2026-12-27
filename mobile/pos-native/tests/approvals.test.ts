@@ -69,9 +69,9 @@ describe('รออนุมัติ', () => {
   it('คำขอของตัวเองไม่มีปุ่มปฏิเสธ/ยืนยัน', () => {
     expect(read('../src/Approvals.tsx')).toContain("{waiting && !item.isOwn && <View style={{ flexDirection: 'row'");
   });
-  it('แนบรูปใช้คลังรูปเท่านั้น ไม่ขอสิทธิ์กล้อง/ไมค์บน Android', () => {
+  it('แนบรูปคำขอลาใช้คลังรูปเท่านั้น และแอปไม่ขอสิทธิ์ไมค์บน Android', () => {
     expect(read('../src/MyLeave.tsx')).not.toMatch(/launchCamera|requestCamera|requestMediaLibrary/);
     const { android } = JSON.parse(read('../app.json')).expo;
-    expect(android.blockedPermissions).toEqual(expect.arrayContaining(['android.permission.CAMERA', 'android.permission.RECORD_AUDIO']));
+    expect(android.blockedPermissions).toEqual(expect.arrayContaining(['android.permission.RECORD_AUDIO']));
   });
 });
