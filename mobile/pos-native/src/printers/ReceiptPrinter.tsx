@@ -5,7 +5,7 @@ import type { NativeOrderDetail } from '../../../../src/modules/native-pos/workf
 import type { NativeReceiptClaim } from '../../../../src/modules/native-pos/loyalty-contracts';
 import type { NativeReceiptHeader } from '../../../../src/modules/native-pos/parity-contracts';
 import { autoPrintFailed, autoPrintTarget } from '../domain/auto-print';
-import { btPrintMessage, loadBtPrinter } from '../domain/bt-printer';
+import { btPrintMessage, btPrinterVia, loadBtPrinter } from '../domain/bt-printer';
 import { lanPrintMessage, loadLanPrinter } from '../domain/lan-printer';
 import { receiptClaimVisible } from '../domain/loyalty';
 import { NO_RECEIPT_PRINTER, PRINT_INTERRUPTED, claimPrintJob, type ReceiptJob, type ReceiptPrintResult } from '../domain/receipt-job';
@@ -57,7 +57,7 @@ export function ReceiptPrinter({ job, request, storeName, header, onDone }: {
           finish({ ok: !autoPrintFailed(result.state), message: lanPrintMessage(result.state, result.error) });
         } else {
           const { printViewToBluetooth } = await import('./bt-print'); const result = await printViewToBluetooth(view, bt!);
-          finish({ ok: !autoPrintFailed(result.state), message: btPrintMessage(result.state, result.error) });
+          finish({ ok: !autoPrintFailed(result.state), message: btPrintMessage(result.state, result.error, btPrinterVia(bt!) !== 'Bluetooth') });
         }
       } catch (error) { finish({ ok: false, message: error instanceof Error ? error.message : 'พิมพ์ใบเสร็จไม่สำเร็จ' }); }
     })();

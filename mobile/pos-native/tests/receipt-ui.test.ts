@@ -12,7 +12,7 @@ function render(status:string,claimOrder='a',printer:any=undefined,bt:any=undefi
   if(name==='./domain/lan-printer')return {loadLanPrinter:async()=>null,lanPrinterLabel:()=>'192.168.1.20:9100 · 58 mm',lanPrintMessage:()=>''};
   if(name==='./printers/ReceiptPaper')return {ReceiptPaper:'ReceiptPaper'};
   if(name==='./domain/auto-print')return {autoPrintFailed:()=>false,autoPrintReady:()=>false,autoPrintTarget:()=>null,loadAutoPrint:async()=>false,takeAutoPrint:()=>false};
-  if(name==='./domain/bt-printer')return {loadBtPrinter:async()=>null,btPrinterLabel:(p:any)=>`${p.name} · 58 mm`,btPrintMessage:()=>''};
+  if(name==='./domain/bt-printer')return {loadBtPrinter:async()=>null,btPrinterVia:()=>'Bluetooth',btPrinterLabel:(p:any)=>`${p.name} · 58 mm`,btPrintMessage:()=>''};
   if(name==='./domain/loyalty')return {receiptClaimVisible};if(name==='./domain/receipt-export')return {paperScale:(a:number,d:number)=>a>0?Math.min(1,a/d):1};if(name==='./theme')return {theme:{}};throw Error(name);
  }});
  return exports.Receipt({orderId:'a',request:vi.fn(),demo:false,storeName:'ร้านสาธิต'});

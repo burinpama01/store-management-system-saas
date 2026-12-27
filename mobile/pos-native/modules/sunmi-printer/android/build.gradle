@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.burin.storeos'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.sunmiprinter"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  // ไลบรารีทางการของ SUNMI (คุยกับบริการพิมพ์ในเครื่อง ไม่ใช้เน็ต)
+  implementation 'com.sunmi:printerlibrary:1.0.18'
+}

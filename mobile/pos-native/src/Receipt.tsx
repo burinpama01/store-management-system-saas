@@ -8,7 +8,7 @@ import {theme} from './theme';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {loadLanPrinter,lanPrinterLabel,lanPrintMessage,type SavedLanPrinter} from './domain/lan-printer';
 import {ReceiptPaper} from './printers/ReceiptPaper';
-import {loadBtPrinter,btPrinterLabel,btPrintMessage,type SavedBtPrinter} from './domain/bt-printer';
+import {loadBtPrinter,btPrinterLabel,btPrinterVia,btPrintMessage,type SavedBtPrinter} from './domain/bt-printer';
 import type {NativeReceiptHeader} from '../../../src/modules/native-pos/parity-contracts';
 import {autoPrintFailed,autoPrintReady,autoPrintTarget,loadAutoPrint,takeAutoPrint,type AutoPrintTarget} from './domain/auto-print';
 type Request=<T>(operation:string,body?:unknown)=>Promise<T>;
@@ -40,7 +40,7 @@ export function Receipt({orderId,request,demo,storeName,header}:{orderId:string;
  async function printBt():Promise<boolean|null>{
   if(!btPrinter||!order||order.status!=='paid'||printLock.current)return null;takeAutoPrint(orderId);printLock.current=true;setPrinting(true);setPrintMessage('');setAutoFailed(null);
   try{const {printViewToBluetooth}=await import('./printers/bt-print');// A second paper exists only when the Bluetooth printer's width differs from the WiFi one.
-  const result=await printViewToBluetooth(printer&&printer.dots!==btPrinter.dots?btPaper:paper,btPrinter);if(alive.current)setPrintMessage(btPrintMessage(result.state,result.error));return autoPrintFailed(result.state);}
+  const result=await printViewToBluetooth(printer&&printer.dots!==btPrinter.dots?btPaper:paper,btPrinter);if(alive.current)setPrintMessage(btPrintMessage(result.state,result.error,btPrinterVia(btPrinter)!=='Bluetooth'));return autoPrintFailed(result.state);}
   catch(e){if(alive.current)setPrintMessage(e instanceof Error?e.message:'พิมพ์ใบเสร็จไม่สำเร็จ');return true;}
   finally{printLock.current=false;if(alive.current)setPrinting(false);}
  }
@@ -86,16 +86,16 @@ export function Receipt({orderId,request,demo,storeName,header}:{orderId:string;
    // Each printer prints a paper laid out at its own width (no scaling).
    const dots=printer?.dots??btPrinter?.dots??384;
    return <View style={{gap:10}} onLayout={event=>setBoxWidth(event.nativeEvent.layout.width)}>
-    {printer||btPrinter?<Text style={{color:theme.text,fontWeight:'700'}}>{[printer&&`พิมพ์ผ่าน WiFi · ${lanPrinterLabel(printer)}`,btPrinter&&`พิมพ์ผ่าน Bluetooth · ${btPrinterLabel(btPrinter)}`].filter(Boolean).join('\n')}</Text>:null}
+    {printer||btPrinter?<Text style={{color:theme.text,fontWeight:'700'}}>{[printer&&`พิมพ์ผ่าน WiFi · ${lanPrinterLabel(printer)}`,btPrinter&&`พิมพ์ผ่าน ${btPrinterVia(btPrinter)} · ${btPrinterLabel(btPrinter)}`].filter(Boolean).join('\n')}</Text>:null}
     <FitPaper available={boxWidth} dots={dots}><ReceiptPaper key={logoUri??'no-logo'} ref={paper} order={order} storeName={storeName} header={header} dots={dots} claim={claim} onQrLoad={()=>setQrReady(true)} onLogoLoad={()=>setLogoReady(true)}/></FitPaper>
     {printer&&btPrinter&&printer.dots!==btPrinter.dots?<FitPaper available={boxWidth} dots={btPrinter.dots}><ReceiptPaper key={logoUri??'no-logo'} ref={btPaper} order={order} storeName={storeName} header={header} dots={btPrinter.dots} claim={claim} onLogoLoad={()=>setBtLogoReady(true)}/></FitPaper>:null}
     {printer?<Pressable accessibilityRole="button" accessibilityLabel="พิมพ์ใบเสร็จผ่าน WiFi" disabled={off} onPress={()=>void printLan()} style={{minHeight:52,padding:16,borderRadius:12,backgroundColor:off?theme.soft:theme.primary}}><Text style={{color:off?theme.muted:'#fff',fontWeight:'700'}}>{printing?'กำลังส่งงานพิมพ์…':waitQr?'กำลังเตรียมภาพ…':'พิมพ์ใบเสร็จ (WiFi)'}</Text></Pressable>:null}
-    {btPrinter?<Pressable accessibilityRole="button" accessibilityLabel="พิมพ์ใบเสร็จผ่าน Bluetooth" disabled={off} onPress={()=>void printBt()} style={{minHeight:52,padding:16,borderRadius:12,backgroundColor:off?theme.soft:theme.primary}}><Text style={{color:off?theme.muted:'#fff',fontWeight:'700'}}>{printing?'กำลังส่งงานพิมพ์…':waitQr?'กำลังเตรียมภาพ…':'พิมพ์ใบเสร็จ (Bluetooth)'}</Text></Pressable>:null}
+    {btPrinter?<Pressable accessibilityRole="button" accessibilityLabel={`พิมพ์ใบเสร็จผ่าน ${btPrinterVia(btPrinter)}`} disabled={off} onPress={()=>void printBt()} style={{minHeight:52,padding:16,borderRadius:12,backgroundColor:off?theme.soft:theme.primary}}><Text style={{color:off?theme.muted:'#fff',fontWeight:'700'}}>{printing?'กำลังส่งงานพิมพ์…':waitQr?'กำลังเตรียมภาพ…':`พิมพ์ใบเสร็จ (${btPrinterVia(btPrinter)})`}</Text></Pressable>:null}
     <View style={{flexDirection:'row',gap:10}}>
      <Pressable accessibilityRole="button" accessibilityLabel="ส่งใบเสร็จเป็นรูปภาพ" disabled={off} onPress={()=>void exportReceipt('image')} style={{flex:1,minHeight:52,padding:14,borderRadius:12,backgroundColor:theme.soft,opacity:off?.5:1,alignItems:'center',justifyContent:'center'}}><Text style={{color:theme.primary,fontWeight:'700'}}>{exporting?'กำลังเตรียมไฟล์…':'ส่งเป็นรูปภาพ'}</Text></Pressable>
      <Pressable accessibilityRole="button" accessibilityLabel="ส่งใบเสร็จเป็นไฟล์ PDF" disabled={off} onPress={()=>void exportReceipt('pdf')} style={{flex:1,minHeight:52,padding:14,borderRadius:12,backgroundColor:theme.soft,opacity:off?.5:1,alignItems:'center',justifyContent:'center'}}><Text style={{color:theme.primary,fontWeight:'700'}}>{exporting?'กำลังเตรียมไฟล์…':'ส่งเป็น PDF'}</Text></Pressable>
     </View>
-    {autoFailed?<View accessibilityRole="alert" style={{gap:8,padding:12,borderRadius:12,borderWidth:1,borderColor:theme.danger}}><Text style={{color:theme.danger,fontWeight:'700'}}>พิมพ์ใบเสร็จอัตโนมัติไม่ออก · ตรวจเครื่องพิมพ์ ({autoFailed==='lan'?'WiFi':'Bluetooth'}) แล้วกดพิมพ์ใหม่</Text>
+    {autoFailed?<View accessibilityRole="alert" style={{gap:8,padding:12,borderRadius:12,borderWidth:1,borderColor:theme.danger}}><Text style={{color:theme.danger,fontWeight:'700'}}>พิมพ์ใบเสร็จอัตโนมัติไม่ออก · ตรวจเครื่องพิมพ์ ({autoFailed==='lan'?'WiFi':btPrinter?btPrinterVia(btPrinter):'Bluetooth'}) แล้วกดพิมพ์ใหม่</Text>
      <Pressable accessibilityRole="button" accessibilityLabel="พิมพ์ใบเสร็จใหม่" disabled={off} onPress={()=>void autoPrint(autoFailed)} style={{minHeight:48,padding:12,borderRadius:12,backgroundColor:off?theme.soft:theme.danger,alignItems:'center'}}><Text style={{color:off?theme.muted:'#fff',fontWeight:'700'}}>{printing?'กำลังส่งงานพิมพ์…':'พิมพ์ใหม่'}</Text></Pressable></View>:null}
     {printMessage?<Text accessibilityRole="alert" style={{color:theme.text,lineHeight:22}}>{printMessage}</Text>:null}
    </View>;})()}

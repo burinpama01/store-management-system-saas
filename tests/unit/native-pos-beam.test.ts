@@ -1,9 +1,9 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(()=>({service:vi.fn(),read:vi.fn(),create:vi.fn(),refresh:vi.fn(),ready:vi.fn(),config:vi.fn(),recover:vi.fn()}));
-vi.mock('@/modules/payments/beam-service',()=>({createBeamQrPayment:mocks.create,refreshBeamPayment:mocks.refresh,isBeamReadyForStore:mocks.ready,getBeamConfig:mocks.config}));
-vi.mock('@/modules/payments/beam-client',()=>({createBeamQrCharge:mocks.recover}));
+const mocks = vi.hoisted(()=>({service:vi.fn(),read:vi.fn(),create:vi.fn(),refresh:vi.fn(),ready:vi.fn(),config:vi.fn(),recover:vi.fn(),cancel:vi.fn(),charge:vi.fn()}));
+vi.mock('@/modules/payments/beam-service',()=>({createBeamQrPayment:mocks.create,refreshBeamPayment:mocks.refresh,isBeamReadyForStore:mocks.ready,getBeamConfig:mocks.config,cancelBeamQrPayment:mocks.cancel}));
+vi.mock('@/modules/payments/beam-client',()=>({createBeamQrCharge:mocks.recover,getBeamCharge:mocks.charge}));
 vi.mock('@/server/integrations/supabase/server',()=>({createSupabaseServiceClient:mocks.service}));
-import { nativeBeamRequestId, prepareNativeBeam, checkNativeBeam } from '@/modules/native-pos/beam';
+import { cancelNativeBeam, nativeBeamRequestId, prepareNativeBeam, checkNativeBeam } from '@/modules/native-pos/beam';
 const scope={storeId:'store',organizationId:'org',userId:'user'};
 const operationId='30000000-0000-4000-8000-000000000003';
 beforeEach(()=>{vi.clearAllMocks();const query:any={select:()=>query,eq:()=>query,maybeSingle:mocks.read};mocks.service.mockResolvedValue({from:()=>query});mocks.read.mockResolvedValue({data:null,error:null});mocks.ready.mockResolvedValue(true);mocks.refresh.mockResolvedValue({ok:true,status:'PAID',amount:65});mocks.create.mockResolvedValue({ok:true,qr:{gatewayPaymentId:'gateway',amount:65,status:'PENDING',qrPayload:'sample',qrImageBase64:null,expiresAt:null}});});
@@ -51,4 +51,35 @@ it('rejects a different provider charge ID during image recovery',async()=>{
 it('fails closed on lookup failures and changed refreshed amount',async()=>{
  mocks.read.mockResolvedValueOnce({data:null,error:{message:'db'}});await expect(prepareNativeBeam(scope,operationId,6500)).rejects.toThrow();expect(mocks.create).not.toHaveBeenCalled();
  mocks.read.mockResolvedValue({data:{id:'gateway',amount:65,organization_id:'org',store_id:'store',storeos_reference:`beam:${nativeBeamRequestId(scope,operationId)}`,metadata:{createdBy:'user'},pos_payment_id:null,order_id:null},error:null});mocks.refresh.mockResolvedValue({ok:true,status:'PAID',amount:60});await expect(checkNativeBeam(scope,operationId,'gateway',6500)).rejects.toThrow();
+});
+
+const openRow=(patch={})=>({data:{id:'gateway',provider_config_id:'config',organization_id:'org',store_id:'store',amount:65,status:'PENDING',provider_payment_id:'charge',injected_emv_payload:null,storeos_reference:`beam:${nativeBeamRequestId(scope,operationId)}`,metadata:{createdBy:'user'},pos_payment_id:null,order_id:null,...patch},error:null});
+const live=()=>mocks.config.mockResolvedValue({id:'config',environment:'live',creds:{}});
+it('releases the bill only after Beam says unpaid and the row is really cancelled',async()=>{
+ live();mocks.charge.mockResolvedValue({ok:true,data:{status:'PENDING'}});mocks.cancel.mockResolvedValue({error:null});
+ mocks.read.mockResolvedValueOnce(openRow()).mockResolvedValueOnce(openRow({status:'CANCELLED'}));
+ expect(await cancelNativeBeam(scope,operationId,6500)).toEqual({released:true});
+ expect(mocks.cancel).toHaveBeenCalledWith(expect.objectContaining({storeId:'store',gatewayPaymentId:'gateway',actorUserId:'user'}));
+});
+it('never releases a bill that Beam already charged',async()=>{
+ live();mocks.charge.mockResolvedValue({ok:true,data:{status:'SUCCEEDED'}});mocks.read.mockResolvedValueOnce(openRow());
+ expect(await cancelNativeBeam(scope,operationId,6500)).toMatchObject({released:false,qr:{status:'PAID'}});
+ mocks.read.mockResolvedValueOnce(openRow({status:'EXPIRED'}));
+ expect(await cancelNativeBeam(scope,operationId,6500)).toMatchObject({released:false,qr:{status:'REVIEW_REQUIRED'}});
+ for(const status of ['PAID','LATE_PAID','REVIEW_REQUIRED']){mocks.read.mockResolvedValueOnce(openRow({status}));expect(await cancelNativeBeam(scope,operationId,6500)).toMatchObject({released:false,qr:{status}});}
+ expect(mocks.cancel).not.toHaveBeenCalled();
+});
+it('keeps the bill locked when Beam cannot be asked, or the money lands while cancelling',async()=>{
+ live();mocks.read.mockResolvedValueOnce(openRow());mocks.charge.mockResolvedValueOnce({ok:false,error:'x'});
+ await expect(cancelNativeBeam(scope,operationId,6500)).rejects.toThrow('Beam');expect(mocks.cancel).not.toHaveBeenCalled();
+ mocks.config.mockResolvedValueOnce({id:'changed',environment:'live',creds:{}});mocks.read.mockResolvedValueOnce(openRow());
+ await expect(cancelNativeBeam(scope,operationId,6500)).rejects.toThrow('Beam');
+ mocks.charge.mockResolvedValue({ok:true,data:{status:'PENDING'}});mocks.read.mockResolvedValueOnce(openRow()).mockResolvedValueOnce(openRow({status:'PAID'}));
+ expect(await cancelNativeBeam(scope,operationId,6500)).toMatchObject({released:false,qr:{status:'PAID'}});
+ mocks.read.mockResolvedValueOnce(openRow()).mockResolvedValueOnce(openRow());
+ await expect(cancelNativeBeam(scope,operationId,6500)).rejects.toThrow('ยกเลิก');
+});
+it('refuses another user, amount or an already used payment; a charge that was never created is released',async()=>{
+ for(const patch of [{metadata:{createdBy:'other'}},{amount:1},{order_id:'o'}]){mocks.read.mockResolvedValueOnce(openRow(patch));await expect(cancelNativeBeam(scope,operationId,6500)).rejects.toThrow();}
+ expect(mocks.cancel).not.toHaveBeenCalled();expect(await cancelNativeBeam(scope,operationId,6500)).toEqual({released:true});
 });

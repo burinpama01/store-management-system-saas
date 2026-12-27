@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS, keepPendingDisplayPayment, displayQrFor } from '../src/domain/customer-display';
+import { qrRetryMs } from '../src/domain/qr-retry';
+import { displayCustomerName, displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS, keepPendingDisplayPayment, displayQrFor } from '../src/domain/customer-display';
 
 const lines = [
   { name: 'ลาเต้', quantity: 2, unitSatang: 7500, choiceLabel: 'เย็น · หวานน้อย' },
@@ -83,4 +84,16 @@ it('customer display shows the Beam QR while it waits for payment, otherwise the
   expect(displayQrFor({ method: 'beam', promptPay: pp, beam: { ...beam, imageUri: null }, beamPending: true })).toBeNull();
   expect(displayQrFor({ method: 'qr_promptpay', promptPay: pp, beam: null, beamPending: false })).toBe(pp);
   expect(displayQrFor({ method: 'cash', promptPay: pp, beam: null, beamPending: false })).toBeNull();
+});
+
+it('shows the customer name of the bill, never on idle/paid screens and never a phone number', () => {
+  expect(displayCustomerName('scanning', ' Burin ')).toBe('Burin');
+  expect(displayCustomerName('checkout', 'คุณเอ 2')).toBe('คุณเอ 2');
+  for (const name of [null, undefined, '  ', '0812345678', '081-234-5678', 'แอน 081 234 5678']) expect(displayCustomerName('scanning', name)).toBeUndefined();
+  for (const status of ['idle', 'paid'] as const) expect(displayCustomerName(status, 'Burin')).toBeUndefined();
+  expect(nativeDisplaySnapshot({ lines, totalSatang: 27000, status: 'scanning', customerName: 'Burin' }).customerName).toBe('Burin');
+});
+
+it('redraws a QR that did not appear, waiting longer each time', () => {
+  expect([0, 1, 2, 3, 50].map(qrRetryMs)).toEqual([4_000, 8_000, 16_000, 30_000, 30_000]);
 });

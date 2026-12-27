@@ -43,3 +43,11 @@ export function platformUpdate(os: string, config: UpdateConfig, platform: Insta
   if (os === 'android') return { installed: parseBuild(platform?.android?.versionCode), info: config?.appUpdateAndroid ?? null };
   return { installed: null, info: null };
 }
+
+export const versionLabel = (version: string | null | undefined, build: number | null) => `รุ่น ${version || '-'}${build === null ? '' : ` (build ${build})`}`;
+/** ผลปุ่ม "เช็กอัปเดต": ไม่สนว่าวันนี้กด "ไว้ทีหลัง" ไปแล้ว */
+export function checkedUpdate(installed: number | null, info: NativeAppUpdate | null | undefined): { text: string; url: string | null } {
+  if (installed === null || !info || parseBuild(info.latestBuild) === null || !/^https:\/\//.test(info.url)) return { text: 'ตรวจรุ่นล่าสุดไม่ได้ กรุณาลองใหม่ภายหลัง', url: null };
+  const prompt = updatePrompt(installed, info, null, '');
+  return prompt ? { text: prompt.body, url: prompt.url } : { text: 'ใช้รุ่นล่าสุดอยู่แล้ว', url: null };
+}

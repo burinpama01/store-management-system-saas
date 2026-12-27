@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Android 11+ ต้องประกาศก่อนจึงมองเห็นบริการพิมพ์ของ SUNMI -->
+  <queries>
+    <package android:name="woyou.aidlservice.jiuiv5" />
+  </queries>
+</manifest>

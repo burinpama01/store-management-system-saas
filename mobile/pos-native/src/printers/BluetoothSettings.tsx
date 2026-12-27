@@ -5,6 +5,7 @@ import { theme } from '../theme';
 import { runPrintJob } from '../domain/printing';
 import type { PaperDots } from '../domain/lan-printer';
 import { btPrinterLabel, clearBtPrinter, loadBtPrinter, makeBtPrinter, saveBtPrinter, type SavedBtPrinter } from '../domain/bt-printer';
+import { isSunmiPrinter } from '../domain/sunmi-printer';
 import type { BlePrinter } from './ble';
 
 export function BluetoothSettings() {
@@ -20,7 +21,7 @@ export function BluetoothSettings() {
   const [connectingId, setConnectingId] = useState<string | null>(null);
   useEffect(() => {
     mounted.current = true;
-    void loadBtPrinter(AsyncStorage).then(printer => { if (mounted.current && printer) { setSaved(printer); setDots(printer.dots); } });
+    void loadBtPrinter(AsyncStorage).then(printer => { if (mounted.current && printer && !isSunmiPrinter(printer)) { setSaved(printer); setDots(printer.dots); } });
     // The Bluetooth manager is shared with receipts: leave the connection open, only stop scanning.
     return () => { mounted.current = false; driver.current?.stopScan(); };
   }, []);
