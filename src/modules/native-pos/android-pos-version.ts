@@ -11,10 +11,10 @@ import type { NativeAppUpdate } from "./parity-contracts";
  * — **ลำดับห้ามสลับ: อัปโหลด APK ก่อน แล้วค่อยขึ้นเลขนี้** ไม่งั้นเครื่องถูกชวนไปโหลดไฟล์รุ่นเก่า
  * 0 = ยังไม่มี APK ให้โหลด ⇒ ไม่มีใครถูกชวน
  */
-export const ANDROID_POS_LATEST_BUILD = 34;
+export const ANDROID_POS_LATEST_BUILD = 35;
 export const ANDROID_POS_MIN_BUILD = 0;
 export const ANDROID_POS_VERSION_NAME = "1.1.0";
-export const ANDROID_POS_NOTES = "รับออเดอร์ออนไลน์จากเครื่องอื่นแล้ว เครื่องนี้หยุดร้องเอง";
+export const ANDROID_POS_NOTES = "จอลูกค้าและเครื่องพิมพ์ในตัว SUNMI, เครื่องเล่นเพลงในร้าน, หน้าเบิกเงิน และเปลี่ยนวิธีชำระเมื่อ QR Beam ใช้ไม่ได้";
 /** ลิงก์ดาวน์โหลดสาธารณะ (https) — redirect ไปไฟล์ APK ใน Supabase storage */
 export const ANDROID_POS_UPDATE_URL = "https://store-os-manage.vercel.app/download/android-pos";
 /** ชื่อไฟล์ใน bucket `app` */
