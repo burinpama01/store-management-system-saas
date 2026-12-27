@@ -19,6 +19,7 @@ import {
 } from "@/modules/online-orders/geo";
 import type { DeliveryRoute } from "@/modules/online-orders/route-google";
 import { getRiderRouteAction, type RiderJobVM } from "./actions";
+import { RIDER_PAYMENT_CLASS, riderPaymentBadge } from "./payment-badge";
 
 interface Fix {
   lat: number;
@@ -83,6 +84,7 @@ export function DriveMode({
   const [follow, setFollow] = useState(true);
   const [stepIndex, setStepIndex] = useState(0);
   const [offRoute, setOffRoute] = useState(false);
+  const payment = riderPaymentBadge(job);
   const [arrived, setArrived] = useState(false);
   const [wakeOk, setWakeOk] = useState<boolean | null>(null);
   const offSinceRef = useRef<number | null>(null);
@@ -394,8 +396,8 @@ export function DriveMode({
           <a href={`tel:${job.customerPhone}`} className="text-orange-700 underline">
             โทร
           </a>
-          {job.paymentMethod === "cod" ? ` · เก็บ ฿${job.total.toLocaleString("th-TH")}` : ""}
         </p>
+        <p className={`rounded-lg px-3 py-2 text-center text-base font-bold ${RIDER_PAYMENT_CLASS[payment.tone]}`}>{payment.text}</p>
         <div className="flex gap-2">
           {job.navUrl && (
             <a href={job.navUrl} target="_blank" rel="noreferrer" className="flex min-h-11 flex-1 items-center justify-center rounded-lg border text-sm">
@@ -412,7 +414,7 @@ export function DriveMode({
         <div className="absolute inset-x-0 bottom-0 z-20 space-y-3 rounded-t-2xl bg-white p-4 text-stone-900 shadow-2xl" role="dialog" aria-label="ถึงแล้ว">
           <p className="text-lg font-bold">ถึงแล้ว — {job.orderCode}</p>
           <p className="text-sm">{job.address}</p>
-          {job.paymentMethod === "cod" && <p className="rounded bg-amber-50 p-2 text-sm text-amber-900">เก็บเงิน ฿{job.total.toLocaleString("th-TH")}</p>}
+          <p className={`rounded-lg px-3 py-3 text-center text-xl font-bold ${RIDER_PAYMENT_CLASS[payment.tone]}`}>{payment.text}</p>
           <div className="flex gap-2">
             <button type="button" onClick={onComplete} className="min-h-12 flex-1 rounded-lg bg-orange-700 font-semibold text-white">
               ส่งสำเร็จ

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Image, Linking, Text, TextInput, View } from 'react-native';
 import type { NativeRiderCodCheck, NativeRiderCodQr, NativeRiderJob, NativeRiderJobs } from '../../../src/modules/native-pos/parity-contracts';
-import { RIDER_BEAM_POLL_MS, RIDER_FAIL_REASON, RIDER_POLL_MS, riderActions, riderBeamNext, riderCashTotal } from './domain/rider';
+import { RIDER_BEAM_POLL_MS, RIDER_FAIL_REASON, RIDER_POLL_MS, riderActions, riderBeamNext, riderCashTotal, riderPaymentBadge } from './domain/rider';
 import { Btn, money, ui } from './ParityUi';
 import { DriveMode } from './DriveMode';
 import { theme } from './theme';
@@ -79,12 +79,12 @@ export function RiderJobs({ request, busy, perform }: Props) {
     {!jobs && <Text style={ui.muted}>กำลังโหลดงาน…</Text>}
     {jobs && !list.length && <Text style={ui.muted}>{tab === 'mine' ? 'ยังไม่มีงานของคุณ — ดูที่ "งานรอส่ง"' : 'ยังไม่มีงานรอส่ง (ร้านต้องกดรับออเดอร์ก่อน)'}</Text>}
     {list.map(job => {
-      const actions = riderActions(job); const open = panel?.jobId === job.id ? panel.kind : null;
+      const actions = riderActions(job); const payment = riderPaymentBadge(job, money); const open = panel?.jobId === job.id ? panel.kind : null;
       return <View key={job.id} style={[ui.card, job.mine && job.status === 'out_for_delivery' && { borderColor: theme.primary, borderWidth: 2 }]}>
         <View style={ui.rowBetween}>
           <View><Text style={ui.bold}>{job.code}</Text><Text style={ui.small}>{job.statusLabel}</Text></View>
-          <Text style={ui.chip}>{job.paymentMethod === 'cod' ? (job.cashHeldSatang ? `ถือเงินสด ${money(job.cashHeldSatang)}` : `เก็บเงิน ${money(job.totalSatang)}`) : 'จ่ายแล้ว'}</Text>
         </View>
+        <Text style={{ backgroundColor: payment.background, color: payment.color, padding: 10, borderRadius: 10, overflow: 'hidden', textAlign: 'center', fontSize: 17, fontWeight: '700' }}>{payment.text}</Text>
         <View style={ui.rowBetween}>
           <Text style={ui.text}>{job.customerName} · {job.customerPhone}</Text>
           <Btn secondary label="โทรหาลูกค้า" onPress={() => void Linking.openURL(`tel:${job.customerPhone.replace(/[^0-9+]/g, '')}`)} />

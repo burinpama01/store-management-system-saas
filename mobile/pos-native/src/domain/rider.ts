@@ -8,6 +8,13 @@ export const RIDER_FAIL_REASON = 'ลูกค้าไม่รับของ/
 /** เงินสดเก็บปลายทางที่คนส่งต้องคืนร้าน */
 export const riderCashTotal = (mine: NativeRiderJob[]) => mine.reduce((sum, job) => sum + (job.cashHeldSatang ?? 0), 0);
 
+/** ป้ายเงินของงานส่ง (คำและสีเดียวกับหน้า /rider บนเว็บ) */
+export function riderPaymentBadge(job: Pick<NativeRiderJob, 'paymentMethod' | 'totalSatang' | 'cashHeldSatang'>, money: (satang: number) => string): { text: string; background: string; color: string } {
+  if (job.paymentMethod !== 'cod') return { text: '✅ ลูกค้าจ่ายแล้ว — ไม่ต้องเก็บเงิน', background: '#047857', color: '#ffffff' };
+  if (job.cashHeldSatang) return { text: `💵 ถือเงินสด ${money(job.cashHeldSatang)} — คืนร้าน`, background: '#e0f2fe', color: '#082f49' };
+  return { text: `💰 เก็บเงินลูกค้า ${money(job.totalSatang)}`, background: '#fcd34d', color: '#451a03' };
+}
+
 /** ปุ่มที่กดได้ของงานนี้ (กติกาเดียวกับหน้า /rider บนเว็บ — เซิร์ฟเวอร์ตรวจซ้ำทุกครั้ง) */
 export function riderActions(job: Pick<NativeRiderJob, 'mine' | 'status' | 'paymentMethod'>): Array<'claim' | 'complete' | 'fail'> {
   if (!job.mine) return ['claim'];

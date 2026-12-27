@@ -13,9 +13,14 @@ import {
   type RiderJobVM,
 } from "./actions";
 import { DriveMode } from "./DriveMode";
+import { RIDER_PAYMENT_CLASS, riderPaymentBadge, type RiderPaymentTone } from "./payment-badge";
 
 const baht = (n: number) => `฿${n.toLocaleString("th-TH", { maximumFractionDigits: 2 })}`;
 const POLL_MS = 30_000;
+
+function PaymentLine({ tone, text }: { tone: RiderPaymentTone; text: string }) {
+  return <p className={`rounded-lg px-3 py-2 text-center text-base font-bold ${RIDER_PAYMENT_CLASS[tone]}`}>{text}</p>;
+}
 
 export function RiderApp({ storeName, browserMapsKey, mapId }: { storeName: string; browserMapsKey: string | null; mapId: string | null }) {
   const [data, setData] = useState<Awaited<ReturnType<typeof listRiderJobsAction>> | null>(null);
@@ -128,10 +133,8 @@ export function RiderApp({ storeName, browserMapsKey, mapId }: { storeName: stri
                 <p className="text-base font-bold">{job.orderCode}</p>
                 <p className="text-xs text-stone-500">{job.statusLabel}</p>
               </div>
-              <span className={`rounded-full px-2 py-1 text-xs ${job.paymentMethod === "cod" ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}`}>
-                {job.paymentMethod === "cod" ? (job.cashHeld ? `ถือเงินสด ${baht(job.cashHeld)}` : `เก็บเงิน ${baht(job.total)}`) : "จ่ายแล้ว"}
-              </span>
             </div>
+            <PaymentLine {...riderPaymentBadge(job)} />
             <p>
               <b>{job.customerName}</b> ·{" "}
               <a href={`tel:${job.customerPhone}`} className="text-orange-700 underline">
