@@ -20,6 +20,8 @@ import {
   type Recommendation,
 } from "@/modules/reports/insights";
 import { Button } from "@/shared/components/ui";
+import type { ExpenseReport } from "@/modules/reports/expense-report";
+import { ExpenseSection } from "./ExpenseSection";
 import { HorizontalBars, HourHeatmap, Legend, StackedBarChart, baht, seriesColor, SERIES_COLORS } from "./charts";
 
 const METHOD_LABEL: Record<string, string> = {
@@ -39,9 +41,11 @@ interface Props {
   data: InsightsRaw | null;
   error: string | null;
   breakEven?: BreakEvenBasis | null;
+  /** null = ผู้ใช้ไม่มีสิทธิ์ดูรายจ่าย */
+  expenses?: { data: ExpenseReport | null; error: string | null } | null;
 }
 
-export function InsightsView({ preset, from, to, today, dayStartHour, data, error, breakEven = null }: Props) {
+export function InsightsView({ preset, from, to, today, dayStartHour, data, error, breakEven = null, expenses = null }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [customFrom, setCustomFrom] = useState(from);
@@ -57,9 +61,10 @@ export function InsightsView({ preset, from, to, today, dayStartHour, data, erro
           <h1 className="page-title">รายงานเชิงลึก</h1>
           <p className="page-kicker">ยอดขายตามหมวด เมนูขายดี ยอดรายเมนู และคำแนะนำจากระบบ · นับวันใหม่ตั้งแต่ {formatDayStartHour(dayStartHour)} น. ตามเวลาร้าน</p>
         </div>
-        <Link href="/reports" className="text-sm font-bold text-[var(--color-brand)]">
-          รายงานแบบย่อ →
-        </Link>
+        <div className="flex flex-wrap gap-4 text-sm font-bold text-[var(--color-brand)]">
+          {expenses && <a href="#expenses">ดูรายจ่าย ↓</a>}
+          <Link href="/reports">รายงานแบบย่อ →</Link>
+        </div>
       </div>
 
       <div className="panel flex flex-wrap items-end gap-2 p-4">
@@ -100,6 +105,7 @@ export function InsightsView({ preset, from, to, today, dayStartHour, data, erro
       ) : (
         <InsightsBody data={data} pending={isPending} breakEven={breakEven} />
       )}
+      {expenses && <ExpenseSection report={expenses.data} error={expenses.error} pending={isPending} />}
     </div>
   );
 }
