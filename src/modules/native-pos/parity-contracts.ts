@@ -7,6 +7,10 @@ import type { NativeDeliveryApp } from './contracts';
 export interface NativeParityConfig {
   promptpay: boolean;
   tables: boolean;
+  /** Native table quick print ใหม่; server รุ่นเก่าไม่มี field นี้ */
+  tableQuickPrint?: boolean;
+  /** ผังโต๊ะที่ publish แล้ว; server รุ่นเก่าไม่มี field นี้ */
+  floorPlan?: boolean;
   kitchen: boolean;
   /** ร้านเปิดพิมพ์ตั๋วครัวอัตโนมัติ + มีสถานีผูกเครื่องพิมพ์ */
   stationTickets: boolean;
@@ -141,6 +145,9 @@ export interface NativeTable {
   expiresAt: string | null;
   unpaidCount: number;
   unpaidSatang: number;
+  status?: 'available' | 'occupied' | 'reserved' | 'cleaning';
+  seats?: number | null;
+  sessionStartedAt?: string | null;
 }
 
 export interface NativeTableOpen { tableId: string; label: string; qrUrl: string | null; qrImageUri: string | null; expiresAt: string | null }
@@ -157,6 +164,36 @@ export interface NativeTableBill {
   grandTotalSatang: number;
   /** ยังมีออเดอร์ที่ครัวยังไม่รับ — เก็บเงินไม่ได้จนกว่าครัวรับ/ปฏิเสธ */
   waitingKitchen: number;
+}
+
+/** เอกสารที่ยังไม่ชำระหรือสำเนาเท่านั้น — ไม่มีการสร้าง/ชำระออเดอร์ด้วย operation นี้ */
+export type NativeQuickPrintKind = 'table-qr' | 'prebill' | 'kitchen-copy';
+export interface NativeTableQuickPrintInput {
+  tableId: string;
+  kind: NativeQuickPrintKind;
+  orderId?: string;
+  dots: 384 | 576;
+  expectedFingerprint?: string;
+}
+export interface NativeQuickPrintLine {
+  text: string;
+  align?: 'left' | 'center';
+  right?: string;
+  bold?: boolean;
+  emphasis?: 'item';
+  framed?: boolean;
+  logoUrl?: string;
+  qrImageUri?: string;
+  qrDots?: number;
+}
+export interface NativeTableQuickPrintSnapshot {
+  tableId: string;
+  tableLabel: string;
+  orderId?: string;
+  kind: NativeQuickPrintKind;
+  dots: 384 | 576;
+  fingerprint: string;
+  lines: NativeQuickPrintLine[];
 }
 
 export interface NativeTableSendResult { orderId: string; orderNumber: string }

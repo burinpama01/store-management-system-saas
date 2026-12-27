@@ -32,3 +32,14 @@ export function onPosCommand(handler: (command: PosCommand) => void): () => void
   window.addEventListener(EVENT_NAME, listener);
   return () => window.removeEventListener(EVENT_NAME, listener);
 }
+
+const TABLE_EVENT_NAME = "storeos:pos-table-selection";
+export type PosTableSelection = { kind: "open" | "quick-print"; tableId: string };
+export function emitPosTableSelection(detail: PosTableSelection): void {
+  if(typeof window!=="undefined") window.dispatchEvent(new CustomEvent(TABLE_EVENT_NAME,{detail}));
+}
+export function onPosTableSelection(handler:(selection:PosTableSelection)=>void):()=>void {
+  if(typeof window==="undefined")return ()=>{};
+  const listener=(event:Event)=>{const d=(event as CustomEvent<PosTableSelection>).detail;if(d&&(d.kind==="open"||d.kind==="quick-print")&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d.tableId))handler(d);};
+  window.addEventListener(TABLE_EVENT_NAME,listener);return()=>window.removeEventListener(TABLE_EVENT_NAME,listener);
+}

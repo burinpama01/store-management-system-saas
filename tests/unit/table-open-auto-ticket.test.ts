@@ -81,7 +81,8 @@ describe("table bill wiring (review PR #62)", () => {
     expect(pos).toContain("onCheckout={(tableId) => handleCheckoutTableFromBill(tableId)}");
     expect(pos).toContain("hidePromptPayQr={hidePromptPayQr && beamEnabled}");
     const modal = read("src/app/pos/TableBillModal.tsx");
-    expect(modal).toContain("showQrPayment: unpaid && !hidePromptPayQr");
+    expect(modal).toContain("buildTableBillReceipt");
+    expect(read("src/modules/printing/table-bill-receipt.ts")).toContain("showQrPayment: unpaid && !hidePromptPayQr");
     expect(modal).toContain("{onCheckout ? (");
   });
 

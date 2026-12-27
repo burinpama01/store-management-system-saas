@@ -4615,6 +4615,53 @@ export interface Database {
         };
         Relationships: [];
       };
+      store_floor_plan_drafts: {
+        Row: {
+          store_id: string;
+          organization_id: string;
+          plan: Json;
+          revision: number;
+          updated_at: string;
+        };
+        Insert: {
+          store_id: string;
+          organization_id: string;
+          plan: Json;
+          revision: number;
+          updated_at?: string;
+        };
+        Update: {
+          plan?: Json;
+          revision?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      store_floor_plan_published: {
+        Row: {
+          store_id: string;
+          organization_id: string;
+          plan: Json;
+          revision: number;
+          source_draft_revision: number;
+          published_at: string;
+        };
+        Insert: {
+          store_id: string;
+          organization_id: string;
+          plan: Json;
+          revision: number;
+          source_draft_revision: number;
+          published_at?: string;
+        };
+        Update: {
+          plan?: Json;
+          revision?: number;
+          source_draft_revision?: number;
+          published_at?: string;
+        };
+        Relationships: [];
+      };
       store_holidays: {
         Row: {
           id: string;
@@ -5557,6 +5604,19 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      get_floor_plan_editor: {
+        Args: { p_store_id: string };
+        Returns: Json;
+      };
+      save_floor_plan_draft: {
+        Args: { p_store_id: string; p_actor_user_id: string; p_expected_draft_revision: number; p_plan: Json };
+        Returns: Json;
+      };
+      publish_floor_plan: {
+        Args: { p_store_id: string; p_actor_user_id: string; p_expected_draft_revision: number; p_expected_published_revision: number };
+        Returns: Json;
+      };
+
       request_leave: {
         Args: {
           p_store_id: string;

@@ -1,0 +1,25 @@
+import {beforeEach,describe,it,expect,vi} from 'vitest';
+const m=vi.hoisted(()=>({auth:vi.fn(),getTable:vi.fn(),getStore:vi.fn(),settings:vi.fn(),bills:vi.fn(),slip:vi.fn(),printers:vi.fn(),billing:vi.fn(),feature:vi.fn(),beam:vi.fn(),station:vi.fn()}));
+vi.mock('@/modules/auth/guards',()=>({getResolvedCurrentPermissions:m.auth}));
+vi.mock('@/modules/stores/repository',()=>({getTable:m.getTable,getStore:m.getStore,getReceiptSettings:m.settings,listPrinters:m.printers}));
+vi.mock('@/app/pos/actions',()=>({listTableBillsAction:m.bills,getTableQrSlipAction:m.slip}));
+vi.mock('@/modules/billing/billing-service',()=>({readBillingStateStrict:m.billing}));
+vi.mock('@/modules/billing/types',()=>({canUseFeature:m.feature,DEFAULT_BILLING_STATE:{}}));
+vi.mock('@/modules/printing/table-quick-print-policy',()=>({readQuickPrintPromptPayId:m.beam}));
+vi.mock('@/modules/qr-ordering/kitchen-stations',()=>({resolveKitchenStationScope:m.station}));
+import {loadTableQuickPrintAction,loadTableKitchenCopyAction} from '@/app/pos/table-quick-print-actions';
+const id='aaaaaaaa-0000-0000-0000-000000000001';const storeId='s';
+const table={id,storeId,isActive:true,qrEnabled:true,number:'A1',sessionStartedAt:'2026-01-01T00:00Z',currentSessionId:'session',sessionExpiresAt:null};
+const bill={tableId:id,tableNumber:'A1',qrOrders:[],tickets:[],qrTotal:0,ticketTotal:120,grandTotal:120};
+const data=(d:unknown)=>({data:d,error:null});
+const input={storeId,tableId:id};
+beforeEach(()=>{vi.clearAllMocks();m.auth.mockResolvedValue({user:{id:'u'},ctx:{storeId,organizationId:'o',role:'manager'},resolved:{can:()=>true}});m.getTable.mockResolvedValue(data(table));m.getStore.mockResolvedValue(data({name:'ร้านสมมติ',qrOrderingEnabled:true,qrOrderingMode:'session_printed'}));m.settings.mockResolvedValue(data({paperWidth:'80mm',promptpayId:'0812345678',footerImageUrl:'https://example.test/old-qr.png'}));m.bills.mockResolvedValue({bills:[bill],error:null});m.slip.mockResolvedValue({slip:{storeName:'ร้านสมมติ',tableLabel:'A1',qrPayload:'https://example.test/qr/a?s=session',validUntil:null},error:null});m.printers.mockResolvedValue(data([]));m.billing.mockResolvedValue({});m.feature.mockReturnValue(true);m.beam.mockResolvedValue(null);m.station.mockResolvedValue({canSeeAll:true});});
+describe('read-only table quick print action',()=>{
+ it('checks current branch before reading a table',async()=>{const r=await loadTableQuickPrintAction({...input,storeId:'other'});expect(r.ok).toBe(false);expect(m.getTable).not.toHaveBeenCalled();});
+ it('gets current receipt and obeys Beam-only mode without a payment',async()=>{const r=await loadTableQuickPrintAction(input);expect(r.ok&&r.snapshot.unpaid?.total).toBe(120);expect(r.ok&&r.snapshot.unpaid?.showQrPayment).toBe(false);expect(r.ok&&r.snapshot.unpaid?.footerImageUrl).toBeUndefined();expect(r.ok&&r.snapshot.unpaid?.payments).toEqual([]);expect(r.ok&&r.snapshot.qr?.ticketMode).toBe('table_qr');});
+ it('only includes a freshly authorized PromptPay ID',async()=>{m.beam.mockResolvedValue('0812345678');const r=await loadTableQuickPrintAction(input);expect(r.ok&&r.snapshot.unpaid?.showQrPayment).toBe(true);expect(r.ok&&r.snapshot.unpaid?.promptpayId).toBe('0812345678');});
+ it('does not add a QR for a closed table, never reopens it to print',async()=>{m.getTable.mockResolvedValue(data({...table,sessionStartedAt:null,currentSessionId:null}));const r=await loadTableQuickPrintAction(input);expect(r.ok&&r.snapshot.qr).toBeNull();expect(m.slip).not.toHaveBeenCalled();});
+ it('refuses a QR if table session changed while fetching it',async()=>{m.getTable.mockResolvedValueOnce(data(table)).mockResolvedValue(data({...table,currentSessionId:'new-session'}));const r=await loadTableQuickPrintAction(input);expect(r.ok&&r.snapshot.qr).toBeNull();});
+ it('does not invent zero if bills cannot load',async()=>{m.bills.mockResolvedValue({bills:[],error:'network'});expect((await loadTableQuickPrintAction(input)).ok).toBe(false);});
+ it('a kitchen copy requires an original order ID on this table',async()=>{const r=await loadTableKitchenCopyAction({...input,orderId:'other'});expect(r.ok).toBe(false);});
+});

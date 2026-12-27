@@ -1755,6 +1755,9 @@ export interface OpenTableStatus {
   id: string;
   number: string;
   label: string | null;
+  status?: import("@/modules/stores/types").TableStatus;
+  seats?: number;
+  sessionStartedAt?: string | null;
   occupied: boolean;
   /** true = โต๊ะเปิดอยู่แบบไม่จับเวลา (ไม่มี expiresAt) */
   noExpiry: boolean;
@@ -1805,6 +1808,9 @@ export async function listTablesForOpenAction(): Promise<{
           id: t.id,
           number: t.number,
           label: t.label ?? null,
+          status: t.status,
+          seats: t.seats,
+          sessionStartedAt: t.sessionStartedAt ?? null,
           occupied,
           noExpiry: occupied && !t.sessionExpiresAt,
           currentSessionId: t.currentSessionId ?? null,

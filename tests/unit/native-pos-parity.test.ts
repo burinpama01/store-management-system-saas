@@ -9,6 +9,7 @@ const m = vi.hoisted(() => ({
   receipt: vi.fn(), storeTables: vi.fn(), beamOptions: vi.fn(), billing: vi.fn(), memberSwitch: vi.fn(), passAccess: vi.fn(), covered: vi.fn(), onlineEnabled: vi.fn(),
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
   clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(), salesTarget: vi.fn(), logError: vi.fn(), qrPending: vi.fn(),
+  floorPlan: vi.fn(), getTable: vi.fn(),
   displayApprove: vi.fn(), displayList: vi.fn(), displayRevoke: vi.fn(),
   activeToday: vi.fn(), decide: vi.fn(), cap: vi.fn(), leaveImage: vi.fn(), requestLeave: vi.fn(), cancelLeave: vi.fn(), cancelAdvance: vi.fn(), requestAdvance: vi.fn(), availability: vi.fn(), loadApprovals: vi.fn(), loadMine: vi.fn(), countApprovals: vi.fn(), payroll: vi.fn(),
 }));
@@ -27,7 +28,7 @@ vi.mock('@/app/(dashboard)/push-actions', () => ({ registerPushTokenAction: m.pu
 vi.mock('@/modules/notifications/repository', () => ({ deleteOwnDevicePushToken: m.pushDelete }));
 vi.mock('@/app/api/print/direct-claim/route', () => ({ POST: m.claim }));
 vi.mock('@/app/api/print/direct-result/route', () => ({ POST: m.result }));
-vi.mock('@/modules/stores/repository', () => ({ getReceiptSettings: m.receipt, listStoreTables: m.storeTables, getStore: m.getStore }));
+vi.mock('@/modules/stores/repository', () => ({ getReceiptSettings: m.receipt, listStoreTables: m.storeTables, getStore: m.getStore, getTable: m.getTable }));
 vi.mock('@/app/(dashboard)/attendance/actions', () => ({ clockInAction: m.clockIn, clockOutAction: m.clockOut, selfBackdatedClockAction: m.backdate, decideBackdateRequestAction: m.decideBackdate }));
 vi.mock('@/modules/attendance/my-view', async (original) => ({ ...(await original<typeof import('@/modules/attendance/my-view')>()), loadMyAttendanceView: m.myView }));
 vi.mock('@/modules/attendance/repository', async (original) => ({ ...(await original<typeof import('@/modules/attendance/repository')>()), getActiveRecordToday: m.activeToday }));
@@ -46,6 +47,7 @@ vi.mock('@/modules/qr-ordering/kitchen-stations', () => ({ listKitchenStations: 
 vi.mock('@/modules/pos/order-repository', () => ({ getOrder: m.order }));
 vi.mock('@/modules/catalog/repository', () => ({ listProducts: m.products }));
 vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log, logActionError: m.logError }));
+vi.mock('@/modules/floor-plan/repository', () => ({ getPublishedFloorPlan: m.floorPlan }));
 vi.mock('@/modules/hr/advanced/sales-target', () => ({ loadSalesTarget: m.salesTarget }));
 
 import { applyPassLines, nativeParity, parityBodyLimit, receiptHeader } from '@/modules/native-pos/parity';
@@ -76,6 +78,29 @@ describe('native parity operations', () => {
     expect((await call('tables', 'GET', undefined, '', { ...scope, can: () => false }))?.status).toBe(403);
     expect(m.listTables).not.toHaveBeenCalled();
     expect(await call('not-parity')).toBeNull();
+  });
+
+  it('reads only the published floor plan for the active POS scope', async () => {
+    expect((await call('floor-plan', 'GET', undefined, '', { ...scope, can: () => false }))?.status).toBe(403);
+    expect((await call('floor-plan', 'POST'))?.status).toBe(405);
+    expect(m.floorPlan).not.toHaveBeenCalled();
+    const snapshot = { storeId, plan: { floors: [] }, revision: 0, publishedAt: null };
+    m.floorPlan.mockResolvedValue(snapshot);
+    expect(await call('floor-plan')).toEqual({ status: 200, body: snapshot });
+    expect(m.floorPlan).toHaveBeenCalledWith(storeId);
+  });
+
+  it('validates quick print method, document, selected order, and POS permission without mutations', async () => {
+    expect((await call('table-quick-print', 'GET'))?.status).toBe(405);
+    expect((await call('table-quick-print', 'POST', { tableId, kind: 'prebill', dots: 384 }, '', { ...scope, can: () => false }))?.status).toBe(403);
+    expect((await call('table-quick-print', 'POST', { tableId, kind: 'paid', dots: 384 }))?.status).toBe(400);
+    expect((await call('table-quick-print', 'POST', { tableId, kind: 'kitchen-copy', dots: 384 }))?.status).toBe(400);
+    expect((await call('table-quick-print', 'POST', { tableId, kind: 'prebill', dots: 384, orderId }))?.status).toBe(400);
+    expect(m.getTable).not.toHaveBeenCalled();
+    expect(m.openTable).not.toHaveBeenCalled();
+    expect(m.settle).not.toHaveBeenCalled();
+    expect(m.addItems).not.toHaveBeenCalled();
+    expect(m.claim).not.toHaveBeenCalled();
   });
 
   it('builds a PromptPay QR only when the store has a PromptPay id and Beam does not hide it', async () => {

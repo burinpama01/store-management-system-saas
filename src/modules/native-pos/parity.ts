@@ -124,6 +124,8 @@ import type {
   NativeSalesTarget,
 } from './parity-contracts';
 import { tableDisplayName } from "@/shared/utils/table-name";
+import { nativeTableQuickPrint } from './table-quick-print';
+import { getPublishedFloorPlan } from '@/modules/floor-plan/repository';
 
 const id = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const money = z.number().int().min(0).max(10000000000);
@@ -145,6 +147,8 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'parity-config': 'GET',
   'promptpay-qr': 'POST',
   tables: 'GET',
+  'floor-plan': 'GET',
+  'table-quick-print': 'POST',
   'table-open': 'POST',
   'table-close': 'POST',
   'table-add': 'POST',
@@ -250,6 +254,8 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
   return {
     promptpay: !!promptpay,
     tables: activeTables,
+    tableQuickPrint: scope.can('pos.use'),
+    floorPlan: scope.can('pos.use'),
     kitchen: scope.can('orders.manage_qr'),
     stationTickets: Boolean(settings.data?.autoPrintStationTickets) && (stations.data ?? []).some((station) => station.isActive && station.printerId),
     online,
@@ -299,6 +305,9 @@ function tableDto(table: Awaited<ReturnType<typeof listTablesForOpenAction>>['ta
     expiresAt: table.expiresAt,
     unpaidCount: table.unpaidCount,
     unpaidSatang: satang(table.unpaidTotal),
+    ...(table.status !== undefined ? { status: table.status } : {}),
+    ...(table.seats !== undefined ? { seats: table.seats } : {}),
+    ...(table.sessionStartedAt !== undefined ? { sessionStartedAt: table.sessionStartedAt } : {}),
   };
 }
 
@@ -711,6 +720,22 @@ export async function nativeParity(operation: string, method: string, url: URL, 
       const result = await listTablesForOpenAction();
       if (result.error) return fail(result.error, 400);
       return ok({ tables: result.tables.map(tableDto), noExpiryDefault: result.noExpiryDefault });
+    }
+    case 'floor-plan': {
+      try {
+        return ok(await getPublishedFloorPlan(scope.storeId));
+      } catch {
+        return fail('โหลดผังโต๊ะไม่สำเร็จ', 502);
+      }
+    }
+    case 'table-quick-print': {
+      const parsed = z.object({
+        tableId: id, kind: z.enum(['table-qr', 'prebill', 'kitchen-copy']),
+        orderId: id.optional(), dots: z.union([z.literal(384), z.literal(576)]),
+        expectedFingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+      }).strict().refine(value => (value.kind === 'kitchen-copy') === Boolean(value.orderId)).safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลเอกสารโต๊ะไม่ถูกต้อง');
+      return nativeTableQuickPrint(parsed.data, scope, url.origin);
     }
     case 'table-open': {
       const parsed = z.object({ tableId: id }).strict().safeParse(body);
