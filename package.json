@@ -1,6 +1,6 @@
 {
   "name": "store-management-saas",
-  "version": "0.153.1",
+  "version": "0.153.2",
   "private": true,
   "scripts": {
     "dev": "next dev",
