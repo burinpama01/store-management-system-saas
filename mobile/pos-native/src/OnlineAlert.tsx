@@ -36,6 +36,8 @@ function PendingOrderAlert({ kind, request, viewingOnline, onOpen }: Props & { k
   const player = useRef<AudioPlayer | null>(null);
   /** กดปิดเสียงระหว่าง seekTo ยังไม่เสร็จ → ห้ามเล่นต่อ */
   const playing = useRef(0);
+  /** มีเสียงของแถบนี้ค้างอยู่ — ไม่มีก็ไม่ต้องสั่งหยุด (กันไปตัดการสั่นของแถบอีกชนิด) */
+  const ringing = useRef(false);
   const [banner, setBanner] = useState<OnlineAlertBanner | null>(null);
 
   useEffect(() => {
@@ -46,6 +48,7 @@ function PendingOrderAlert({ kind, request, viewingOnline, onOpen }: Props & { k
   }, []);
 
   function chime() {
+    ringing.current = true;
     Vibration.vibrate([0, 400, 200, 400]);
     const sound = player.current;
     if (!sound) return;
@@ -53,6 +56,9 @@ function PendingOrderAlert({ kind, request, viewingOnline, onOpen }: Props & { k
     const play = () => { if (attempt === playing.current) sound.play(); };
     void sound.seekTo(0).then(play, play);
   }
+
+  /** หยุดเสียงยาวที่กำลังเล่น (รวมที่ seekTo ยังไม่เสร็จ) */
+  function silence() { if (!ringing.current) return; ringing.current = false; playing.current++; player.current?.pause(); Vibration.cancel(); }
 
   useEffect(() => {
     let cancelled = false; let busy = false;
@@ -66,7 +72,8 @@ function PendingOrderAlert({ kind, request, viewingOnline, onOpen }: Props & { k
         const result = onlineAlertStep(state.current, { waiting: pending.waiting, codes: pending.codes }, Date.now(), viewingRef.current);
         state.current = result.state;
         setBanner(result.banner);
-        if (result.chime) chime();
+        // เครื่องอื่นรับ/ยกเลิกครบแล้ว → ตัดเสียงทันที ไม่ปล่อยไฟล์ ≈29 วิ เล่นจนจบ · ยังมีใบที่รอ = ร้องต่อ
+        if (result.chime) chime(); else if (!result.banner) silence();
       } catch { /* เน็ตหลุด/ไม่มีสิทธิ์: รอรอบถัดไป ไม่รบกวนหน้าขาย */ } finally { busy = false; }
     };
     const start = () => { if (!timer) { void poll(); timer = setInterval(() => void poll(), kind.pollMs); } };
@@ -80,9 +87,10 @@ function PendingOrderAlert({ kind, request, viewingOnline, onOpen }: Props & { k
     if (!viewingOnline) return;
     state.current = acknowledgeOnlineAlert(state.current);
     setBanner(null);
+    silence();
   }, [viewingOnline]);
 
-  function acknowledge() { state.current = acknowledgeOnlineAlert(state.current); setBanner(null); playing.current++; player.current?.pause(); }
+  function acknowledge() { state.current = acknowledgeOnlineAlert(state.current); setBanner(null); silence(); }
 
   if (!banner || viewingOnline) return null;
   return <View accessibilityRole="alert" style={[ui.card, { borderColor: theme.warning, borderWidth: 2, backgroundColor: '#fff7ea', marginHorizontal: 18, marginBottom: 12 }]}>

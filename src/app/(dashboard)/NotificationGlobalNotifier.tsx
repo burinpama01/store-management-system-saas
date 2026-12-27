@@ -22,7 +22,13 @@ import {
   type NewNotificationItem,
 } from "./notifications/actions";
 import { onlineOrderIdFromMetadata } from "@/modules/notifications/online-order-link";
-import { ONLINE_ORDER_REFRESH_EVENT } from "@/app/pos/online-order-events";
+import { ONLINE_ORDER_AWAITING_EVENT, ONLINE_ORDER_REFRESH_EVENT } from "@/app/pos/online-order-events";
+import {
+  dropAlertsNotAwaiting,
+  dropResolvedOnlineAlerts,
+  trackedOnlineOrderIds,
+  type AwaitingOnlineSnapshot,
+} from "@/shared/notifications/online-order-alert";
 import type { Database } from "@/server/integrations/supabase/database.types";
 
 type NotificationRow = Database["public"]["Tables"]["notifications"]["Row"];
@@ -32,6 +38,8 @@ type NotificationRow = Database["public"]["Tables"]["notifications"]["Row"];
 const QR_DIALOG_TYPES = new Set(["new_qr_order", "new_buffet_order", "new_delivery_order"]);
 
 const POLL_INTERVAL_MS = 25_000;
+/** รวม UPDATE หลายแถวที่มาติดกัน (เช่น กด "รับทราบทั้งหมด") เป็นการเช็กครั้งเดียว */
+const RESOLVE_CHECK_DELAY_MS = 300;
 const TOAST_TTL_MS = 10_000;
 const MAX_TOASTS = 4;
 
@@ -96,6 +104,33 @@ export function NotificationGlobalNotifier({ storeId, voiceEnabled = false }: Pr
     }
   }, []);
 
+  // ref: รอบถามอ่านเตือนที่ค้างล่าสุดได้โดยไม่ต้องตั้ง interval/subscription ใหม่
+  const toastsRef = useRef<Toast[]>([]);
+  useEffect(() => {
+    toastsRef.current = toasts;
+  }, [toasts]);
+
+  // ถามแจ้งเตือนใหม่ + ออเดอร์ออนไลน์ที่ยังร้องอยู่ถูกรับ/ยกเลิกแล้วหรือยัง (คำขอเดียวกัน)
+  // เน็ตหลุด/ถามไม่สำเร็จ = ไม่แตะเตือนที่ค้าง ร้องต่อ
+  const poll = useCallback(async () => {
+    const res = await listNewNotificationsAction(trackedOnlineOrderIds(toastsRef.current)).catch(() => null);
+    if (!res || res.error) return;
+    if (res.resolvedOnlineOrderIds.length > 0) {
+      setToasts((prev) => dropResolvedOnlineAlerts(prev, res.resolvedOnlineOrderIds));
+    }
+    pushToasts(res.notifications, "poll");
+  }, [pushToasts]);
+
+  // หน้า POS ถามรายการรอรับทุก 15 วิอยู่แล้ว — ใช้ผลนั้นหยุดเสียงด้วย ไม่ต้องรอรอบ 25 วิ
+  useEffect(() => {
+    const onAwaiting = (event: Event) => {
+      const snapshot = (event as CustomEvent<AwaitingOnlineSnapshot>).detail;
+      setToasts((prev) => dropAlertsNotAwaiting(prev, snapshot));
+    };
+    window.addEventListener(ONLINE_ORDER_AWAITING_EVENT, onAwaiting);
+    return () => window.removeEventListener(ONLINE_ORDER_AWAITING_EVENT, onAwaiting);
+  }, []);
+
   // ปลดล็อกเสียงตั้งแต่ mount (ดังได้หลัง user แตะหน้าจอครั้งแรก)
   useEffect(() => {
     ensureAudioUnlocked();
@@ -105,13 +140,25 @@ export function NotificationGlobalNotifier({ storeId, voiceEnabled = false }: Pr
   // Realtime: เด้งทันทีเมื่อ dispatcher บันทึกแจ้งเตือนใหม่
   useEffect(() => {
     const client = getSupabaseBrowserClient();
+    let checkTimer: number | undefined;
     const unsubscribe = managedRealtimeSubscription<NotificationRow>({
       client,
       table: "notifications",
       filter: `store_id=eq.${storeId}`,
       onEvent: (payload) => {
-        if (payload.eventType !== "INSERT" || !payload.new) return;
+        if (!payload.new) return;
         const row = payload.new;
+        // แจ้งเตือนออเดอร์ออนไลน์ถูกปิด = อาจมีเครื่องอื่นรับแล้ว → เช็กสถานะจริงทันที
+        // (ไม่เชื่อ UPDATE ตรง ๆ: กด "รับทราบ" ในศูนย์แจ้งเตือนไม่ใช่การรับออเดอร์ ต้องร้องต่อ)
+        if (payload.eventType === "UPDATE" && row.type === "new_online_order" && row.status === "acknowledged") {
+          window.clearTimeout(checkTimer);
+          checkTimer = window.setTimeout(() => {
+            window.dispatchEvent(new Event(ONLINE_ORDER_REFRESH_EVENT));
+            if (trackedOnlineOrderIds(toastsRef.current).length > 0) void poll();
+          }, RESOLVE_CHECK_DELAY_MS);
+          return;
+        }
+        if (payload.eventType !== "INSERT") return;
         pushToasts(
           [{
             id: row.id,
@@ -125,22 +172,17 @@ export function NotificationGlobalNotifier({ storeId, voiceEnabled = false }: Pr
         );
       },
     });
-    return unsubscribe;
-  }, [storeId, pushToasts]);
+    return () => {
+      window.clearTimeout(checkTimer);
+      unsubscribe();
+    };
+  }, [storeId, pushToasts, poll]);
 
   // Polling fallback: realtime ล่มก็ยังเด้ง (ช้าสุด ~25s)
   useEffect(() => {
-    let cancelled = false;
-    const poll = async () => {
-      const res = await listNewNotificationsAction();
-      if (!cancelled && !res.error) pushToasts(res.notifications, "poll");
-    };
     const id = window.setInterval(() => void poll(), POLL_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-    };
-  }, [pushToasts]);
+    return () => window.clearInterval(id);
+  }, [poll]);
 
   // ออเดอร์ใหม่ที่เด้งทาง polling (realtime ล่ม) ต้องดังวนเหมือน dialog จนกว่าจะมีคนกดปิด/กดดู
   // ไม่งั้นดังครั้งเดียวแล้วเงียบ พนักงานพลาดออเดอร์ได้
@@ -154,7 +196,7 @@ export function NotificationGlobalNotifier({ storeId, voiceEnabled = false }: Pr
     voiceEnabledByStore: voiceEnabled,
   });
 
-  // Auto-dismiss toast ที่ค้างเกินอายุ (ยกเว้นออเดอร์ใหม่ — ค้างจนกว่าจะปิดเอง)
+  // Auto-dismiss toast ที่ค้างเกินอายุ (ยกเว้นออเดอร์ใหม่ — ค้างจนกว่าจะปิดเอง หรือออเดอร์ออนไลน์ถูกรับ/ยกเลิกแล้ว)
   useEffect(() => {
     if (toasts.length === 0) return;
     const id = window.setInterval(() => {
