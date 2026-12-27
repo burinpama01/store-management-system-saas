@@ -5,6 +5,7 @@ vi.mock('@/modules/cashflow/repository', () => ({ getOpenCashSession: mocks.sess
 vi.mock('@/modules/pos/order-repository', () => ({ getOrder: mocks.order, listOrdersHistory: mocks.history }));
 vi.mock('@/server/integrations/supabase/server', () => ({ createSupabaseServerClient: mocks.client, createSupabaseServiceClient: async () => ({ rpc: mocks.rpc, from: () => { const query = { select: () => query, eq: () => query, order: () => query, limit: () => mocks.tickets(), maybeSingle: async () => { const result = await mocks.ticket(); return { ...result, data: result.data ? { id: result.data.id, label: result.data.label, cart_snapshot: result.data.cart, updated_at: result.data.updatedAt, created_at: result.data.createdAt, created_by_user_id: result.data.createdBy ?? "user" } : null }; } }; return query; } }) }));
 vi.mock('@/modules/pos/saved-ticket-repository', () => ({ getSavedTicket: mocks.ticket, listSavedTickets: mocks.tickets }));
+vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: vi.fn(async () => undefined) }));
 vi.mock('@/modules/catalog/repository', () => ({ listProducts: mocks.products }));
 import { nativeWorkflow } from '@/modules/native-pos/workflow';
 const scope = { storeId: '10000000-0000-4000-8000-000000000001', organizationId: 'org', userId: 'user', storeTimezone: 'Asia/Bangkok', canRecord: true };
@@ -23,15 +24,79 @@ describe('native cash and history workflow', () => {
 const ticketId = '20000000-0000-4000-8000-000000000002', claimId = '30000000-0000-4000-8000-000000000003', updatedAt = '2026-10-06T02:00:00.000Z';
 const resume = { id: ticketId, claimId, updatedAt };
 const ticket = { id: ticketId, label: 'พัก', updatedAt, createdAt: updatedAt, cart: { storeId: scope.storeId, subtotal: 65, total: 65, discount: 0, items: [{ key: 'key', productId: ticketId, productName: 'กาแฟ', variant: null, modifiers: [], quantity: 1, unitPrice: 65, totalPrice: 65 }] } };
+const claims = () => mocks.rpc.mock.calls.filter(([name]) => name === 'native_pos_claim_ticket').length;
+const coffee = { id: ticketId, storeId: scope.storeId, name: 'กาแฟ', categoryId: 'c', basePrice: 65, isActive: true, availableForPos: true, variants: [], modifierGroups: [] };
+describe('บิลพักไม่ล็อกหน้าขายค้าง', () => {
+  it('แอปรุ่น 35 ส่งข้อมูลการ์ดบิลพักมาทั้งใบ (label ยอด จำนวน) ต้องเรียกกลับได้ ไม่ใช่ 400', async () => {
+    mocks.ticket.mockResolvedValue({ data: ticket, error: null }); mocks.products.mockResolvedValue({ data: [coffee], error: null });
+    mocks.rpc.mockImplementation(async (name: string, args: { p_result: unknown }) => ({ data: name === 'native_pos_claim_ticket' ? args.p_result : null, error: null }));
+    const fromApp35 = { ...resume, label: 'G', totalSatang: 6500, lineCount: 1, resumable: true };
+    expect(await call('ticket-resume', 'POST', fromApp35)).toMatchObject({ status: 200, body: { checkoutOperationId: claimId } });
+    expect(claims()).toBe(1);
+  });
+  it('ราคาเปลี่ยนหลังพักบิล: เรียกกลับได้ด้วยราคาปัจจุบัน พร้อมบอกยอดเดิม', async () => {
+    mocks.ticket.mockResolvedValue({ data: ticket, error: null });
+    mocks.products.mockResolvedValue({ data: [{ ...coffee, basePrice: 74 }], error: null });
+    mocks.rpc.mockImplementation(async (name: string, args: { p_result: unknown }) => ({ data: name === 'native_pos_claim_ticket' ? args.p_result : null, error: null }));
+    expect(await call('ticket-resume', 'POST', resume)).toMatchObject({ status: 200, body: { checkoutOperationId: claimId, previousTotalSatang: 6500, lines: [{ unitSatang: 7400 }] } });
+  });
+  it('ราคาไม่เปลี่ยน: ไม่ส่งยอดเดิม', async () => {
+    mocks.ticket.mockResolvedValue({ data: ticket, error: null }); mocks.products.mockResolvedValue({ data: [coffee], error: null });
+    mocks.rpc.mockImplementation(async (name: string, args: { p_result: unknown }) => ({ data: name === 'native_pos_claim_ticket' ? args.p_result : null, error: null }));
+    expect((await call('ticket-resume', 'POST', resume))?.body).not.toHaveProperty('previousTotalSatang');
+  });
+  it('สินค้าขายไม่ได้: บอกชื่อสินค้า ปลดล็อกได้ และไม่แตะบิลพัก', async () => {
+    mocks.ticket.mockResolvedValue({ data: ticket, error: null });
+    for (const data of [[], [{ ...coffee, outOfStock: true }]]) {
+      mocks.products.mockResolvedValue({ data, error: null });
+      const result = await call('ticket-resume', 'POST', resume);
+      expect(result).toMatchObject({ status: 409, body: { notCreated: true } });
+      expect((result!.body as { error: string }).error).toContain('กาแฟ');
+    }
+    expect(claims()).toBe(0);
+  });
+  it('บิลถูกเรียกจากเครื่องอื่นแล้ว: ปลดล็อกได้ ทั้งตอนหาไม่เจอและตอน RPC ปฏิเสธ', async () => {
+    mocks.ticket.mockResolvedValue({ data: null, error: null });
+    expect(await call('ticket-resume', 'POST', resume)).toMatchObject({ status: 404, body: { notCreated: true } });
+    mocks.ticket.mockResolvedValue({ data: ticket, error: null }); mocks.products.mockResolvedValue({ data: [coffee], error: null });
+    mocks.rpc.mockImplementation(async (name: string) => ({ data: name === 'native_pos_claim_ticket' ? { error: 'บิลพักนี้ถูกเรียกแล้ว' } : null, error: null }));
+    expect(await call('ticket-resume', 'POST', resume)).toMatchObject({ status: 409, body: { notCreated: true } });
+  });
+  it('คำขอเดิมที่มาช้าเรียกบิลสำเร็จพอดี: คืนบิลนั้น ไม่บอกว่าปลดล็อกได้', async () => {
+    const late = { id: ticketId, label: 'พัก', lines: [], checkoutOperationId: claimId };
+    mocks.ticket.mockResolvedValue({ data: null, error: null });
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: late, error: null });
+    expect(await call('ticket-resume', 'POST', resume)).toEqual({ status: 200, body: late });
+  });
+  it('ตรวจไม่สำเร็จชั่วคราว: ห้ามบอกว่าปลดล็อกได้', async () => {
+    mocks.ticket.mockResolvedValue({ data: ticket, error: null }); mocks.products.mockResolvedValue({ data: null, error: { userMessage: 'x' } });
+    const catalog = await call('ticket-resume', 'POST', resume);
+    expect(catalog?.status).toBe(502); expect(catalog?.body).not.toHaveProperty('notCreated');
+    mocks.ticket.mockResolvedValue({ data: null, error: null });
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: null, error: { code: 'x' } });
+    const recheck = await call('ticket-resume', 'POST', resume);
+    expect(recheck?.status).toBe(503); expect(recheck?.body).not.toHaveProperty('notCreated');
+  });
+  it('พักบิลถูกปฏิเสธเพราะราคาเปลี่ยน: ปลดล็อกได้เฉพาะเมื่อยืนยันว่ายังไม่มีบิลพัก', async () => {
+    const save = { id: ticketId, label: 'พัก', expectedTotalSatang: 6500, lines: [{ key: 'key', productId: ticketId, name: 'กาแฟ', quantity: 1, unitSatang: 6500, variantId: null, optionIds: [], note: '' }] };
+    mocks.products.mockResolvedValue({ data: [{ ...coffee, basePrice: 74 }], error: null });
+    mocks.ticket.mockResolvedValue({ data: null, error: null });
+    expect(await call('ticket-save', 'POST', save)).toMatchObject({ status: 409, body: { notCreated: true } });
+    mocks.ticket.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: ticket, error: null });
+    expect((await call('ticket-save', 'POST', save))?.body).not.toHaveProperty('notCreated');
+    mocks.ticket.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: null, error: { code: 'x' } });
+    expect((await call('ticket-save', 'POST', save))?.body).not.toHaveProperty('notCreated');
+  });
+});
 describe('native ticket safety', () => {
   it('recovers a committed immutable save without using changed catalog prices', async () => { mocks.ticket.mockResolvedValue({ data: ticket, error: null }); const payload = { id: ticketId, label: 'พัก', expectedTotalSatang: 6500, lines: [{ key: 'key', productId: ticketId, name: 'กาแฟ', quantity: 1, unitSatang: 6500, variantId: null, optionIds: [], note: '' }] }; expect(await call('ticket-save', 'POST', payload)).toMatchObject({ status: 200, body: { ticket: { id: ticketId, updatedAt } } }); expect(mocks.products).not.toHaveBeenCalled(); expect(mocks.rpc).not.toHaveBeenCalled(); expect((await call('ticket-save', 'POST', { ...payload, label: 'changed' }))?.status).toBe(409); });
   it('rejects invalid parked money before any lookup or write', async () => { expect((await call('ticket-save', 'POST', { id: ticketId, label: 'พัก', lines: [], expectedTotalSatang: -1 }))?.status).toBe(400); expect(mocks.ticket).not.toHaveBeenCalled(); expect(mocks.rpc).not.toHaveBeenCalled(); });
   it('recovers a prior claim before touching the deleted source ticket', async () => { const result = { id: ticketId, label: 'พัก', lines: [], checkoutOperationId: claimId }; mocks.rpc.mockResolvedValue({ data: result, error: null }); expect(await call('ticket-resume', 'POST', resume)).toMatchObject({ status: 200, body: result }); expect(mocks.ticket).not.toHaveBeenCalled(); });
   it('does not fall back to destructive get/delete when migration is unavailable', async () => { mocks.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } }); expect((await call('ticket-resume', 'POST', resume))?.status).toBe(503); expect(mocks.ticket).not.toHaveBeenCalled(); });
-  it('rejects stale and cross-store source snapshots without claiming', async () => { for (const data of [{ ...ticket, updatedAt: '2026-10-06T03:00:00Z' }, { ...ticket, cart: { ...ticket.cart, storeId: 'other' } }]) { mocks.rpc.mockClear(); mocks.ticket.mockResolvedValue({ data, error: null }); expect((await call('ticket-resume', 'POST', resume))?.status).toBeGreaterThanOrEqual(400); expect(mocks.rpc).toHaveBeenCalledTimes(1); } });
-  it('rejects table, discount, reward and unit information without losing it', async () => { for (const data of [{ ...ticket, cart: { ...ticket.cart, discount: 1 } }, { ...ticket, cart: { ...ticket.cart, items: [{ ...ticket.cart.items[0], rewardVoucherCode: 'reward' }] } }, { ...ticket, cart: { ...ticket.cart, items: [{ ...ticket.cart.items[0], unit: { id: ticketId } }] } }]) { mocks.rpc.mockClear(); mocks.ticket.mockResolvedValue({ data, error: null }); expect((await call('ticket-resume', 'POST', resume))?.status).toBe(409); expect(mocks.rpc).toHaveBeenCalledTimes(1); } });
+  it('rejects stale and cross-store source snapshots without claiming', async () => { for (const data of [{ ...ticket, updatedAt: '2026-10-06T03:00:00Z' }, { ...ticket, cart: { ...ticket.cart, storeId: 'other' } }]) { mocks.rpc.mockClear(); mocks.ticket.mockResolvedValue({ data, error: null }); expect((await call('ticket-resume', 'POST', resume))?.status).toBeGreaterThanOrEqual(400); expect(claims()).toBe(0); } });
+  it('rejects table, discount, reward and unit information without losing it', async () => { for (const data of [{ ...ticket, cart: { ...ticket.cart, discount: 1 } }, { ...ticket, cart: { ...ticket.cart, items: [{ ...ticket.cart.items[0], rewardVoucherCode: 'reward' }] } }, { ...ticket, cart: { ...ticket.cart, items: [{ ...ticket.cart.items[0], unit: { id: ticketId } }] } }]) { mocks.rpc.mockClear(); mocks.ticket.mockResolvedValue({ data, error: null }); expect((await call('ticket-resume', 'POST', resume))?.status).toBe(409); expect(claims()).toBe(0); } });
   it('preserves the source ticket on data failures', async () => { mocks.ticket.mockResolvedValue({ data: null, error: { userMessage: 'failed' } }); expect((await call('ticket-resume', 'POST', resume))?.status).toBe(502); expect(mocks.rpc).toHaveBeenCalledTimes(1); });
-  it('rechecks catalog pricing before consuming and passes immutable source snapshot', async () => { mocks.ticket.mockResolvedValue({ data: ticket, error: null }); const product = { id: ticketId, storeId: scope.storeId, name: 'กาแฟ', categoryId: 'c', basePrice: 65, isActive: true, availableForPos: true, variants: [], modifierGroups: [] }; mocks.products.mockResolvedValue({ data: [product], error: null }); const result = { id: ticketId, checkoutOperationId: claimId }; mocks.rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: result, error: null }); expect((await call('ticket-resume', 'POST', resume))?.body).toEqual(result); expect(mocks.rpc).toHaveBeenLastCalledWith('native_pos_claim_ticket', expect.objectContaining({ p_expected_cart: ticket.cart, p_claim_id: claimId, p_result: expect.objectContaining({ checkoutOperationId: claimId }) })); mocks.rpc.mockClear(); mocks.products.mockResolvedValue({ data: [{ ...product, basePrice: 66 }], error: null }); expect((await call('ticket-resume', 'POST', resume))?.status).toBe(409); expect(mocks.rpc).toHaveBeenCalledTimes(1); });
+  it('rechecks catalog pricing before consuming and passes immutable source snapshot', async () => { mocks.ticket.mockResolvedValue({ data: ticket, error: null }); const product = { id: ticketId, storeId: scope.storeId, name: 'กาแฟ', categoryId: 'c', basePrice: 65, isActive: true, availableForPos: true, variants: [], modifierGroups: [] }; mocks.products.mockResolvedValue({ data: [product], error: null }); const result = { id: ticketId, checkoutOperationId: claimId }; mocks.rpc.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: result, error: null }); expect((await call('ticket-resume', 'POST', resume))?.body).toEqual(result); expect(mocks.rpc).toHaveBeenLastCalledWith('native_pos_claim_ticket', expect.objectContaining({ p_expected_cart: ticket.cart, p_claim_id: claimId, p_result: expect.objectContaining({ checkoutOperationId: claimId }) })); });
 });
 
 
