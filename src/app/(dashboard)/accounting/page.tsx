@@ -8,6 +8,7 @@ import {
 import { listCashSessions, getCurrentCashDrawer } from "@/modules/cashflow/repository";
 import { isRentExpense } from "@/modules/accounting/rent";
 import { canViewRent } from "@/modules/costing/access-policy";
+import { countTransactionImages } from "@/modules/accounting/transaction-images";
 import { getStore } from "@/modules/stores/repository";
 import { getPurchaseSubmitAccess } from "@/modules/purchasing/access";
 import { AccountingManager } from "./AccountingManager";
@@ -58,6 +59,8 @@ export default async function AccountingPage({
     getPurchaseSubmitAccess(),
   ]);
 
+  const photoCounts = Object.fromEntries((await countTransactionImages((txRes.data ?? []).map((tx) => tx.id))) ?? []);
+
   const currency = storeRes.data?.currencyCode ?? "THB";
 
   return (
@@ -71,6 +74,7 @@ export default async function AccountingPage({
         canViewTotals={resolved.can("reports.view")}
         initialTransactions={txRes.data ?? []}
         totalCount={txRes.count}
+        photoCounts={photoCounts}
         canViewRent={showRent}
         categories={(catsRes.data ?? []).filter((c) => showRent || !isRentExpense({ type: c.type, categoryName: c.name, costType: c.costType }))}
         summary={summary}

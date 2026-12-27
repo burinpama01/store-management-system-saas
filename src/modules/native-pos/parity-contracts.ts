@@ -26,6 +26,8 @@ export interface NativeParityConfig {
   music?: boolean;
   /** หน้าเบิกเงิน: attendance.clock + ร้านเปิดให้เบิกเงิน (เงื่อนไขเดียวกับเมนูบนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   advance?: boolean;
+  /** หน้ารายรับรายจ่าย: cashflow.record หรือ cashflow.view; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  finance?: boolean;
   /** หน้ารออนุมัติ + จุดแดง: ผู้ใช้มีสิทธิ์ attendance.manage (เจ้าของ/ผู้จัดการ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   approvals?: boolean;
   /** คำเตือนแพ็กเกจ (ใกล้หมด/ค้างชำระ) null = ไม่ต้องเตือน; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
@@ -116,6 +118,39 @@ export type NativeMyAdvance = { enabled: false } | {
   blockedReason: string | null;
   advances: NativeMyAdvanceRow[];
 };
+
+export interface NativeFinanceEntry {
+  id: string;
+  type: 'income' | 'expense';
+  categoryName: string;
+  amountSatang: number;
+  paymentMethod: 'cash' | 'transfer';
+  note: string | null;
+  date: string;
+  photos: number;
+  mine: boolean;
+}
+/** หน้ารายรับรายจ่าย — ค่าเช่าถูกตัดออกจากหมวดและรายการแล้วถ้าผู้ใช้ไม่ใช่เจ้าของ/แอดมิน */
+export interface NativeFinance {
+  today: string;
+  canRecord: boolean;
+  canView: boolean;
+  /** ระบบเก็บรูปของรายการทั่วไปพร้อมใช้ */
+  photos: boolean;
+  /** สาขาเปิดแนบบิลหรือเปิดคลัง: ส่งบิลซื้อวัตถุดิบได้ */
+  bills: boolean;
+  /** รายจ่ายวัตถุดิบต้องลงผ่านบิลเท่านั้น */
+  billsRequired: boolean;
+  categories: Array<{ id: string; name: string; type: 'income' | 'expense' }>;
+  entries: NativeFinanceEntry[];
+}
+export interface NativeFinanceBillOptions {
+  stockOn: boolean;
+  /** บิลเกินยอดนี้ต้องแนบรูป · null = บังคับเฉพาะบิลเขียนมือ */
+  photoOverSatang: number | null;
+  ingredients: Array<{ id: string; name: string; unit: string }>;
+  categories: Array<{ id: string; name: string }>;
+}
 
 export interface NativeMusicTrack { videoId: string; title: string; source: 'base' | 'request' }
 export interface NativeMusicOpen { playerEnabled: boolean }
