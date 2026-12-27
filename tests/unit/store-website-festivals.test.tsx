@@ -146,6 +146,31 @@ describe("ชั้นตกแต่ง", () => {
     }
   });
 
+  it("วันเด็กมีลูกโป่ง SVG อย่างน้อยหกสีและตำแหน่ง/ขนาดที่ต่างกัน", () => {
+    const view = festivalPreview("children_day", ON)!;
+    const html = renderToStaticMarkup(<FestivalOverlay festival={view}/>);
+    expect(html).toContain('data-festival-effect="balloons"');
+    const colors = new Set([...html.matchAll(/data-balloon-color="([^"]+)"/g)].map((m) => m[1]));
+    expect(colors.size).toBe(6);
+    const spots = [...html.matchAll(/class="wf-sym wf-rise" style="left:([\d.]+)%;width:([\d.]+)px/g)];
+    expect(new Set(spots.map((m) => m[1])).size).toBe(6);
+    expect(new Set(spots.map((m) => m[2])).size).toBeGreaterThanOrEqual(4);
+    expect(html).toContain("wf-rise");
+    expect(html).toBe(renderToStaticMarkup(<FestivalOverlay festival={view}/>));
+  });
+
+  it("ฮัลโลวีนมีฟักทอง ผี และค้างคาวในฉากเดียว ไม่มี emoji หรือ asset ภายนอก", () => {
+    const html = renderToStaticMarkup(<FestivalOverlay festival={festivalPreview("halloween", ON)!}/>);
+    expect(html).toContain('data-festival-effect="pumpkins"');
+    expect((html.match(/data-halloween-prop="pumpkin"/g) ?? []).length).toBe(3);
+    expect((html.match(/data-halloween-prop="ghost"/g) ?? []).length).toBe(3);
+    expect((html.match(/data-halloween-prop="bat"/g) ?? []).length).toBe(2);
+    expect(html).toContain("wf-ghost-float");
+    expect(html).toContain("wf-bat-drift");
+    expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(html).not.toMatch(/https?:\/\//);
+  });
+
   it("เลือกตัวอักษรเข้มบนแถบเทศกาลสีสว่าง", () => {
     const html = renderToStaticMarkup(<FestivalOverlay festival={festivalPreview("children_day", ON)!} />);
     expect(html).toContain("color:#000");
