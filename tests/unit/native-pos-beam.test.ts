@@ -2,8 +2,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(()=>({service:vi.fn(),read:vi.fn(),create:vi.fn(),refresh:vi.fn(),ready:vi.fn(),config:vi.fn(),recover:vi.fn(),cancel:vi.fn(),charge:vi.fn()}));
 vi.mock('@/modules/payments/beam-service',()=>({createBeamQrPayment:mocks.create,refreshBeamPayment:mocks.refresh,isBeamReadyForStore:mocks.ready,getBeamConfig:mocks.config,cancelBeamQrPayment:mocks.cancel}));
 vi.mock('@/modules/payments/beam-client',()=>({createBeamQrCharge:mocks.recover,getBeamCharge:mocks.charge}));
-const late=vi.hoisted(()=>({mark:vi.fn(),accept:vi.fn()}));
-vi.mock('@/modules/payments/late-paid',()=>({markLateBeamPayment:late.mark,acceptClosedBeamPayment:late.accept}));
+const late=vi.hoisted(()=>({mark:vi.fn(),accept:vi.fn(),mismatch:vi.fn()}));
+vi.mock('@/modules/payments/late-paid',()=>({markLateBeamPayment:late.mark,acceptClosedBeamPayment:late.accept,logLateAmountMismatch:late.mismatch}));
 vi.mock('@/server/integrations/supabase/server',()=>({createSupabaseServiceClient:mocks.service}));
 import { cancelNativeBeam, checkLateNativeBeam, nativeBeamRequestId, prepareNativeBeam, checkNativeBeam } from '@/modules/native-pos/beam';
 const scope={storeId:'store',organizationId:'org',userId:'user'};
@@ -77,6 +77,8 @@ it('never releases a bill that Beam already charged',async()=>{
 it('a closed QR paid with another amount is reviewed, never used for the bill; LATE_PAID never releases',async()=>{
  live();mocks.charge.mockResolvedValue({ok:true,data:{status:'SUCCEEDED',amountSatang:100}});mocks.read.mockResolvedValueOnce(openRow({status:'EXPIRED'}));
  expect(await cancelNativeBeam(scope,operationId,6500)).toMatchObject({released:false,qr:{status:'REVIEW_REQUIRED'}});expect(late.mark).toHaveBeenCalledTimes(1);expect(late.accept).not.toHaveBeenCalled();
+ mocks.read.mockResolvedValueOnce(openRow({status:'LATE_PAID'}));expect(await cancelNativeBeam(scope,operationId,6500)).toMatchObject({released:false,qr:{status:'REVIEW_REQUIRED'}});expect(late.mark).toHaveBeenCalledTimes(1);
+ expect(late.mismatch).toHaveBeenCalledTimes(2);expect(late.mismatch).toHaveBeenCalledWith(expect.objectContaining({expectedSatang:6500,receivedSatang:100}));
  mocks.charge.mockResolvedValue({ok:true,data:{status:'PENDING',amountSatang:6500}});mocks.read.mockResolvedValueOnce(openRow({status:'LATE_PAID'}));
  expect(await cancelNativeBeam(scope,operationId,6500)).toMatchObject({released:false,qr:{status:'LATE_PAID'}});
 });
@@ -87,6 +89,7 @@ it('late check: reports money that landed after the change and marks it once',as
  mocks.charge.mockResolvedValue({ok:true,data:{status:'SUCCEEDED'}});mocks.read.mockResolvedValueOnce(openRow({status:'CANCELLED'}));expect(await check()).toEqual({late:true});expect(late.mark).toHaveBeenCalledTimes(1);
  mocks.read.mockResolvedValueOnce(openRow({status:'LATE_PAID'}));expect(await check()).toEqual({late:true});expect(late.mark).toHaveBeenCalledTimes(1);
  mocks.read.mockResolvedValueOnce(openRow({status:'PAID',order_id:'o'}));expect(await check()).toEqual({late:false});
+ mocks.charge.mockClear();mocks.read.mockResolvedValueOnce(openRow({status:'CANCELLED',pos_payment_id:'p'}));expect(await check()).toEqual({late:false});expect(mocks.charge).not.toHaveBeenCalled();
  mocks.charge.mockResolvedValue({ok:false,error:'x'});mocks.read.mockResolvedValueOnce(openRow({status:'EXPIRED'}));await expect(check()).rejects.toThrow('Beam');
  for(const patch of [{metadata:{createdBy:'other'}},{amount:1}]){mocks.read.mockResolvedValueOnce(openRow({status:'LATE_PAID',...patch}));await expect(check()).rejects.toThrow();}
 });

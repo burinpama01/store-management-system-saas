@@ -31,7 +31,7 @@ const fail = (error: string, status = 400): Result => ({ status, body: { error }
 const GATE_TTL_MS = 60_000;
 const gates = new Map<string, { allowed: boolean; at: number }>();
 
-/** แพ็กเกจ + ใบอนุญาต — จำผล 60 วิ เพราะแอปถามสถานะเพลงทุก 10 วิ */
+/** แพ็กเกจ + ใบอนุญาต — จำผล 60 วิ ต่อ instance (ช่วยลดคำถาม ไม่ใช่ที่เก็บกลาง) เพราะแอปถามสถานะเพลงทุก 10 วิ */
 export async function isNativeMusicAllowed(scope: NativeMusicScope, billing?: BillingState): Promise<boolean> {
   if (!scope.can('orders.manage_qr')) return false;
   const key = `${scope.organizationId}:${scope.storeId}`;

@@ -27,7 +27,7 @@ describe("เงิน Beam เข้าทีหลัง", () => {
     expect(m.notify).toHaveBeenCalledWith(expect.objectContaining({ type: "payment", organizationId: "org", storeId: "s", title: expect.stringContaining("฿1,250.50"), message: expect.stringContaining("คืนเงิน") }));
   });
   it("ไม่แจ้งซ้ำกับออเดอร์ออนไลน์/แพ็ก/ขอเพลง/โฆษณา หรือสถานะอื่น", async () => {
-    for (const patch of [{ online_order_id: "o" }, { prepaid_pass_purchase_id: "p" }, { music_request_id: "m" }, { ad_order_id: "a" }, { status: "PAID" }]) {
+    for (const patch of [{ online_order_id: "o" }, { prepaid_pass_purchase_id: "p" }, { music_request_id: "m" }, { ad_order_id: "a" }, { order_id: "b" }, { pos_payment_id: "p" }, { status: "PAID" }]) {
       m.result.mockResolvedValueOnce({ data: { ...row, ...patch } });
       await notifyLateBeamPayment("g");
     }
@@ -46,6 +46,8 @@ describe("เงิน Beam เข้าทีหลัง", () => {
     await markLateBeamPayment(input);
     await markLateBeamPayment(input);
     expect(m.notify).toHaveBeenCalledTimes(1);
+    expect(calls).toContainEqual(["is", "order_id", null]);
+    expect(calls).toContainEqual(["is", "pos_payment_id", null]);
     expect(calls).toContainEqual(["in", "status", ["CANCELLED", "EXPIRED", "FAILED"]]);
     expect(calls).toContainEqual(["eq", "store_id", "s"]);
     m.result.mockResolvedValueOnce({ data: null, error: { message: "x" } });
