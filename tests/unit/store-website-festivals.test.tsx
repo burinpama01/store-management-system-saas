@@ -16,6 +16,7 @@ import {
   type LunarFestivalDate,
 } from "@/modules/store-website/festivals";
 import { FestivalOverlay } from "@/modules/store-website/FestivalOverlay";
+import { FestivalButtonAccent } from "@/modules/store-website/FestivalArtwork";
 import { WebsiteRenderer } from "@/modules/store-website/WebsiteRenderer";
 import { WEBSITE_TEMPLATES, documentFromTemplate } from "@/modules/store-website/templates";
 import type { WebsiteRenderData } from "@/modules/store-website/repository";
@@ -111,10 +112,81 @@ describe("ชั้นตกแต่ง", () => {
   it("ชุดเรียบไม่มีสัญลักษณ์ลอย, ชุดปกติมี และปิดเองเมื่อลดการเคลื่อนไหว", () => {
     const calm = renderToStaticMarkup(<FestivalOverlay festival={festivalPreview("makha_bucha", ON)!} />);
     expect(calm).toContain("วันมาฆบูชา");
-    expect(calm).not.toContain("wf-layer\"");
+    expect(calm).not.toContain('data-festival-effect=');
     const lively = renderToStaticMarkup(<FestivalOverlay festival={festivalPreview("chinese_new_year", ON)!} />);
-    expect(lively).toContain('class="wf-layer"');
+    expect(lively).toContain('data-festival-effect="lanterns"');
     expect(lively).toContain("prefers-reduced-motion");
+  });
+
+  it("ใช้ SVG จริงสำหรับทุกเทศกาล ไม่ใช่ emoji และไม่มีแหล่ง asset ภายนอก", () => {
+    for (const f of FESTIVALS) {
+      const html = renderToStaticMarkup(<FestivalOverlay festival={festivalPreview(f.key, ON)!} />);
+      expect(html).toContain("<svg");
+      expect(html).toContain(f.greeting.replace(/'/g, "&#x27;"));
+      expect(html).not.toMatch(/\p{Extended_Pictographic}/u);
+      expect(html).not.toMatch(/https?:\/\//);
+      expect(html).toContain('pointer-events:none');
+      expect(html).toContain('prefers-reduced-motion:reduce');
+      if (f.calm) expect(html).not.toContain('data-festival-effect=');
+      else expect(html).toContain(`data-festival-effect="${f.decoration}"`);
+    }
+  });
+
+  it("พลุปีใหม่และเคานต์ดาวน์ใช้เส้นพุ่ง ประกายรัศมี และถ่านไฟที่เคลื่อนไหว", () => {
+    for (const key of ["new_year", "countdown"]) {
+      const view = festivalPreview(key, ON)!;
+      const html = renderToStaticMarkup(<FestivalOverlay festival={view} />);
+      expect(html).toContain('data-festival-effect="fireworks"');
+      expect(html).toContain('class="wf-rocket"');
+      expect(html).toContain('class="wf-fire-burst"');
+      expect(html).toContain('class="wf-embers"');
+      expect((html.match(/<line /g) ?? []).length).toBeGreaterThanOrEqual(80);
+      expect(html).toBe(renderToStaticMarkup(<FestivalOverlay festival={view} />));
+      expect(html).not.toContain("<canvas");
+    }
+  });
+
+  it("เลือกตัวอักษรเข้มบนแถบเทศกาลสีสว่าง", () => {
+    const html = renderToStaticMarkup(<FestivalOverlay festival={festivalPreview("children_day", ON)!} />);
+    expect(html).toContain("color:#000");
+  });
+
+  it("คริสต์มาสเพิ่มหิมะเกาะขอบ ไฟวิ่ง และของขวัญเฉพาะปุ่มหลัก", () => {
+    const christmas = festivalPreview("christmas", ON)!;
+    const full = renderToStaticMarkup(<FestivalButtonAccent festival={christmas}/>);
+    expect(full).toContain('data-festival-button="snow"');
+    expect(full).toContain('class="wf-snow-cap"');
+    expect(full).toContain('class="wf-edge-light"');
+    expect(full).toContain('class="wf-button-ornament"');
+    expect(full).toContain('aria-hidden="true"');
+    const compact = renderToStaticMarkup(<FestivalButtonAccent festival={christmas} compact/>);
+    expect(compact).toContain('class="wf-snow-cap"');
+    expect(compact).not.toContain('class="wf-button-ornament"');
+    expect(renderToStaticMarkup(<FestivalButtonAccent festival={festivalPreview("makha_bucha", ON)}/>)).toBe("");
+    expect(renderToStaticMarkup(<FestivalButtonAccent festival={null}/>)).toBe("");
+  });
+
+  it("เอฟเฟกต์ติดปุ่มสั่งสินค้าเดิมโดยไม่เปลี่ยนปลายทางหรือเพิ่มปุ่ม", () => {
+    const data: WebsiteRenderData = {
+      store: { id: "s1", name: "ร้านตัวอย่าง", slug: "sample", logoUrl: null, address: null, phone: null, closingTime: null },
+      products: [{ id: "p1", name: "กาแฟ", price: 45, imageUrl: null, categoryName: "" }],
+      passPlans: [], memberUrl: "#sample-member", orderUrl: "#sample-order",
+    };
+    const doc = documentFromTemplate(WEBSITE_TEMPLATES[0], "ร้านตัวอย่าง");
+    const html = renderToStaticMarkup(<WebsiteRenderer document={doc} data={data} today="2026-12-24" festival={festivalPreview("christmas", ON)}/>);
+    const cta = html.match(/<a href="#sample-order"[^>]*>[\s\S]*?<\/a>/)?.[0] || "";
+    expect(cta).toContain('class="wf-cta"');
+    expect(cta).toContain('สั่งออนไลน์');
+    expect(cta).toContain('data-festival-button="snow"');
+    expect(cta).toContain('aria-hidden="true"');
+    expect((html.match(/href="#sample-order"/g) ?? []).length).toBe(1);
+    expect(html).toContain('.wf-button-accent *{pointer-events:none}');
+    expect(html).toContain('.wf-edge-light,.wf-button-ornament{animation:none!important}');
+    const old = renderToStaticMarkup(<WebsiteRenderer document={doc} data={data} today="2026-12-24" festival={null}/>);
+    const calm = renderToStaticMarkup(<WebsiteRenderer document={doc} data={data} today="2026-12-24" festival={festivalPreview("makha_bucha", ON)}/>);
+    expect(old).not.toContain('data-festival-button=');
+    expect(calm).not.toContain('data-festival-button=');
+    expect(old).toContain('href="#sample-order"');
   });
 
   it("ข้อความทักทายของร้านแทนค่าเริ่มต้นได้", () => {
@@ -124,15 +196,17 @@ describe("ชั้นตกแต่ง", () => {
   it("เรนเดอร์บนเว็บร้านได้ (ตั้ง WEBSITE_PREVIEW_OUT เพื่อเขียนไฟล์ดูด้วยตา)", () => {
     const data: WebsiteRenderData = {
       store: { id: "s1", name: "each other II", slug: "eachother", logoUrl: null, address: null, phone: null, closingTime: "20:00:00" },
-      products: [{ id: "00000000-0000-4000-8000-000000000001", name: "อเมริกาโน่", price: 45, imageUrl: null, categoryName: "" }],
+      products: [{ id: "00000000-0000-4000-8000-000000000001", name: "อเมริกาโน่", price: 45, imageUrl: null, categoryName: "" }, { id: "00000000-0000-4000-8000-000000000002", name: "ชาไทย", price: 55, imageUrl: null, categoryName: "" }],
       passPlans: [],
-      memberUrl: null,
+      memberUrl: "#sample-member", orderUrl: "#sample-order",
     };
     const out = process.env.WEBSITE_PREVIEW_OUT;
+    const previewDocument = documentFromTemplate(WEBSITE_TEMPLATES[0], "each other II");
+    previewDocument.blocks = previewDocument.blocks.filter((block) => block.type !== "banner");
     if (out) mkdirSync(out, { recursive: true });
-    for (const key of ["chinese_new_year", "loy_krathong", "songkran", "christmas", "makha_bucha", "halloween"]) {
+    for (const key of FESTIVALS.map((f) => f.key)) {
       const html = renderToStaticMarkup(
-        <WebsiteRenderer document={documentFromTemplate(WEBSITE_TEMPLATES[0], "each other II")} data={data} today="2026-11-16" festival={festivalPreview(key, ON)} />,
+        <WebsiteRenderer document={previewDocument} data={data} today="2026-11-16" festival={festivalPreview(key, ON)} />,
       );
       expect(html).toContain(`data-festival="${key}"`);
       if (out) writeFileSync(join(out, `${key}.html`), `<!doctype html><html lang="th"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;font-family:sans-serif">${html}</body></html>`);
