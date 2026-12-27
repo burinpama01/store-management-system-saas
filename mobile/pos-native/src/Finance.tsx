@@ -120,8 +120,6 @@ export function Finance({ request, busy, perform }: Props) {
 
   return <View style={{ gap: 14 }}>
     <Text style={ui.title}>รายรับรายจ่าย</Text>
-    {message && <Text accessibilityRole="alert" style={message.error ? ui.error : ui.notice}>{message.text}</Text>}
-    {unsent && <Btn label={`ส่งรูปที่ค้าง ${unsent.photos.length} รูปอีกครั้ง`} disabled={busy} onPress={() => void act(async () => (await sendPhotos(unsent.transactionId, unsent.photos)) ?? { text: 'แนบรูปครบแล้ว', error: false })} />}
     {data.canRecord && <View style={ui.card}>
       <Choices items={financeModes(data)} value={mode} onChange={choose} disabled={busy} />
       <DateRow date={date} today={data.today} onChange={setDate} />
@@ -159,6 +157,9 @@ export function Finance({ request, busy, perform }: Props) {
         <Btn label="ส่งบิล" disabled={busy} onPress={() => sendBill()} />
       </>}
     </View>}
+    {/* ใต้ปุ่มบันทึก: ฟอร์มยาว ถ้าอยู่บนสุดคนกดจะไม่เห็น */}
+    {message && <Text accessibilityRole="alert" style={message.error ? ui.error : ui.notice}>{message.text}</Text>}
+    {unsent && <Btn label={`ส่งรูปที่ค้าง ${unsent.photos.length} รูปอีกครั้ง`} disabled={busy} onPress={() => void act(async () => (await sendPhotos(unsent.transactionId, unsent.photos)) ?? { text: 'แนบรูปครบแล้ว', error: false })} />}
     {data.canView && <View style={ui.card}>
       <Text style={ui.section}>7 วันล่าสุด</Text>
       {!data.entries.length && <Text style={ui.muted}>ยังไม่มีรายการ</Text>}
