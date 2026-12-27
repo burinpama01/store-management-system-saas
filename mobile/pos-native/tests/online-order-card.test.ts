@@ -85,3 +85,19 @@ it('tells pickup and delivery apart by word, icon and colour', () => {
   expect(cardOrder(['A1', 'A2'], [order('A1', { status: 'accepted' }), order('A2')] as any)?.code).toBe('A2'); expect(cardOrder(['X'], [order('A1')] as any)).toBeNull();
   expect(paymentText({ paymentMethod: 'cod' }, '฿1')).toContain('เก็บเงินปลายทาง'); expect(paymentText({ paymentMethod: 'beam' }, '฿1')).toContain('ไม่ต้องเก็บเงิน');
 });
+
+it('an order arriving while accept is in flight is kept, and a failed detail load is retried', async () => {
+  let fail = true; let release: () => void = () => undefined; const base = request.getMockImplementation()!;
+  request.mockImplementation(async (operation: string, body: any) => {
+    if (operation === 'online-orders' && fail) throw new Error('offline');
+    if (operation === 'online-accept') await new Promise<void>(done => { release = done; });
+    return base(operation, body);
+  });
+  expect((await card()).type).toBe('View');
+  fail = false; await wait(ONLINE_ALERT_POLL_MS); draw(); await wait(0);
+  const view = draw(); expect(view.type).toBe('OnlineOrderCard');
+  view.props.onAccept(); await wait(0);
+  waiting = ['A1', 'B2']; queue = [order('A1'), order('B2')]; await wait(ONLINE_ALERT_POLL_MS); draw(); await wait(0); draw();
+  release(); await wait(0);
+  expect(draw().props.order.code).toBe('B2');
+});

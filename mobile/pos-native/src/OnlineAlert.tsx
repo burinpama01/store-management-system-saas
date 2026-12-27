@@ -47,6 +47,9 @@ function PendingOrderAlert({ kind, request, viewingOnline, onOpen, onAccepted }:
   const [orders, setOrders] = useState<NativeOnlineOrder[]>([]);
   const [accepting, setAccepting] = useState(false); const acceptLock = useRef(false);
   const [cardError, setCardError] = useState<string | null>(null);
+  /** แถบล่าสุดที่วาด — ระหว่างรอผลรับออเดอร์ รอบถามอาจเพิ่ม/ลดรหัสไปแล้ว */
+  const latest = useRef(banner); latest.current = banner;
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     // เล่นได้แม้เปิดโหมดเงียบ (iPad ไม่มีระบบสั่น) · ไม่หยุดเพลงร้านที่เปิดจากแอปอื่น
@@ -102,18 +105,19 @@ function PendingOrderAlert({ kind, request, viewingOnline, onOpen, onAccepted }:
   const codeKey = kind.operation === 'online-pending' && banner ? banner.codes.join('|') : '';
   useEffect(() => {
     if (!codeKey || codeKey.split('|').every(code => orders.some(order => order.code === code))) return;
-    let live = true;
-    requestRef.current<NativeOnlineQueue>('online-orders').then(queue => { if (live) setOrders(queue.orders); }, () => undefined);
-    return () => { live = false; };
-  }, [codeKey]);
+    let live = true; let timer: ReturnType<typeof setTimeout> | null = null;
+    // เน็ตหลุดตอนออเดอร์เข้า: ลองใหม่ตามจังหวะรอบถาม จนกว่าจะได้รายละเอียดหรือออเดอร์ถูกรับ
+    requestRef.current<NativeOnlineQueue>('online-orders').then(queue => { if (live) setOrders(queue.orders); }, () => { if (live) timer = setTimeout(() => setRetry(n => n + 1), kind.pollMs); });
+    return () => { live = false; if (timer) clearTimeout(timer); };
+  }, [codeKey, retry]);
 
   async function accept(order: NativeOnlineOrder) {
     if (acceptLock.current) return; acceptLock.current = true; setAccepting(true); setCardError(null);
     try {
       const result = await requestRef.current<{ orderId: string | null }>('online-accept', { id: order.id });
-      const left = banner?.codes.filter(code => code !== order.code) ?? [];
+      const now = latest.current; const left = now?.codes.filter(code => code !== order.code) ?? [];
       setOrders(all => all.filter(item => item.id !== order.id));
-      if (left.length) setBanner({ waiting: Math.max(left.length, (banner?.waiting ?? 1) - 1), codes: left }); else acknowledge();
+      if (left.length) setBanner({ waiting: Math.max(left.length, (now?.waiting ?? 1) - (now?.codes.includes(order.code) ? 1 : 0)), codes: left }); else acknowledge();
       if (result.orderId) onAccepted?.(result.orderId);
     } catch (error) { setCardError(error instanceof Error ? error.message : 'รับออเดอร์ไม่สำเร็จ'); }
     finally { acceptLock.current = false; setAccepting(false); }
