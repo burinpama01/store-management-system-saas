@@ -13,6 +13,9 @@ import {
   addCashLedgerEntry,
 } from "@/modules/accounting/repository";
 import type { TransactionType } from "@/modules/accounting/types";
+import { isRentExpense, RENT_EXPENSE_DENIED } from "@/modules/accounting/rent";
+import { canViewRent } from "@/modules/costing/access-policy";
+import { logSystemEvent } from "@/modules/system/event-log";
 import { ingredientExpenseBlock } from "@/modules/purchasing/access";
 import { isPurchaseBillTransaction } from "@/modules/purchasing/repository";
 
@@ -26,6 +29,19 @@ async function getStoreContext() {
   const ctx = await resolveCurrentStore(stores, organizations, memberships);
   if (!ctx) throw new Error("ไม่พบข้อมูลร้านค้า");
   return { user, ctx };
+}
+
+/** ปฏิเสธค่าเช่า + log (ไม่เก็บยอดหรือหมายเหตุ) */
+async function logRentDenied(action: string, user: { id: string }, ctx: { organizationId: string; storeId: string }) {
+  await logSystemEvent({
+    level: "warn",
+    source: "accounting",
+    action,
+    message: "ปฏิเสธรายจ่ายค่าเช่า: ไม่ใช่เจ้าของหรือแอดมิน",
+    organizationId: ctx.organizationId,
+    storeId: ctx.storeId,
+    actorUserId: user.id,
+  });
 }
 
 function revalidate() {
@@ -129,6 +145,10 @@ export async function createTransactionAction(
     const category = catsRes.data?.find((c) => c.id === categoryId);
     if (!category) return { error: "ไม่พบหมวดหมู่นี้" };
     if (category.type !== type) return { error: "ประเภทไม่ตรงกับหมวดหมู่" };
+    if (!canViewRent(ctx.role) && isRentExpense({ type, categoryName: category.name, costType: category.costType, note })) {
+      await logRentDenied("createTransaction", user, ctx);
+      return { error: RENT_EXPENSE_DENIED };
+    }
     if (type === "expense") {
       const blocked = await ingredientExpenseBlock(ctx, category.name);
       if (blocked) return { error: blocked.message };
@@ -182,6 +202,12 @@ export async function deleteTransactionAction(id: string): Promise<{ error: stri
     const txRes = await getTransaction(id, ctx.storeId);
     if (txRes.error || !txRes.data) return { error: "ไม่พบรายการ" };
     const tx = txRes.data;
+    const costType = (await listAccountingCategories(ctx.storeId)).data?.find((c) => c.id === tx.categoryId)?.costType;
+    const isRent = isRentExpense({ ...tx, costType });
+    if (isRent && !canViewRent(ctx.role)) {
+      await logRentDenied("deleteTransaction", user, ctx);
+      return { error: "ไม่พบรายการ" };
+    }
 
     // MN-01: Block deletion of POS-linked transactions
     if (tx.orderId) return { error: "รายการที่เชื่อมกับออร์เดอร์ไม่สามารถลบได้" };
@@ -206,7 +232,8 @@ export async function deleteTransactionAction(id: string): Promise<{ error: stri
         type: "adjustment",
         amount: Math.abs(reversalDelta),
         balanceAfter: prevBalance + reversalDelta,
-        note: `ยกเลิก: ${tx.categoryName}`,
+        // สมุดเงินสดอ่านได้ทุกคนในร้าน จึงไม่เขียนว่ายอดนี้คือค่าเช่า
+        note: isRent ? "ยกเลิกรายจ่าย" : `ยกเลิก: ${tx.categoryName}`,
         createdByUserId: user.id,
       });
       // ลบรายการไปแล้วแต่กลับรายการเงินสดไม่สำเร็จ — ต้องบอกให้รู้ ไม่ปล่อยให้ลิ้นชักเพี้ยนเงียบ ๆ

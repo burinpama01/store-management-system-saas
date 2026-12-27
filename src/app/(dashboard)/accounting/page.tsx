@@ -6,6 +6,8 @@ import {
   getTransactionSummary,
 } from "@/modules/accounting/repository";
 import { listCashSessions, getCurrentCashDrawer } from "@/modules/cashflow/repository";
+import { isRentExpense } from "@/modules/accounting/rent";
+import { canViewRent } from "@/modules/costing/access-policy";
 import { getStore } from "@/modules/stores/repository";
 import { getPurchaseSubmitAccess } from "@/modules/purchasing/access";
 import { AccountingManager } from "./AccountingManager";
@@ -36,6 +38,7 @@ export default async function AccountingPage({
     ? ["all", "income", "expense", "cash_adjustment"]
     : ["all", "income", "expense"];
   const typeFilter = validTypes.includes(params.type ?? "") ? params.type : "all";
+  const showRent = canViewRent(ctx.role);
   const page = Math.max(1, parseInt(params.page ?? "1") || 1);
 
   const [txRes, catsRes, summary, cashBalance, cashSessionsRes, storeRes, billAccess] = await Promise.all([
@@ -45,9 +48,10 @@ export default async function AccountingPage({
       type: typeFilter as "all" | "income" | "expense" | "cash_adjustment",
       page,
       pageSize: 20,
+      canViewRent: showRent,
     }),
     listAccountingCategories(ctx.storeId),
-    getTransactionSummary(ctx.storeId, dateFrom, dateTo),
+    getTransactionSummary(ctx.storeId, dateFrom, dateTo, showRent),
     getCurrentCashDrawer(ctx.storeId),
     listCashSessions(ctx.storeId, { limit: 30 }),
     getStore(ctx.storeId),
@@ -67,7 +71,8 @@ export default async function AccountingPage({
         canViewTotals={resolved.can("reports.view")}
         initialTransactions={txRes.data ?? []}
         totalCount={txRes.count}
-        categories={catsRes.data ?? []}
+        canViewRent={showRent}
+        categories={(catsRes.data ?? []).filter((c) => showRent || !isRentExpense({ type: c.type, categoryName: c.name, costType: c.costType }))}
         summary={summary}
         cashBalance={cashBalance}
         dateFrom={dateFrom}

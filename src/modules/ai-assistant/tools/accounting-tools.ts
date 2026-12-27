@@ -11,14 +11,15 @@
 
 import { z } from "zod";
 import type { AccountingCategory, Transaction, TransactionType } from "@/modules/accounting/types";
+import type { Role } from "@/modules/tenants/types";
 import type { ToolRegistry, TrustedContext } from "../foundation";
 import type { Prerequisite, ProposalDraft } from "../proposal";
 import { ACCOUNTING_ASSISTANT_ROLES } from "./back-office-access";
 
 export interface AccountingToolDeps {
-  listCategories: (storeId: string) => Promise<readonly AccountingCategory[]>;
+  listCategories: (storeId: string, role: Role) => Promise<readonly AccountingCategory[]>;
   /** ประวัติล่าสุดของร้าน ใช้เดาหมวดและเทียบว่ายอดผิดปกติไหม */
-  listRecentTransactions: (storeId: string, limit: number) => Promise<readonly Transaction[]>;
+  listRecentTransactions: (storeId: string, limit: number, role: Role) => Promise<readonly Transaction[]>;
   createTransaction: (input: {
     storeId: string;
     organizationId: string;
@@ -29,6 +30,7 @@ export interface AccountingToolDeps {
     note?: string;
     date: string;
     createdByUserId: string;
+    role: Role;
   }) => Promise<{ id: string }>;
 }
 
@@ -114,7 +116,7 @@ export function registerAccountingTools(registry: ToolRegistry, deps: Accounting
     }).strict(),
     execute: async (args, context) => {
       const { type } = args as { type?: TransactionType };
-      const categories = await deps.listCategories(context.storeId);
+      const categories = await deps.listCategories(context.storeId, context.role);
       return {
         categories: categories
           .filter((category) => !type || category.type === type)
@@ -139,7 +141,7 @@ export function registerAccountingTools(registry: ToolRegistry, deps: Accounting
     }).strict(),
     execute: async (args, context) => {
       const { type, note } = args as { type: TransactionType; note: string };
-      const history = await deps.listRecentTransactions(context.storeId, HISTORY_LIMIT);
+      const history = await deps.listRecentTransactions(context.storeId, HISTORY_LIMIT, context.role);
       const best = suggestCategoryFromHistory(history, type, note);
       return {
         suggestion: best
@@ -167,8 +169,8 @@ export function registerAccountingTools(registry: ToolRegistry, deps: Accounting
       const args = rawArgs as z.infer<typeof TransactionArgs>;
       const date = args.date ?? new Date().toISOString().slice(0, 10);
       const [categories, history] = await Promise.all([
-        deps.listCategories(context.storeId),
-        deps.listRecentTransactions(context.storeId, HISTORY_LIMIT),
+        deps.listCategories(context.storeId, context.role),
+        deps.listRecentTransactions(context.storeId, HISTORY_LIMIT, context.role),
       ]);
       const ofType = categories.filter((category) => category.type === args.type);
       const kindLabel = args.type === "expense" ? "รายจ่าย" : "รายรับ";
@@ -232,12 +234,12 @@ export function registerAccountingTools(registry: ToolRegistry, deps: Accounting
     execute: async (rawArgs, context, _cartBinding, answers) => {
       const args = rawArgs as z.infer<typeof TransactionArgs>;
       const date = args.date ?? new Date().toISOString().slice(0, 10);
-      const categories = await deps.listCategories(context.storeId);
+      const categories = await deps.listCategories(context.storeId, context.role);
       const ofType = categories.filter((category) => category.type === args.type);
       const chosen = ofType.find((category) => category.id === answers.category);
       let resolved = chosen;
       if (!resolved) {
-        const history = await deps.listRecentTransactions(context.storeId, HISTORY_LIMIT);
+        const history = await deps.listRecentTransactions(context.storeId, HISTORY_LIMIT, context.role);
         const suggested = suggestCategoryFromHistory(history, args.type, args.note);
         resolved = suggested ? ofType.find((category) => category.id === suggested.categoryId) : undefined;
       }
@@ -254,6 +256,7 @@ export function registerAccountingTools(registry: ToolRegistry, deps: Accounting
         note: args.note,
         date,
         createdByUserId: context.userId,
+        role: context.role,
       });
       return { id: created.id, categoryId: resolved.id, categoryName: resolved.name };
     },

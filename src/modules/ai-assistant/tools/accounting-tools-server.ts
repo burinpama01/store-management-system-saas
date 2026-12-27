@@ -8,25 +8,29 @@ import {
   listAccountingCategories,
   listTransactions,
 } from "@/modules/accounting/repository";
+import { isRentExpense, RENT_EXPENSE_DENIED } from "@/modules/accounting/rent";
+import { canViewRent } from "@/modules/costing/access-policy";
 import { ingredientExpenseBlock } from "@/modules/purchasing/access";
 import { SettingUnavailableError } from "../foundation";
 import type { AccountingToolDeps } from "./accounting-tools";
 
 export function createServerAccountingToolDeps(): AccountingToolDeps {
   return {
-    async listCategories(storeId) {
+    async listCategories(storeId, role) {
       const result = await listAccountingCategories(storeId);
       if (result.error) throw new Error("Assistant accounting categories unavailable");
-      return result.data ?? [];
+      return (result.data ?? []).filter((c) => canViewRent(role) || !isRentExpense({ type: c.type, categoryName: c.name, costType: c.costType }));
     },
-    async listRecentTransactions(storeId, limit) {
+    async listRecentTransactions(storeId, limit, role) {
       // ดึงหน้าเดียวพอ — ใช้เดาหมวดจากรายการล่าสุด ไม่ได้ทำรายงาน
       // (Supabase egress ยังเกินโควตาอยู่ อย่าดึงประวัติทั้งร้านมาเดาหมวดเด็ดขาด)
-      const result = await listTransactions(storeId, { pageSize: Math.min(100, limit), page: 1 });
+      const result = await listTransactions(storeId, { pageSize: Math.min(100, limit), page: 1, canViewRent: canViewRent(role) });
       if (result.error) throw new Error("Assistant accounting history unavailable");
       return result.data ?? [];
     },
     async createTransaction(input) {
+      // หมวดประเภท rent ถูกตัดออกจาก listCategories แล้ว ตรงนี้กันชื่อหมวดและหมายเหตุ
+      if (!canViewRent(input.role) && isRentExpense(input)) throw new Error(RENT_EXPENSE_DENIED);
       const blocked = input.type === "expense" ? await ingredientExpenseBlock(input, input.categoryName) : null;
       if (blocked) throw blocked.retry ? new SettingUnavailableError(blocked.message) : new Error(blocked.message);
       const result = await createTransaction({

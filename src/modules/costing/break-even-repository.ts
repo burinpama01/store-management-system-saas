@@ -2,6 +2,7 @@
  * จุดคุ้มทุน — Supabase queries (client ของผู้ใช้ → ผ่าน RLS)
  * store_cost_budgets: manager (ค่าเช่า = admin ขึ้นไป — ทุกฟังก์ชันที่แตะค่าเช่าต้องรับ canViewRent) · accounting_categories เขียน: cashflow.manage · payroll_periods อ่าน: attendance manager
  */
+import { withoutRentFilter } from "@/modules/accounting/rent";
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
 import { mapError } from "@/shared/utils/error";
 import { groupActualExpenses, isCostType, isRentCost, RENT_NAME, summarizeFixedCosts, type ActualFixedCosts, type BudgetKind, type CostBudget, type CostType } from "./break-even";
@@ -140,20 +141,23 @@ export async function loadActualFixedCosts(
 ): Promise<{ data: Pick<ActualFixedCosts, "byType" | "unmapped"> & { count: number }; error: string | null }> {
   const supabase = await createSupabaseServerClient();
   const typeByCategory = new Map(categories.map((c) => [c.id, c.costType]));
-  const hidden = new Set(canViewRent ? [] : categories.filter(isRentCost).map((c) => c.id));
+  const empty = { byType: {}, unmapped: 0, count: 0 };
+  // กรองที่ฐานข้อมูล เพราะค่าเช่าอาจอยู่ในหมวดทั่วไปแต่เขียนไว้ในหมายเหตุ
+  const rent = canViewRent ? null : await withoutRentFilter(supabase, storeId);
+  if (rent?.error) return { data: empty, error: mapError(rent.error).userMessage };
   const rows: Array<{ amount: number; costType: string | null }> = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabase
+    let query = supabase
       .from("transactions")
       .select("id, amount, category_id")
       .eq("store_id", storeId)
       .eq("type", "expense")
       .gte("date", range.from)
-      .lte("date", range.to)
-      .order("id")
-      .range(from, from + PAGE - 1);
-    if (error) return { data: { byType: {}, unmapped: 0, count: 0 }, error: mapError(error).userMessage };
-    for (const row of data ?? []) if (!hidden.has(row.category_id)) rows.push({ amount: num(row.amount), costType: typeByCategory.get(row.category_id) ?? null });
+      .lte("date", range.to);
+    if (rent?.filter) query = query.or(rent.filter);
+    const { data, error } = await query.order("id").range(from, from + PAGE - 1);
+    if (error) return { data: empty, error: mapError(error).userMessage };
+    for (const row of data ?? []) rows.push({ amount: num(row.amount), costType: typeByCategory.get(row.category_id) ?? null });
     if (!data || data.length < PAGE) break;
   }
   return { data: { ...groupActualExpenses(rows), count: rows.length }, error: null };

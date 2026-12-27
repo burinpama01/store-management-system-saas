@@ -41,9 +41,13 @@ vi.mock("@/modules/costing/typical-options", () => ({ soldUnitCost: () => 20, ty
 vi.mock("@/server/integrations/supabase/server", () => ({
   createSupabaseServerClient: async () => ({
     from: (table: string) => {
-      const query: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: m.rows[table] ?? [], error: null }).then(ok) };
+      let or = "";
+      // แทนการกรองของฐานข้อมูล: .or() ของหมวด = เลือกหมวดค่าเช่า, ของรายจ่าย = ตัดหมวดค่าเช่าออก (withoutRentFilter)
+      const rows = () => (m.rows[table] ?? []).filter((r) => !or
+        || (table === "accounting_categories" ? r.cost_type === "rent" || String(r.name).includes("ค่าเช่า") : !or.includes(String(r.category_id))));
+      const query: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(ok) };
       for (const op of ["select", "order", "limit", "eq", "neq", "not", "or", "gte", "lte", "range", "update", "insert", "delete"]) {
-        query[op] = (...args: unknown[]) => { m.calls.push({ table, op, args }); return query; };
+        query[op] = (...args: unknown[]) => { m.calls.push({ table, op, args }); if (op === "or") or = String(args[0]); return query; };
       }
       query.maybeSingle = async () => ({ data: null, error: null });
       return query;
