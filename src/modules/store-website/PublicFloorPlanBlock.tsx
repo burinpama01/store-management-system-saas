@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { FloorPlanCanvas, tableStatusMeta } from "@/modules/floor-plan/FloorPlanCanvas";
 import type { FloorObject, FloorZone } from "@/modules/floor-plan/types";
 import type { PublicFloorPlanSnapshot } from "./public-floor-plan-types";
@@ -148,7 +148,6 @@ const BUTTON_STYLE: CSSProperties = {
   fontWeight: 500,
   fontSize: 14,
 };
-const TITLE_STYLE: CSSProperties = { fontSize: 18, fontWeight: 700, margin: "0 0 8px" };
 
 function FloorStatusContent({ snapshot }: { snapshot: PublicFloorPlanSnapshot }) {
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
@@ -213,24 +212,13 @@ function FloorStatusContent({ snapshot }: { snapshot: PublicFloorPlanSnapshot })
   );
 }
 
-function StatusCard({ title, children, footer }: { title: string; children: React.ReactNode; footer?: React.ReactNode }) {
-  const headingId = `public-floor-title-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  return (
-    <section aria-labelledby={headingId} style={CARD_STYLE}>
-      <h2 id={headingId} style={TITLE_STYLE}>{title.trim() || "สถานะโต๊ะในร้าน"}</h2>
-      {children}
-      {footer}
-    </section>
-  );
-}
-
 function Disclaimer() {
   return <p style={{ fontSize: 12, lineHeight: 1.5, margin: "12px 0 0" }}>
     สถานะโต๊ะเป็นข้อมูลเพื่อประกอบการตัดสินใจ อาจเปลี่ยนแปลงได้ ไม่ใช่การจองหรือการยืนยันโต๊ะ
   </p>;
 }
 
-function LiveFloorPlanBlock({ siteSlug, title }: { siteSlug: string; title: string }) {
+function LiveFloorPlanBlock({ siteSlug, onOff }: { siteSlug: string; onOff: () => void }) {
   const [state, setState] = useState<LiveState>({ kind: "loading" });
   const refreshRef = useRef<() => void>(() => undefined);
 
@@ -283,6 +271,7 @@ function LiveFloorPlanBlock({ siteSlug, title }: { siteSlug: string; title: stri
           // Explicitly disabled/unpublished. Do not continue polling this mounted block.
           off = true;
           setState({ kind: "off" });
+          onOff();
           return;
         }
         if (!response.ok) throw new Error("unavailable");
@@ -320,7 +309,7 @@ function LiveFloorPlanBlock({ siteSlug, title }: { siteSlug: string; title: stri
       refreshRef.current = () => undefined;
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [siteSlug]);
+  }, [siteSlug, onOff]);
 
   if (state.kind === "off") return null;
   const refresh = state.kind !== "loading" ? (
@@ -332,7 +321,7 @@ function LiveFloorPlanBlock({ siteSlug, title }: { siteSlug: string; title: stri
   }).format(new Date(state.checkedAt)) : null;
 
   return (
-    <StatusCard title={title} footer={<Disclaimer />}>
+    <>
       {state.kind === "loading" ? <p role="status" style={{ fontSize: 14, margin: 0 }}>กำลังตรวจสอบสถานะโต๊ะ...</p> : null}
       {state.kind === "unavailable" ? (
         <div style={{ display: "grid", justifyItems: "start", gap: 8 }}>
@@ -349,26 +338,67 @@ function LiveFloorPlanBlock({ siteSlug, title }: { siteSlug: string; title: stri
           </div>
         </>
       ) : null}
-    </StatusCard>
+      <Disclaimer />
+    </>
   );
 }
 
-/** Public websites fetch only this opt-in block; editor preview has no network
- * path. A keyed live child guarantees old slug/mode state never flashes.
+/** Unmount the live content while collapsed: no initial request, polling, or
+ * retained table snapshot until the visitor deliberately opens the disclosure.
+ * A keyed shell also resets expansion/off state when slug or mode changes.
  */
-export function PublicFloorPlanBlock({ siteSlug, title, editorMode = false, preview }: PublicFloorPlanBlockProps) {
-  if (editorMode) {
-    const sample = preview == null;
-    const snapshot = sample ? SAMPLE : projectPublicFloorPlanSnapshot(preview);
-    return (
-      <StatusCard title={title} footer={<Disclaimer />}>
-        <p style={{ margin: "0 0 12px", fontWeight: 600, fontSize: 13 }}>
-          {sample ? "ข้อมูลสมมติสำหรับตัวอย่างเท่านั้น ไม่ใช่สถานะโต๊ะจริง" : "ตัวอย่างแปลนสำหรับจัดหน้าเว็บไซต์ ไม่ใช่สถานะสด"}
-        </p>
-        {snapshot ? <FloorStatusContent snapshot={snapshot} /> : <p style={{ fontSize: 14, margin: 0 }}>ยังไม่สามารถแสดงตัวอย่างแปลนได้</p>}
-      </StatusCard>
-    );
-  }
-  if (!siteSlug.trim()) return null;
-  return <LiveFloorPlanBlock key={siteSlug} siteSlug={siteSlug} title={title} />;
+function CollapsibleFloorPlanBlock({ siteSlug, title, editorMode, preview }: PublicFloorPlanBlockProps) {
+  const [open, setOpen] = useState(false);
+  const [off, setOff] = useState(false);
+  const onOff = useCallback(() => setOff(true), []);
+  const headingId = `public-floor-title-${useId()}`;
+  const contentId = `public-floor-content-${useId()}`;
+  if (off) return null;
+
+  return (
+    <section aria-labelledby={headingId} style={CARD_STYLE}>
+      <h2 style={{ margin: 0, fontSize: 18 }}>
+        <button type="button" aria-expanded={open} aria-controls={contentId}
+          onClick={() => setOpen((value) => !value)}
+          className="focus-visible:outline-2 focus-visible:outline-offset-2"
+          style={{
+            ...BUTTON_STYLE, width: "100%", display: "flex", gap: 12,
+            alignItems: "center", justifyContent: "space-between", textAlign: "start",
+            fontSize: 16, fontWeight: 700,
+          }}>
+          <span style={{ display: "grid", gap: 3, minWidth: 0, overflowWrap: "anywhere" }}>
+            <span id={headingId}>{title.trim() || "สถานะโต๊ะในร้าน"}</span>
+            <span style={{ fontSize: 13, fontWeight: 400 }}>{open ? "ซ่อนผังและสถานะโต๊ะ" : "ดูผังและสถานะโต๊ะ"}</span>
+          </span>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
+            style={{ flexShrink: 0, transform: open ? "rotate(180deg)" : undefined }}>
+            <path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      </h2>
+      <div id={contentId} hidden={!open} style={{ marginTop: open ? 12 : 0 }}>
+        {open ? editorMode ? <EditorFloorPlanPreview preview={preview} /> :
+          <LiveFloorPlanBlock siteSlug={siteSlug} onOff={onOff} /> : null}
+      </div>
+    </section>
+  );
+}
+
+function EditorFloorPlanPreview({ preview }: Pick<PublicFloorPlanBlockProps, "preview">) {
+  const sample = preview == null;
+  const snapshot = sample ? SAMPLE : projectPublicFloorPlanSnapshot(preview);
+  return (
+    <>
+      <p style={{ margin: "0 0 12px", fontWeight: 600, fontSize: 13 }}>
+        {sample ? "ข้อมูลสมมติสำหรับตัวอย่างเท่านั้น ไม่ใช่สถานะโต๊ะจริง" : "ตัวอย่างแปลนสำหรับจัดหน้าเว็บไซต์ ไม่ใช่สถานะสด"}
+      </p>
+      {snapshot ? <FloorStatusContent snapshot={snapshot} /> : <p style={{ fontSize: 14, margin: 0 }}>ยังไม่สามารถแสดงตัวอย่างแปลนได้</p>}
+      <Disclaimer />
+    </>
+  );
+}
+
+export function PublicFloorPlanBlock(props: PublicFloorPlanBlockProps) {
+  if (!props.editorMode && !props.siteSlug.trim()) return null;
+  return <CollapsibleFloorPlanBlock key={`${props.editorMode ? "editor" : "public"}:${props.siteSlug}`} {...props} />;
 }
