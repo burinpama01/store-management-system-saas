@@ -103,7 +103,7 @@
     },
     "android": {
       "package": "com.burin.storeos.pos",
-      "versionCode": 33,
+      "versionCode": 34,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
