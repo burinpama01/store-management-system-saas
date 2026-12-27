@@ -8,6 +8,13 @@
  */
 export const COSTING_MANAGER_ROLES = ["super_admin", "owner", "admin", "manager"] as const;
 
+/** งบค่าเช่า: เจ้าของกับแอดมินเท่านั้น (คำสั่งเจ้าของ 2026-12-27) ตรงกับ RLS ใน 20270104120000 */
+export const RENT_VIEWER_ROLES: readonly string[] = ["super_admin", "owner", "admin"];
+
+export function canViewRent(role: string): boolean {
+  return RENT_VIEWER_ROLES.includes(role);
+}
+
 export type CostingAccessDecision =
   | { allowed: true; canEdit: boolean }
   | { allowed: false; reason: "no_permission" | "role" | "plan" | "business_mode"; message: string };
