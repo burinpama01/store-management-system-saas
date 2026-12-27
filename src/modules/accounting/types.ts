@@ -8,6 +8,8 @@ export interface AccountingCategory {
   organizationId: string;
   name: string;
   type: TransactionType;
+  /** ประเภทต้นทุนของหมวดรายจ่าย (rent = ค่าเช่า) */
+  costType?: string | null;
   isDefault: boolean;
   sortOrder: number;
   createdAt: string;

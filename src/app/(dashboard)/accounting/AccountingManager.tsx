@@ -38,6 +38,8 @@ interface Props {
   canManage: boolean;
   canRecord: boolean;
   canViewTotals: boolean;
+  /** false = รายการและยอดถูกตัดรายจ่ายค่าเช่าออกจากเซิร์ฟเวอร์แล้ว */
+  canViewRent: boolean;
   initialTransactions: Transaction[];
   totalCount: number;
   categories: AccountingCategory[];
@@ -55,6 +57,7 @@ export function AccountingManager({
   canManage,
   canRecord,
   canViewTotals,
+  canViewRent,
   initialTransactions,
   totalCount,
   categories,
@@ -128,9 +131,9 @@ export function AccountingManager({
         {canViewTotals && (
           <>
             <SummaryCard label="รายรับ (เลือก)" value={summary.totalIncome} color="text-green-700" />
-            <SummaryCard label="รายจ่าย (เลือก)" value={summary.totalExpense} color="text-red-600" />
+            <SummaryCard label={canViewRent ? "รายจ่าย (เลือก)" : "รายจ่าย (ไม่รวมค่าเช่า)"} value={summary.totalExpense} color="text-red-600" />
             <SummaryCard
-              label="กำไร/ขาดทุน"
+              label={canViewRent ? "กำไร/ขาดทุน" : "กำไร/ขาดทุน (ไม่รวมค่าเช่า)"}
               value={summary.netCashflow}
               color={summary.netCashflow >= 0 ? "text-green-700" : "text-red-600"}
             />

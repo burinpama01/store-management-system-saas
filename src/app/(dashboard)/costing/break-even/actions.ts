@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getCostingAccess } from "@/modules/costing/access";
-import { isCostType, type BudgetKind, type CostType } from "@/modules/costing/break-even";
+import { isCostType, isRentCost, type BudgetKind, type CostType } from "@/modules/costing/break-even";
 import {
   deleteCostBudget,
   saveBreakEvenSettings,
@@ -46,6 +46,21 @@ async function requireEditor() {
   return { access, error: null };
 }
 
+const RENT_DENIED = "ค่าเช่าเพิ่มหรือแก้ได้เฉพาะเจ้าของร้านและแอดมิน";
+
+/** คนที่ดูค่าเช่าไม่ได้ ห้ามสร้าง/เปลี่ยนรายการให้เป็นค่าเช่า (บันทึกแล้วจะหายไปจากจอตัวเอง) */
+async function denyRent(access: Awaited<ReturnType<typeof getCostingAccess>>, action: string): Promise<ActionResult> {
+  await logBreakEven({
+    action,
+    ok: false,
+    message: "ปฏิเสธการแก้ค่าเช่า: ไม่ใช่เจ้าของหรือแอดมิน",
+    organizationId: access.ctx.organizationId,
+    storeId: access.ctx.storeId,
+    actorUserId: access.user.id,
+  });
+  return { error: RENT_DENIED };
+}
+
 function revalidate() {
   revalidatePath("/costing");
   revalidatePath("/costing/break-even");
@@ -75,8 +90,14 @@ export async function saveCostBudgetAction(input: {
   if (input.id !== null && !UUID_RE.test(input.id)) return { error: "ข้อมูลรายการไม่ถูกต้อง" };
   if (typeof input.isActive !== "boolean") return { error: "ข้อมูลรายการไม่ถูกต้อง" };
 
+  if (!access.canViewRent && isRentCost({ costType: input.costType, name })) return denyRent(access, "saveCostBudget");
+
   const scope = { organizationId: access.ctx.organizationId, storeId: access.ctx.storeId };
-  const result = await saveCostBudget(scope, { ...input, name, usefulLifeMonths: input.kind === "startup" ? input.usefulLifeMonths : null });
+  const result = await saveCostBudget(
+    scope,
+    { ...input, name, usefulLifeMonths: input.kind === "startup" ? input.usefulLifeMonths : null },
+    access.canViewRent,
+  );
   await logBreakEven({
     action: "saveCostBudget",
     ok: !result.error,
@@ -94,7 +115,7 @@ export async function deleteCostBudgetAction(id: string): Promise<ActionResult> 
   const { access, error } = await requireEditor();
   if (!access) return { error };
   if (!UUID_RE.test(id)) return { error: "ข้อมูลรายการไม่ถูกต้อง" };
-  const result = await deleteCostBudget(access.ctx.storeId, id);
+  const result = await deleteCostBudget(access.ctx.storeId, id, access.canViewRent);
   await logBreakEven({
     action: "deleteCostBudget",
     ok: !result.error,
@@ -143,7 +164,8 @@ export async function setCategoryCostTypeAction(input: { categoryId: string; cos
   if (!access) return { error };
   if (!UUID_RE.test(input.categoryId)) return { error: "ข้อมูลหมวดไม่ถูกต้อง" };
   if (input.costType !== null && !isCostType(input.costType)) return { error: "ประเภทต้นทุนไม่ถูกต้อง" };
-  const result = await setCategoryCostType(access.ctx.storeId, input.categoryId, input.costType);
+  if (!access.canViewRent && input.costType === "rent") return denyRent(access, "setCategoryCostType");
+  const result = await setCategoryCostType(access.ctx.storeId, input.categoryId, input.costType, access.canViewRent);
   await logBreakEven({
     action: "setCategoryCostType",
     ok: !result.error,

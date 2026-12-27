@@ -15,11 +15,12 @@ export async function notifyLateBeamPayment(gatewayPaymentId: string): Promise<v
     const db: any = await createSupabaseServiceClient();
     const { data } = await db
       .from("gateway_payments")
-      .select("id, status, amount, organization_id, store_id, music_request_id, online_order_id, prepaid_pass_purchase_id, ad_order_id")
+      .select("id, status, amount, organization_id, store_id, music_request_id, online_order_id, prepaid_pass_purchase_id, ad_order_id, order_id, pos_payment_id")
       .eq("id", gatewayPaymentId)
       .maybeSingle();
     if (!data || data.status !== "LATE_PAID") return;
     if (data.music_request_id || data.online_order_id || data.prepaid_pass_purchase_id || data.ad_order_id) return;
+    if (data.order_id || data.pos_payment_id) return; // เงินก้อนนี้ปิดบิลไปแล้ว ไม่ต้องคืน
     const amount = `฿${Number(data.amount).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     await notifyOwnerNow({
       type: "payment",
@@ -56,6 +57,8 @@ export async function markLateBeamPayment(input: { storeId: string; gatewayPayme
     .eq("id", input.gatewayPaymentId)
     .eq("store_id", input.storeId)
     .eq("provider_key", "beam")
+    .is("order_id", null)
+    .is("pos_payment_id", null)
     .in("status", CLOSED)
     .select("id, organization_id")
     .maybeSingle();
@@ -72,6 +75,20 @@ export async function markLateBeamPayment(input: { storeId: string; gatewayPayme
     context: { gatewayPaymentId: input.gatewayPaymentId },
   });
   await notifyLateBeamPayment(input.gatewayPaymentId);
+}
+
+/** เงินเข้าทีหลังแต่ยอดไม่ตรงบิล — ใช้ปิดบิลไม่ได้ ต้องให้คนตรวจ */
+export async function logLateAmountMismatch(input: { organizationId: string; storeId: string; gatewayPaymentId: string; actorUserId: string | null; expectedSatang: number; receivedSatang: number }): Promise<void> {
+  await logSystemEvent({
+    level: "warn",
+    source: "payments.late-paid",
+    action: "BEAM_LATE_AMOUNT_MISMATCH",
+    message: "เงิน Beam ที่เข้าทีหลังไม่ตรงกับยอดบิล — ต้องตรวจสอบ",
+    organizationId: input.organizationId,
+    storeId: input.storeId,
+    actorUserId: input.actorUserId,
+    context: { gatewayPaymentId: input.gatewayPaymentId, expectedSatang: input.expectedSatang, receivedSatang: input.receivedSatang },
+  }).catch(() => undefined);
 }
 
 /** QR ปิดไปแล้วแต่ Beam รับเงินจริง และบิลเดิมยังไม่ได้รับเงินทางอื่น → PAID เพื่อให้บิลนั้นปิดด้วยเงินก้อนนี้ */
