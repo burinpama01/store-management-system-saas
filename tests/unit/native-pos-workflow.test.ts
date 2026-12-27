@@ -77,6 +77,8 @@ describe('บิลพักไม่ล็อกหน้าขายค้า�
     expect(await call('ticket-save', 'POST', save)).toMatchObject({ status: 409, body: { notCreated: true } });
     mocks.ticket.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: ticket, error: null });
     expect((await call('ticket-save', 'POST', save))?.body).not.toHaveProperty('notCreated');
+    mocks.ticket.mockResolvedValueOnce({ data: null, error: null }).mockResolvedValueOnce({ data: null, error: { code: 'x' } });
+    expect((await call('ticket-save', 'POST', save))?.body).not.toHaveProperty('notCreated');
   });
 });
 describe('native ticket safety', () => {
