@@ -1,0 +1,2842 @@
+[
+  {
+    "id": "cafe",
+    "mode": "restaurant",
+    "title": "ร้านคาเฟ่",
+    "description": "กาแฟ ชา เครื่องดื่ม และของหวาน",
+    "items": [
+      {
+        "category": "ขนมและเบเกอรี่",
+        "name": "คุกกี้",
+        "price": 55
+      },
+      {
+        "category": "ขนมและเบเกอรี่",
+        "name": "บิงซูชาเขียว",
+        "price": 139
+      },
+      {
+        "category": "ขนมและเบเกอรี่",
+        "name": "บิงซูทั่วไป",
+        "price": 129
+      },
+      {
+        "category": "ขนมและเบเกอรี่",
+        "name": "ปังปิ้งช็อกโกแลต",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ขนมและเบเกอรี่",
+        "name": "ปังปิ้งเนยนม",
+        "price": 25,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ขนมและเบเกอรี่",
+        "name": "ปังปิ้งเนยน้ำตาล",
+        "price": 25,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ขนมและเบเกอรี่",
+        "name": "ปังปิ้งสตรอว์เบอร์รี่",
+        "price": 39,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ขนมและเบเกอรี่",
+        "name": "ปังปิ้งคุกกี้ช็อกโกแลต",
+        "price": 39,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "กาแฟ",
+        "name": "Caramel latte",
+        "price": 40,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับการคั่ว",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "คั่วเข้ม",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "คั่วกลาง",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "คั่วอ่อน",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "กาแฟ",
+        "name": "Espresso",
+        "price": 35,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับการคั่ว",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "คั่วเข้ม",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "คั่วกลาง",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "คั่วอ่อน",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "กาแฟ",
+        "name": "Mocha",
+        "price": 40,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับการคั่ว",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "คั่วเข้ม",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "คั่วกลาง",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "คั่วอ่อน",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "กาแฟ",
+        "name": "คาปูชิโน่",
+        "price": 35,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับการคั่ว",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "คั่วเข้ม",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "คั่วกลาง",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "คั่วอ่อน",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "กาแฟ",
+        "name": "ลาเต้",
+        "price": 35,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับการคั่ว",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "คั่วเข้ม",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "คั่วกลาง",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "คั่วอ่อน",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "กาแฟ",
+        "name": "อเมริกาโน่",
+        "price": 35,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับการคั่ว",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "คั่วเข้ม",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "คั่วกลาง",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "คั่วอ่อน",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "กาแฟ",
+        "name": "อเมริกาโน่น้ำผึ้งมะนาว",
+        "price": 45
+      },
+      {
+        "category": "กาแฟ",
+        "name": "อเมริกาโน่น้ำส้ม",
+        "price": 45,
+        "groups": [
+          {
+            "name": "ระดับการคั่ว",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "คั่วเข้ม",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "คั่วกลาง",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "คั่วอ่อน",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "นมและโกโก้",
+        "name": "Chocolate",
+        "price": 35,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "นมและโกโก้",
+        "name": "Strawberry Cheesecake",
+        "price": 59,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "นมและโกโก้",
+        "name": "โกโก้",
+        "price": 35,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "นมและโกโก้",
+        "name": "นมชมพู",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "นมและโกโก้",
+        "name": "นมสด",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "นมและโกโก้",
+        "name": "นมสดคาราเมล",
+        "price": 35,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "นมและโกโก้",
+        "name": "นมสดสตรอว์เบอร์รี",
+        "price": 35,
+        "groups": [
+          {
+            "name": "ท้อปปิ้ง",
+            "type": "single",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "วิปครีม",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "สมูทตี้",
+        "name": "กีวีโยเกิร์ต",
+        "price": 50
+      },
+      {
+        "category": "สมูทตี้",
+        "name": "บลูเบอร์รี่โยเกิร์ต",
+        "price": 50
+      },
+      {
+        "category": "สมูทตี้",
+        "name": "มะม่วงโยเกิร์ต",
+        "price": 50
+      },
+      {
+        "category": "สมูทตี้",
+        "name": "มิกซ์เบอร์รี่โยเกิร์ต",
+        "price": 50
+      },
+      {
+        "category": "สมูทตี้",
+        "name": "สตรอว์เบอร์รี่โยเกิร์ต",
+        "price": 50
+      },
+      {
+        "category": "สมูทตี้",
+        "name": "ส้มโยเกิร์ต",
+        "price": 50
+      },
+      {
+        "category": "โซดา",
+        "name": "Sparkling Water",
+        "price": 35,
+        "groups": [
+          {
+            "name": "กลิ่น",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "สตรอว์เบอร์รี",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "แอปเปิ้ล",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "บลูเบอร์รี่",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "กีวี่",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "บลูเลม่อน",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "โซดา",
+        "name": "แดงมะนาวโซดา",
+        "price": 35
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "Coconut matcha",
+        "price": 45
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "Green tea",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "Matcha latte",
+        "price": 40,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "Matcha orange",
+        "price": 50
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "Pure matcha",
+        "price": 45
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "Soft matcha",
+        "price": 69
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "THAI TEA",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "ชาเขียวน้ำผึ้งมะนาว",
+        "price": 35
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "ชาชีลอน",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ประเภทนม",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "นมสด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมโอ๊ต",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "นมอัลมอนด์",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "นมถั่วเหลือง",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "ระดับความหวาน",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "0%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "25%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "50%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "75%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "100%",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "150%",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "ชาพีช",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "ชามะนาว",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "ชามะลิ",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "ชาแอปเปิ้ล",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "น้ำผึ้งมะนาว",
+        "price": 30,
+        "groups": [
+          {
+            "name": "ประเภท",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ร้อน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เย็น",
+                "adjustment": 5,
+                "default": false
+              },
+              {
+                "name": "ปั่น",
+                "adjustment": 15,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "ชาและมัทฉะ",
+        "name": "มัทฉะน้ำผึ้งมะนาว",
+        "price": 50
+      }
+    ]
+  },
+  {
+    "id": "restaurant",
+    "mode": "restaurant",
+    "title": "ร้านอาหาร",
+    "description": "อาหารจานเดียว กับแกล้ม และเครื่องดื่ม",
+    "items": [
+      {
+        "category": "กับแกล้ม",
+        "name": "ชีสบอล",
+        "price": 79
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "นักเก็ตไก่",
+        "price": 69
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "นักเก็ตสติ๊กไก่",
+        "price": 79
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "เฟรนซ์ฟรายส์",
+        "price": 69
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "แหนม + ถั่ว",
+        "price": 79
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "เอ็นไก่ทอด",
+        "price": 79
+      },
+      {
+        "category": "เครื่องดื่ม",
+        "name": "โซดา",
+        "price": 15
+      },
+      {
+        "category": "เครื่องดื่ม",
+        "name": "น้ำเปล่า",
+        "price": 10
+      },
+      {
+        "category": "อาหาร",
+        "name": "ข้าวแกงเขียวหวานไก่กรอบ",
+        "price": 79,
+        "groups": [
+          {
+            "name": "เพิ่มเติม",
+            "type": "multiple",
+            "required": false,
+            "min": 0,
+            "max": 3,
+            "options": [
+              {
+                "name": "ไข่ดาว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่เจียว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่กุ้ง",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "อาหาร",
+        "name": "ข้าวไข่ข้น",
+        "price": 59,
+        "groups": [
+          {
+            "name": "ตัวเลือกไข่ข้น",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "หมูสับ",
+                "adjustment": 0,
+                "default": true
+              },
+              {
+                "name": "ปูอัด",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "ห่อหมกทะเลรวม",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "เพิ่มเติม",
+            "type": "multiple",
+            "required": false,
+            "min": 0,
+            "max": 1,
+            "options": [
+              {
+                "name": "ไข่กุ้ง",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "อาหาร",
+        "name": "ข้าวไข่เจียว",
+        "price": 45
+      },
+      {
+        "category": "อาหาร",
+        "name": "ข้าวผัด",
+        "price": 60,
+        "groups": [
+          {
+            "name": "เนื้อสัตว์",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ไก่",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "กุ้ง",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ทะเล",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "หมูสับ",
+                "adjustment": 0,
+                "default": true
+              },
+              {
+                "name": "หมูชิ้น",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "เพิ่มเติม",
+            "type": "multiple",
+            "required": false,
+            "min": 0,
+            "max": 3,
+            "options": [
+              {
+                "name": "ไข่ดาว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่เจียว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่กุ้ง",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "อาหาร",
+        "name": "ซาวโดว์",
+        "price": 89
+      },
+      {
+        "category": "อาหาร",
+        "name": "ผัดกะเพรา",
+        "price": 60,
+        "groups": [
+          {
+            "name": "เนื้อสัตว์",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ไก่",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "กุ้ง",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ทะเล",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "หมูสับ",
+                "adjustment": 0,
+                "default": true
+              },
+              {
+                "name": "หมูชิ้น",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "เพิ่มเติม",
+            "type": "multiple",
+            "required": false,
+            "min": 0,
+            "max": 3,
+            "options": [
+              {
+                "name": "ไข่ดาว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่เจียว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่กุ้ง",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "อาหาร",
+        "name": "ผัดคะน้า",
+        "price": 60,
+        "groups": [
+          {
+            "name": "เนื้อสัตว์",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ไก่",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "กุ้ง",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ทะเล",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "หมูสับ",
+                "adjustment": 0,
+                "default": true
+              },
+              {
+                "name": "หมูชิ้น",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "เพิ่มเติม",
+            "type": "multiple",
+            "required": false,
+            "min": 0,
+            "max": 3,
+            "options": [
+              {
+                "name": "ไข่ดาว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่เจียว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่กุ้ง",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "อาหาร",
+        "name": "พิซซ่า",
+        "price": 199,
+        "groups": [
+          {
+            "name": "หน้าพิซซ่า",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ฮาวาเอี้ยน",
+                "adjustment": 0,
+                "default": true
+              },
+              {
+                "name": "มิกซ์สเปเชียล",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "ปูอัดไอซ์แลนด์",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "สโมกกี้เบคอน",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "ดับเบิ้ลชีส",
+                "adjustment": 0,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "อาหาร",
+        "name": "ยำรวม",
+        "price": 70
+      },
+      {
+        "category": "อาหาร",
+        "name": "สเต็ก",
+        "price": 89,
+        "groups": [
+          {
+            "name": "ตัวเลือกสเต็ก",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "ไก่",
+                "adjustment": 0,
+                "default": true
+              },
+              {
+                "name": "หมู",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ปลา",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "category": "อาหาร",
+        "name": "สปาเกตตี",
+        "price": 89,
+        "groups": [
+          {
+            "name": "ซอส",
+            "type": "single",
+            "required": true,
+            "min": 1,
+            "max": 1,
+            "options": [
+              {
+                "name": "มะเขือเทศ",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "คาโบนารา",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "เบคอนผัดพริกแห้ง",
+                "adjustment": 0,
+                "default": false
+              },
+              {
+                "name": "ผัดขี้เมา",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          },
+          {
+            "name": "เพิ่มเติม",
+            "type": "multiple",
+            "required": false,
+            "min": 0,
+            "max": 3,
+            "options": [
+              {
+                "name": "ไข่ดาว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่เจียว",
+                "adjustment": 10,
+                "default": false
+              },
+              {
+                "name": "ไข่กุ้ง",
+                "adjustment": 10,
+                "default": false
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "bar",
+    "mode": "restaurant",
+    "title": "ร้านเหล้า / บาร์",
+    "description": "เครื่องดื่มและกับแกล้มสำหรับขายหน้าร้าน",
+    "items": [
+      {
+        "category": "กับแกล้ม",
+        "name": "ชีสบอล",
+        "price": 79
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "นักเก็ตไก่",
+        "price": 69
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "นักเก็ตสติ๊กไก่",
+        "price": 79
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "เฟรนซ์ฟรายส์",
+        "price": 69
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "แหนม + ถั่ว",
+        "price": 79
+      },
+      {
+        "category": "กับแกล้ม",
+        "name": "เอ็นไก่ทอด",
+        "price": 79
+      },
+      {
+        "category": "เครื่องดื่ม",
+        "name": "เบียร์ขวด",
+        "price": 75
+      },
+      {
+        "category": "เครื่องดื่ม",
+        "name": "เบียร์กระป๋อง",
+        "price": 55
+      },
+      {
+        "category": "เครื่องดื่ม",
+        "name": "น้ำเปล่า",
+        "price": 15
+      },
+      {
+        "category": "เครื่องดื่ม",
+        "name": "โซดา",
+        "price": 20
+      },
+      {
+        "category": "เครื่องดื่ม",
+        "name": "น้ำแข็ง",
+        "price": 20
+      },
+      {
+        "category": "เครื่องดื่ม",
+        "name": "น้ำอัดลม",
+        "price": 25
+      }
+    ]
+  },
+  {
+    "id": "retail",
+    "mode": "retail",
+    "title": "ร้านค้าปลีก",
+    "description": "สินค้าทั่วไปแบบเริ่มต้น ไม่ผูกสต็อก",
+    "items": [
+      {
+        "category": "เครื่องดื่ม",
+        "name": "น้ำดื่ม 600 มล.",
+        "price": 10
+      },
+      {
+        "category": "เครื่องดื่ม",
+        "name": "น้ำอัดลม",
+        "price": 20
+      },
+      {
+        "category": "ขนม",
+        "name": "ขนมขบเคี้ยว",
+        "price": 20
+      },
+      {
+        "category": "ของใช้",
+        "name": "กระดาษทิชชู่",
+        "price": 25
+      },
+      {
+        "category": "ของใช้",
+        "name": "สบู่",
+        "price": 25
+      },
+      {
+        "category": "ของใช้",
+        "name": "ยาสีฟัน",
+        "price": 45
+      },
+      {
+        "category": "อาหารแห้ง",
+        "name": "บะหมี่กึ่งสำเร็จรูป",
+        "price": 10
+      }
+    ]
+  }
+]

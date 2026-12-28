@@ -6,6 +6,7 @@ import { getStoreReadiness } from "@/modules/onboarding/readiness";
 import { getStepCopy } from "@/modules/onboarding/step-copy";
 import { getStore } from "@/modules/stores/repository";
 import { LineAddDialog } from "./LineAddDialog";
+import { MenuTemplatePicker } from "./MenuTemplatePicker";
 import { SetupProfileForm } from "./SetupProfileForm";
 import { pageMetadata } from "@/shared/navigation/page-titles";
 
@@ -76,6 +77,16 @@ export default async function OnboardingPage({
 
         {/* ยังไม่เคยตอบ: ถามก่อน เพราะคำตอบกำหนดว่าต้องทำขั้นไหนบ้าง */}
         {profile === null ? <div className="mt-6">{setupForm}</div> : null}
+        {profile && canManage && resolved.can("catalog.manage") ? (
+          <MenuTemplatePicker key={ctx.storeId + profile.businessMode} storeId={ctx.storeId} mode={profile.businessMode} />
+        ) : null}
+        {snapshotRes.data && snapshotRes.data.products > 0 && resolved.can("pos.use") ? (
+          <div className="mt-5 rounded-[var(--radius-lg)] border border-green-200 bg-green-50 p-4 text-green-900">
+            <p className="font-bold">มีเมนูในระบบแล้ว</p>
+            <p className="mt-1 text-sm">เปิด POS เพื่อตรวจเมนูและเริ่มขายหน้าร้าน ตั้งโต๊ะ เครื่องพิมพ์และทีมงานภายหลังได้ตามความเหมาะสม</p>
+            <Link href="/pos" className="btn-primary mt-3 inline-block min-h-11">เปิด POS</Link>
+          </div>
+        ) : null}
 
         {snapshotRes.error && !readiness ? (
           <div className="mt-6 rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
