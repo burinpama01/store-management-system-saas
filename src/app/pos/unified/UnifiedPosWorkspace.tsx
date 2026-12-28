@@ -19,7 +19,7 @@ import { TextAssistantOverlay } from "./TextAssistantOverlay";
 import { VoiceCartBridgeProvider } from "./voice-cart-bridge";
 import { PrintQueueAlert } from "@/modules/printing/PrintQueueAlert";
 import { POS_TOPBAR_ACTIONS_ID } from "@/modules/pos/topbar-slot";
-import { emitPosCommand } from "@/modules/pos/section-bus";
+import { emitPosCommand, emitPosTableSelection } from "@/modules/pos/section-bus";
 import type { UnifiedPosWorkspaceProps, UnifiedTableSummary } from "./types";
 
 /** ยังรับชื่อแท็บชุดเดิมจากคำสั่งเสียง — "sell" = ปิด dialog กลับหน้าขาย */
@@ -320,6 +320,10 @@ export function UnifiedPosWorkspace({
                 hidden={openSection !== "tables"}
               >
                 <TablesPanel
+                  storeId={storeId}
+                  active={openSection==="tables"}
+                  onOpenTable={(tableId)=>{closeSection();emitPosTableSelection({kind:"open",tableId});}}
+                  onQuickPrint={(tableId)=>{closeSection();emitPosTableSelection({kind:"quick-print",tableId});}}
                   tables={tables}
                   selectedTableId={selectedTable?.id ?? null}
                   onSelectTable={handleSelectTable}

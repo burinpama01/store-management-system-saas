@@ -41,6 +41,8 @@ vi.mock("@/server/integrations/supabase/client", () => ({
 // U11 — แท็บบิลเป็น BillsPanel จริง (server actions) — mock actions กัน import โมดูล
 // server (auth/session/supabase service) เข้ามาใน jsdom; พฤติกรรมแท็บบิลทดสอบเต็มใน
 // unified-pos-bill.test.tsx
+vi.mock("@/app/pos/floor-plan-pos-actions",()=>({loadPosFloorPlanAction:vi.fn().mockResolvedValue({ok:false,error:"ยังไม่มีผัง"})}));
+
 vi.mock("@/app/pos/unified/actions", () => ({
   fetchKitchenQueueAction: vi.fn(),
   advanceKitchenItemAction: vi.fn(),

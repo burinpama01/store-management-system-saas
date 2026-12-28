@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { DisplayPairingPanel } from "./DisplayPairingPanel";
 import { ConnectionBadge } from "@/shared/components/ConnectionBadge";
 import { POS_TOPBAR_ACTIONS_ID } from "@/modules/pos/topbar-slot";
-import { onPosCommand } from "@/modules/pos/section-bus";
+import { onPosCommand, onPosTableSelection } from "@/modules/pos/section-bus";
 import {
   POS_TILE_GRID_CLASS,
   POS_TILE_SIZE_LABEL,
@@ -112,6 +112,7 @@ import { formatPoints } from "@/shared/utils/points";
 import { PrinterConnectionPanel } from "@/modules/printing/PrinterConnectionPanel";
 import { TableBillModal } from "./TableBillModal";
 import { TableOpenModal } from "./TableOpenModal";
+import { TableQuickPrintModal } from "./TableQuickPrintModal";
 import { SalesTargetBar } from "@/shared/components/SalesTargetBar";
 import { countOrderTowardMission, missionProgressText } from "@/modules/missions/rules";
 import type { PosMissionProgress } from "@/modules/missions/repository";
@@ -4238,6 +4239,8 @@ export function PosTerminal({
   /** เลขโต๊ะของ billTableId (รู้เมื่อมาจากหน้าเปิดโต๊ะ — deep link ไม่รู้) */
   const [billTableNumber, setBillTableNumber] = useState<string | null>(null);
   const [showTableOpen, setShowTableOpen] = useState(false);
+  const [initialOpenTableId,setInitialOpenTableId]=useState<string|null>(null);
+  const [quickPrintTable,setQuickPrintTable]=useState<{id:string;label:string}|null>(null);
   // ตั๋วออนไลน์ (R1): deep link /pos?online=<id> = เปิดตั๋วนั้นทันที (มาจากกดรับ/กดแจ้งเตือน)
   const onlineParam = searchParams.get("online");
   const [onlineFocusId, setOnlineFocusId] = useState<string | null>(() => (onlineOrdersEnabled ? onlineParam : null));
@@ -4317,9 +4320,13 @@ export function PosTerminal({
   // เปิดโต๊ะ/เช็คบิลโต๊ะ ถูกยุบไปอยู่ใน dialog "โต๊ะ / ครัว / บิล" ของ shell รวม
   // ซึ่งอยู่คนละต้นไม้กับ PosTerminal — คำสั่งจึงวิ่งมาทาง section-bus
   useEffect(() => onPosCommand((command) => {
-    if (command === "open-table") setShowTableOpen(true);
+    if (command === "open-table") {setInitialOpenTableId(null);setShowTableOpen(true);}
     if (command === "settle-table") setShowTableBill(true);
   }), []);
+  useEffect(()=>onPosTableSelection((selection)=>{
+    if(selection.kind==="quick-print")setQuickPrintTable({id:selection.tableId,label:""});
+    else {setInitialOpenTableId(selection.tableId);setShowTableOpen(true);}
+  }),[]);
   /** โต๊ะที่กำลังเพิ่มรายการเข้า (ส่งเข้าครัว) จากบิลโต๊ะ */
   const [dineInTable, setDineInTable] = useState<{ id: string; number: string } | null>(null);
   const [orderPanelOpen, setOrderPanelOpen] = useState(false);
@@ -6828,7 +6835,10 @@ export function PosTerminal({
       {/* Open à la carte table session */}
       {showTableOpen && (
         <TableOpenModal
-          onClose={() => setShowTableOpen(false)}
+          storeId={storeId}
+          initialTableId={initialOpenTableId}
+          onQuickPrint={(id,label)=>{setShowTableOpen(false);setQuickPrintTable({id,label});}}
+          onClose={() => {setShowTableOpen(false);setInitialOpenTableId(null);}}
           onSelectTable={(table) => {
             setTicketDraft((current) => ({
               ...current,
@@ -6858,6 +6868,7 @@ export function PosTerminal({
         />
       )}
 
+      {quickPrintTable&&<TableQuickPrintModal key={`${storeId}:${quickPrintTable.id}`} storeId={storeId} tableId={quickPrintTable.id} tableLabel={quickPrintTable.label} preferredPrinterId={preferredPrinterIdForPrint} onClose={()=>setQuickPrintTable(null)} onPaidHistory={()=>{setQuickPrintTable(null);setBillHistoryPanelOpen(true);}}/>}
       {/* Settle QR table bills */}
       {showTableBill && (
         <TableBillModal
