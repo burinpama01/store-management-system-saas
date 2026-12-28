@@ -24,6 +24,15 @@ describe("ฟีเจอร์ใหม่บนหน้าแรก", () => {
     expect(new Set(items.map((item) => item.title)).size).toBe(items.length);
   });
 
+  it("ระบุเทมเพลตและการตรวจเมนูซ้ำพร้อมด่าน AI", () => {
+    const quick = items.find(item => item.title === "เทมเพลตเมนูเริ่มขาย");
+    const scan = items.find(item => item.title === "AI สแกนเมนูและตรวจเมนูซ้ำ");
+    expect(quick?.detail).toContain("เปอร์เซ็นต์");
+    expect(quick?.requires).toBeUndefined();
+    expect(scan?.detail).toContain("ข้ามรายการเดิม");
+    expect(scan?.requires).toBe("aiVision");
+  });
+
   it("แสดงครบทุกรายการ และไม่โฆษณาของที่ยังไม่ปล่อย", () => {
     const { container } = render(<LandingNewFeatures />);
     for (const item of items) expect(screen.getByRole("heading", { name: item.title })).toBeTruthy();
