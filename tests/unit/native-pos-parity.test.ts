@@ -14,6 +14,9 @@ const m = vi.hoisted(() => ({
   activeToday: vi.fn(), decide: vi.fn(), cap: vi.fn(), leaveImage: vi.fn(), requestLeave: vi.fn(), cancelLeave: vi.fn(), cancelAdvance: vi.fn(), requestAdvance: vi.fn(), availability: vi.fn(), loadApprovals: vi.fn(), loadMine: vi.fn(), countApprovals: vi.fn(), payroll: vi.fn(),
 }));
 vi.mock('@/app/(dashboard)/approvals/actions', () => ({ decideApprovalAction: m.decide, getAdvanceCapAction: m.cap, getLeaveImageAction: m.leaveImage }));
+vi.mock('@/app/(dashboard)/accounting/actions', () => ({ createTransactionAction: vi.fn() }));
+vi.mock('@/app/(dashboard)/costing/purchase-actions', () => ({ postPurchaseBillAction: vi.fn(), uploadPurchaseImageAction: vi.fn() }));
+vi.mock('@/modules/purchasing/access', () => ({ getPurchaseSubmitAccess: vi.fn() }));
 vi.mock('@/app/(dashboard)/my-leave/actions', () => ({ requestLeaveAction: m.requestLeave, cancelLeaveAction: m.cancelLeave }));
 vi.mock('@/app/(dashboard)/my-advance/actions', () => ({ cancelSalaryAdvanceAction: m.cancelAdvance, requestSalaryAdvanceAction: m.requestAdvance }));
 vi.mock('@/modules/hr/advanced/salary-advance-service', () => ({ getAdvanceAvailability: m.availability }));
@@ -638,5 +641,17 @@ describe('nativeDisplaySlides (จอลูกค้าในแอป)', () => 
       { id: 'a', mediaType: 'image', url: 'https://storeos.example/uploads/a.jpg', fit: 'cover' },
       { id: 'd', mediaType: 'video', url: 'https://cdn.example/d.mp4', fit: 'contain' },
     ]);
+  });
+});
+
+describe('รายรับรายจ่าย (ด่านของ parity)', () => {
+  it('เมนูขึ้นเฉพาะคนที่มีสิทธิ์บัญชี และขยายขนาดคำขอเฉพาะตอนส่งรูป', async () => {
+    m.payroll.mockResolvedValue({ entitled: false, settings: { switches: {} } });
+    for (const [permission, expected] of [['cashflow.record', true], ['cashflow.view', true], ['attendance.clock', false]] as const)
+      expect((await call('parity-config', 'GET', undefined, '', { ...scope, can: (p: string) => p === 'pos.use' || p === permission }))?.body).toMatchObject({ finance: expected });
+    expect(parityBodyLimit('finance-record')).toBe(64_000);
+    for (const op of ['finance-photo', 'finance-bill-photo']) { expect(parityBodyLimit(op)).toBeGreaterThan(4_000_000); expect(parityBodyLimit(op)).toBeLessThan(4_500_000); }
+    expect((await call('finance-record', 'GET'))?.status).toBe(405);
+    expect((await call('finance', 'GET'))?.status).toBe(403);
   });
 });

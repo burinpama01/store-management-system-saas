@@ -12,6 +12,7 @@ import {
   getLatestCashBalance,
   addCashLedgerEntry,
 } from "@/modules/accounting/repository";
+import { getTransactionImageUrls, transactionImageCleanup } from "@/modules/accounting/transaction-images";
 import type { TransactionType } from "@/modules/accounting/types";
 import { isRentExpense, RENT_EXPENSE_DENIED } from "@/modules/accounting/rent";
 import { canViewRent } from "@/modules/costing/access-policy";
@@ -119,6 +120,9 @@ export async function createTransactionAction(
     const amountRaw = formData.get("amount") as string | null;
     const note = (formData.get("note") as string | null)?.trim() ?? "";
     const date = (formData.get("date") as string | null)?.trim() ?? "";
+    // แอป POS ส่งรหัสคำขอมาด้วย: เน็ตหลุดแล้วกดซ้ำต้องไม่ได้รายการ/ตัดเงินสดสองครั้ง
+    const requestId = (formData.get("requestId") as string | null)?.trim() || undefined;
+    if (requestId && !UUID_RE.test(requestId)) return { error: "รหัสคำขอไม่ถูกต้อง" };
     // Cash adjustments are always cash; income/expense default to cash unless marked transfer.
     const paymentMethod: "cash" | "transfer" =
       type === "cash_adjustment"
@@ -155,6 +159,7 @@ export async function createTransactionAction(
     }
 
     const txRes = await createTransaction({
+      id: requestId,
       storeId: ctx.storeId,
       organizationId: ctx.organizationId,
       type,
@@ -166,6 +171,12 @@ export async function createTransactionAction(
       date,
       createdByUserId: user.id,
     });
+    if (requestId && txRes.error?.code === "23505") {
+      const saved = (await getTransaction(requestId, ctx.storeId)).data;
+      const same = saved && saved.createdByUserId === user.id && saved.type === type && saved.categoryId === categoryId
+        && saved.amount === amount && saved.paymentMethod === paymentMethod && saved.date === date && (saved.note ?? "") === note;
+      return { error: same ? null : "รายการนี้บันทึกไปแล้วด้วยข้อมูลอื่น — โหลดรายการใหม่แล้วตรวจก่อน" };
+    }
     if (txRes.error) return { error: txRes.error.userMessage };
 
     // Only cash entries move the cash drawer; transfers count in P&L but not the drawer.
@@ -217,8 +228,12 @@ export async function deleteTransactionAction(id: string): Promise<{ error: stri
 
     // ต้องลบรายการให้สำเร็จก่อนแล้วค่อยกลับรายการเงินสด — ถ้าเขียน ledger ก่อนแล้วลบไม่ผ่าน
     // (เช่น RLS ปฏิเสธ) ยอดเงินสดในลิ้นชักจะถูกหักทิ้งทั้งที่รายการยังอยู่
+    const removeImages = await transactionImageCleanup(ctx.storeId, id);
     const result = await deleteTransaction(id, ctx.storeId);
     if (result.error) return { error: result.error.userMessage };
+    if (!(await removeImages().catch(() => false))) {
+      await logSystemEvent({ level: "warn", source: "accounting", action: "deleteTransactionImages", message: "ลบรายการแล้วแต่ลบไฟล์รูปใบเสร็จไม่สำเร็จ", organizationId: ctx.organizationId, storeId: ctx.storeId, actorUserId: user.id, context: { transactionId: id } });
+    }
 
     // CR-02: Reverse the cash ledger entry to maintain balance integrity — only for cash
     // transactions (transfers never touched the drawer, so there is nothing to reverse).
@@ -247,5 +262,18 @@ export async function deleteTransactionAction(id: string): Promise<{ error: stri
     return { error: null };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };
+  }
+}
+
+/** รูปใบเสร็จของรายการ — RLS ให้เห็นเฉพาะรูปของรายการที่ผู้ใช้คนนี้เห็น */
+export async function getTransactionPhotosAction(id: string): Promise<{ error: string | null; urls: string[] }> {
+  try {
+    await requirePermission("cashflow.view");
+    const { ctx } = await getStoreContext();
+    if (!UUID_RE.test(id)) return { error: "ID ไม่ถูกต้อง", urls: [] };
+    const urls = await getTransactionImageUrls(ctx.storeId, id);
+    return urls ? { error: null, urls } : { error: "โหลดรูปไม่สำเร็จ ลองใหม่อีกครั้ง", urls: [] };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด", urls: [] };
   }
 }

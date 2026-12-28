@@ -142,6 +142,8 @@ export async function getDefaultAccountingCategory(
 // --- Transactions ---
 
 export interface CreateTransactionInput {
+  /** รหัสที่ผู้เรียกกำหนดเอง (กันบันทึกซ้ำเมื่อส่งคำขอเดิมอีกครั้ง) */
+  id?: string;
   storeId: string;
   organizationId: string;
   type: TransactionType;
@@ -160,6 +162,7 @@ export async function createTransaction(input: CreateTransactionInput) {
   const { data, error } = await supabase
     .from("transactions")
     .insert({
+      ...(input.id ? { id: input.id } : {}),
       store_id: input.storeId,
       organization_id: input.organizationId,
       type: input.type,

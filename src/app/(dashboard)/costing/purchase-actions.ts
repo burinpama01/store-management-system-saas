@@ -7,7 +7,6 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import sharp from "sharp";
 import { AI_DEFAULT_MODEL, isAiEnabled } from "@/modules/ai/gateway";
 import { MAX_IMAGE_BYTES, MIN_IMAGE_BYTES, sniffImageMime } from "@/modules/ai/menu-scan";
 import { reserveQuota, settleUsage } from "@/modules/ai/quota";
@@ -19,6 +18,7 @@ import { buildBillMemory } from "@/modules/purchasing/bill-match";
 import { BILL_SCAN_MAX_OUTPUT_TOKENS, buildScannedDraft, type ScannedBillDraft } from "@/modules/purchasing/bill-scan";
 import { extractBillFromImage } from "@/modules/purchasing/bill-scan-ai";
 import { getInventoryAccess } from "@/modules/inventory/access";
+import { evidenceJpeg } from "@/modules/purchasing/evidence-image";
 import { getPurchaseSubmitAccess, purchaseDenyMessage } from "@/modules/purchasing/access";
 import { BILLING_UNREADABLE, EXPENSE_BILLS_UNREADABLE } from "@/modules/purchasing/access-policy";
 import {
@@ -115,17 +115,8 @@ export async function uploadPurchaseImageAction(formData: FormData): Promise<Act
   if (file.size > MAX_UPLOAD_BYTES) return { error: "ไฟล์รูปใหญ่เกินไป" };
   if (file.type && !file.type.startsWith("image/")) return { error: "แนบได้เฉพาะไฟล์รูป" };
 
-  let jpeg: Buffer;
-  try {
-    // ด้านยาว 2000px คุณภาพ 82 — ยังอ่านตัวเลขในบิลได้ชัด สำหรับยื่นภาษี
-    jpeg = await sharp(Buffer.from(await file.arrayBuffer()))
-      .rotate()
-      .resize({ width: 2000, height: 2000, fit: "inside", withoutEnlargement: true })
-      .jpeg({ quality: 82 })
-      .toBuffer();
-  } catch {
-    return { error: "อ่านไฟล์รูปไม่ได้" };
-  }
+  const jpeg = await evidenceJpeg(Buffer.from(await file.arrayBuffer()));
+  if (!jpeg) return { error: "อ่านไฟล์รูปไม่ได้" };
   const month = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok", year: "numeric", month: "2-digit" }).format(new Date());
   const path = `${ctx.organizationId}/${ctx.storeId}/purchases/${month}/${randomUUID()}.jpg`;
   const service = await createSupabaseServiceClient();

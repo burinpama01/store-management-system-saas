@@ -1,10 +1,18 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const sql = readFileSync("supabase/migrations/20270106120000_floor_plan_v1.sql", "utf8").replace(/\s+/g, " ");
+const sql = readFileSync("supabase/migrations/20270107120000_floor_plan_v1.sql", "utf8").replace(/\s+/g, " ");
 const types = readFileSync("src/server/integrations/supabase/database.types.ts", "utf8");
 
 describe("migration ผังร้าน v1 (source contract)", () => {
+  it("แยก migration ID ของผังร้านออกจาก transaction_images และไม่มี ID ซ้ำ", () => {
+    const migrations = readdirSync("supabase/migrations").filter((file) => /^\d+_.+\.sql$/.test(file));
+    const ids = migrations.map((file) => file.split("_")[0]);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(migrations).toContain("20270106120000_transaction_images.sql");
+    expect(migrations).toContain("20270107120000_floor_plan_v1.sql");
+  });
+
   it("เพิ่มตารางแยกร่างและเผยแพร่ต่อสาขา โดย FK ผูกองค์กร ห้ามแก้โต๊ะเดิม", () => {
     for (const relation of ["store_floor_plan_drafts", "store_floor_plan_published"]) {
       expect(sql).toContain(`create table public.${relation} ( store_id uuid primary key`);
