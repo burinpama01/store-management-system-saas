@@ -5604,6 +5604,17 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      import_quick_start_menu: {
+        Args: {
+          p_organization_id: string
+          p_store_id: string
+          p_actor_user_id: string
+          p_template_id: string
+          p_version: number
+          p_items: Json
+        }
+        Returns: Json
+      }
       get_floor_plan_editor: {
         Args: { p_store_id: string };
         Returns: Json;
