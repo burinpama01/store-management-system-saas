@@ -1,0 +1,20 @@
+import {renderToStaticMarkup} from "react-dom/server";
+import {describe,it,expect,vi} from "vitest";
+import {WebsiteRenderer} from "@/modules/store-website/WebsiteRenderer";
+import {parseWebsiteDocument} from "@/modules/store-website/schema";
+import {documentFromTemplate,emptyBlock,WEBSITE_TEMPLATES} from "@/modules/store-website/templates";
+import {publicFloorPlanSlugFromPath} from "@/modules/store-website/domains";
+import type {WebsiteRenderData} from "@/modules/store-website/repository";
+import {NextRequest,NextResponse} from "next/server";
+const m=vi.hoisted(()=>({session:vi.fn()}));
+vi.mock("@/server/integrations/supabase/middleware",()=>({updateSession:m.session}));
+import {proxy} from "@/proxy";
+const data:WebsiteRenderData={store:{id:"private-store-id",slug:"internal-store-slug",name:"ร้านตัวอย่าง",logoUrl:null,address:null,phone:null,closingTime:null},products:[],passPlans:[],memberUrl:null};
+const doc=documentFromTemplate(WEBSITE_TEMPLATES[0],data.store.name);
+describe("Opt-in สถานะโต๊ะเว็บไซต์ร้าน",()=>{
+ it("ไม่มีบล็อกนี้ในเทมเพลตตั้งต้นทุกร้าน; เพิ่มเองครั้งเดียวเท่านั้น",()=>{for(const t of WEBSITE_TEMPLATES)expect(documentFromTemplate(t,"shop").blocks.some(b=>b.type==="table_status")).toBe(false);expect(parseWebsiteDocument({...doc,blocks:[emptyBlock("table_status")]}).error).toBeNull();expect(parseWebsiteDocument({...doc,blocks:[emptyBlock("table_status"),emptyBlock("table_status")]}).error).not.toBeNull();});
+ it("ไม่ฝังสถานะโต๊ะจริงใน HTML แบบ ISR และซ่อนบล็อกที่ปิดไว้",()=>{const b=emptyBlock("table_status");const out=renderToStaticMarkup(<WebsiteRenderer document={{...doc,blocks:[b]}} data={data} siteSlug="public-site" today="2026-12-27"/>);expect(out).not.toContain("private-store-id");expect(out).not.toContain("internal-store-slug");const hidden=renderToStaticMarkup(<WebsiteRenderer document={{...doc,blocks:[{...b,hidden:true}]}} data={data} siteSlug="public-site" today="2026-12-27"/>);expect(hidden).not.toContain("เช็กโต๊ะว่าง");});
+ it("เปิด path public เฉพาะ endpoint นี้ ไม่เปิด API เขียนอื่น",()=>{expect(publicFloorPlanSlugFromPath("/api/store-website/shop-a/table-status")).toBe("shop-a");for(const bad of ["/api/store-website/shop-a/table-status/edit","/api/store-website/shop-a/orders","/api/store-website/SHOP/table-status","/api/store-website/-shop/table-status"])expect(publicFloorPlanSlugFromPath(bad)).toBeNull();});
+ it("proxy ไม่ตรวจ session สำหรับ GET public และยังตรวจ auth บน POST/path อื่น",async()=>{m.session.mockReset().mockResolvedValue(NextResponse.next());const url="https://www.store-os.online/api/store-website/shop-a/table-status";await proxy(new NextRequest(url,{headers:{host:"www.store-os.online"}}));expect(m.session).not.toHaveBeenCalled();await proxy(new NextRequest(url,{method:"POST",headers:{host:"www.store-os.online"}}));expect(m.session).toHaveBeenCalledTimes(1);await proxy(new NextRequest("https://www.store-os.online/api/store-website/shop-a/orders",{headers:{host:"www.store-os.online"}}));expect(m.session).toHaveBeenCalledTimes(2);});
+ it("custom domain ให้ดูสถานะเฉพาะ slug ของโดเมนนั้น",async()=>{vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL","https://supabase.example");vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY","dummy");const fetchMock=vi.fn().mockResolvedValue(new Response(JSON.stringify("shop-a"),{status:200}));vi.stubGlobal("fetch",fetchMock);try{m.session.mockReset();const same=await proxy(new NextRequest("https://cafe.example/api/store-website/shop-a/table-status",{headers:{host:"cafe.example"}}));expect(same.status).toBe(200);expect(m.session).not.toHaveBeenCalled();const other=await proxy(new NextRequest("https://cafe.example/api/store-website/shop-b/table-status",{headers:{host:"cafe.example"}}));expect(other.status).toBe(404);expect(other.headers.get("cache-control")).toBe("no-store, max-age=0");expect(other.headers.get("cdn-cache-control")).toBe("no-store");expect(other.headers.get("vercel-cdn-cache-control")).toBe("no-store");}finally{vi.unstubAllGlobals();vi.unstubAllEnvs();}});
+});

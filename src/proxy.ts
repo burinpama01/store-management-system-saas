@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/server/integrations/supabase/middleware";
-import { hostOf, isPrimaryHost, rewritePathForStoreDomain } from "@/modules/store-website/domains";
+import { hostOf, isPrimaryHost, rewritePathForStoreDomain, publicFloorPlanSlugFromPath } from "@/modules/store-website/domains";
 
 /**
  * โดเมนของร้านเอง (S4): host → slug ผ่าน RPC website_slug_for_domain (anon)
@@ -9,6 +9,7 @@ import { hostOf, isPrimaryHost, rewritePathForStoreDomain } from "@/modules/stor
 const domainCache = new Map<string, { slug: string | null; expires: number }>();
 const HIT_TTL = 5 * 60_000;
 const MISS_TTL = 60_000;
+const FLOOR_STATUS_NO_STORE = {"Cache-Control":"no-store, max-age=0","CDN-Cache-Control":"no-store","Vercel-CDN-Cache-Control":"no-store"};
 
 async function slugForDomain(host: string): Promise<string | null> {
   const now = Date.now();
@@ -53,10 +54,17 @@ function isAllowedOnStoreDomain(pathname: string): boolean {
 export async function proxy(request: NextRequest) {
   // ใช้ host จริงของคำขอ (ไม่เชื่อ x-forwarded-host ที่ client ปลอมได้ — กันแคชหน้าแรกโดนสลับเป็นเว็บร้าน)
   const host = hostOf(request.headers.get("host"));
+  const floorStatusSlug = request.method === "GET" || request.method === "HEAD" ? publicFloorPlanSlugFromPath(request.nextUrl.pathname) : null;
   if (!isPrimaryHost(host)) {
     const slug = await slugForDomain(host);
     if (!slug) {
+      if (floorStatusSlug) return NextResponse.json({error:"not_available"},{status:404,headers:FLOOR_STATUS_NO_STORE});
       return new NextResponse("ไม่พบเว็บไซต์ร้านสำหรับโดเมนนี้", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+    if (floorStatusSlug) {
+      // API is public only for the same site's published slug. No session refresh on the polling route.
+      if (floorStatusSlug !== slug) return NextResponse.json({error:"not_available"},{status:404,headers:FLOOR_STATUS_NO_STORE});
+      return NextResponse.next();
     }
     const target = rewritePathForStoreDomain(request.nextUrl.pathname, slug);
     if (target) {
@@ -71,6 +79,8 @@ export async function proxy(request: NextRequest) {
     home.search = "";
     return NextResponse.redirect(home);
   }
+  // The handler validates website opt-in and publication every time; no auth cookies needed.
+  if (floorStatusSlug) return NextResponse.next();
   return updateSession(request);
 }
 

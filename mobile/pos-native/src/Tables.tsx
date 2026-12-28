@@ -5,10 +5,14 @@ import { CashReceived } from './CashReceived';
 import type { NativeKitchenQueue, NativePromptPayQr, NativeTable, NativeTableBill, NativeTableOpen, NativeTableSettleResult } from '../../../src/modules/native-pos/parity-contracts';
 import { PARITY_POLL_MS, PREP_LABEL, parseBaht } from './domain/parity';
 import { theme } from './theme';
+import { TableQuickPrint } from './printers/TableQuickPrint';
+import { copyableTableOrders } from './domain/table-quick-print';
+import { NativeFloorPlanView } from './FloorPlanView';
+import type { PublishedFloorPlanSnapshot } from '../../../src/modules/floor-plan/types';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
 type Props = {
-  request: Request; busy: boolean; promptpay: boolean;
+  request: Request; busy: boolean; promptpay: boolean; quickPrint?: boolean; floorPlan?:boolean;
   /** มีสิทธิ์จัดการออเดอร์ QR/คิวครัว */
   kitchen: boolean;
   perform: (work: () => Promise<void>) => Promise<void>;
@@ -16,22 +20,23 @@ type Props = {
   onAddItems: (table: { id: string; label: string }) => void;
 };
 
-export function Tables({ request, busy, promptpay, kitchen, perform, onAddItems }: Props) {
+export function Tables({ request, busy, promptpay, kitchen, quickPrint = false, floorPlan = false, perform, onAddItems }: Props) {
   const alive = useRef(true); const version = useRef(0);
   const [tables, setTables] = useState<NativeTable[]>([]); const [bills, setBills] = useState<NativeTableBill[]>([]);
   const [selected, setSelected] = useState<string | null>(null); const [opened, setOpened] = useState<NativeTableOpen | null>(null);
   const [method, setMethod] = useState<'cash' | 'qr_promptpay'>('cash'); const [received, setReceived] = useState('');
   const [qr, setQr] = useState<NativePromptPayQr | null>(null); const [confirmVoid, setConfirmVoid] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const [layout,setLayout]=useState<PublishedFloorPlanSnapshot|null>(null); const [mapMode,setMapMode]=useState(false); const [stale,setStale]=useState(false);
   /** รับทั้งออเดอร์แทนครัวได้ (มีสิทธิ์ครัวและไม่ได้ผูกสถานี) — ถามเซิร์ฟเวอร์เมื่อมีออเดอร์ค้างครั้งแรก */
   const [canAccept, setCanAccept] = useState(false); const acceptChecked = useRef(false);
   useEffect(() => { alive.current = true; return () => { alive.current = false; version.current++; }; }, []);
   async function load() {
     const generation = ++version.current;
-    const [list, open] = await Promise.all([request<{ tables: NativeTable[] }>('tables'), request<{ bills: NativeTableBill[] }>('table-bills')]);
+    const [list, open,plan] = await Promise.all([request<{ tables: NativeTable[] }>('tables'), request<{ bills: NativeTableBill[] }>('table-bills'),floorPlan?request<PublishedFloorPlanSnapshot>('floor-plan').catch(()=>null):Promise.resolve(null)]);
     if (!alive.current || generation !== version.current) return;
-    setTables(list.tables); setBills(open.bills);
-    if (!kitchen || acceptChecked.current || !open.bills.some(b => b.waitingKitchen > 0)) return;
+    setTables(list.tables); setBills(open.bills); if(plan){setLayout(plan);setStale(false);}else if(floorPlan)setStale(true);
+    if (!kitchen || acceptChecked.current || !open.bills.some(b => b.waitingKitchen > 0 || (quickPrint && copyableTableOrders(b.orders).length > 0))) return;
     // ถามไม่สำเร็จ = ยังไม่โชว์ปุ่ม รอบโหลดถัดไปถามใหม่ (ไม่ขวางการโหลดบิลโต๊ะ)
     const queue = await request<NativeKitchenQueue>('kitchen-orders').catch(() => null);
     if (!queue || !alive.current || generation !== version.current) return;
@@ -42,7 +47,7 @@ export function Tables({ request, busy, promptpay, kitchen, perform, onAddItems 
   // ยอดโต๊ะเปลี่ยนได้จากลูกค้าสั่งทาง QR — โหลดใหม่เป็นระยะขณะเปิดหน้านี้และแอปอยู่หน้าจอ
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | null = null;
-    const start = () => { if (!timer) timer = setInterval(() => { void load().catch(() => undefined); }, PARITY_POLL_MS); };
+    const start = () => { if (!timer) timer = setInterval(() => { void load().catch(() => { if(alive.current)setStale(true); }); }, PARITY_POLL_MS); };
     const stop = () => { if (timer) clearInterval(timer); timer = null; };
     if (AppState.currentState === 'active') start();
     const sub = AppState.addEventListener('change', state => state === 'active' ? start() : stop());
@@ -53,19 +58,20 @@ export function Tables({ request, busy, promptpay, kitchen, perform, onAddItems 
   const bill = bills.find(b => b.tableId === selected) ?? null;
   const total = bill?.grandTotalSatang ?? 0;
   const receivedSatang = parseBaht(received);
-  function choose(id: string) { setSelected(id); setOpened(null); setQr(null); setMethod('cash'); setReceived(''); setConfirmVoid(null); setMessage(''); }
+  function choose(id: string) { if (busy) return; setSelected(id); setOpened(null); setQr(null); setMethod('cash'); setReceived(''); setConfirmVoid(null); setMessage(''); }
 
   return <View style={{ gap: 16 }}>
     <View style={s.rowBetween}><View><Text style={s.title}>โต๊ะ</Text><Text style={s.muted}>เปิดโต๊ะ สั่งอาหารเข้าโต๊ะ และเก็บเงินทั้งโต๊ะ · ยอดอัปเดตทุก 15 วินาที</Text></View><Btn secondary label="โหลดใหม่" disabled={busy} onPress={() => void act(load)} /></View>
     {message ? <Text accessibilityRole="alert" style={s.error}>{message}</Text> : null}
-    <View style={s.grid}>{tables.map(t => {
+    {layout?.plan.zones.length ? <View style={s.actions}><Btn label="รายชื่อ" secondary={mapMode} disabled={busy} onPress={()=>setMapMode(false)}/><Btn label="ผังร้าน" secondary={!mapMode} disabled={busy} onPress={()=>setMapMode(true)}/></View>:null}
+    {mapMode&&layout?.plan.zones.length ? <NativeFloorPlanView plan={layout.plan} tables={tables} bills={bills} selected={selected} disabled={busy} onSelect={choose} stale={stale}/>:<View style={s.grid}>{tables.map(t => {
       const tBill = bills.find(b => b.tableId === t.id);
       const due = tBill?.grandTotalSatang ?? 0;
-      return <Pressable key={t.id} accessibilityRole="button" accessibilityState={{ selected: selected === t.id }} accessibilityLabel={`โต๊ะ ${t.label} ${due ? `ค้าง ${money(due)}` : t.occupied ? 'มีลูกค้า' : 'ว่าง'}`} onPress={() => choose(t.id)} style={[s.table, (t.occupied || due > 0) && s.tableBusy, selected === t.id && s.tableSelected]}>
+      return <Pressable key={t.id} accessibilityRole="button" accessibilityState={{ selected: selected === t.id }} accessibilityLabel={`โต๊ะ ${t.label} ${due ? `ค้าง ${money(due)}` : t.occupied ? 'มีลูกค้า' : 'ว่าง'}`} disabled={busy} onPress={() => choose(t.id)} style={[s.table, (t.occupied || due > 0) && s.tableBusy, selected === t.id && s.tableSelected]}>
         <Text style={[s.tableLabel, (t.occupied || due > 0) && { color: '#fff' }]}>{t.label}</Text>
         <Text style={[s.small, (t.occupied || due > 0) && { color: '#fff' }]}>{due ? money(due) : t.occupied ? 'มีลูกค้า' : 'ว่าง'}</Text>
       </Pressable>;
-    })}{!tables.length && <Text style={s.muted}>ยังไม่มีโต๊ะ · เพิ่มโต๊ะได้ที่หน้าเว็บ ตั้งค่า › โต๊ะและ QR</Text>}</View>
+    })}{!tables.length && <Text style={s.muted}>ยังไม่มีโต๊ะ · เพิ่มโต๊ะได้ที่หน้าเว็บ ตั้งค่า › โต๊ะและ QR</Text>}</View>}
 
     {table && <View style={s.card}>
       <View style={s.rowBetween}><Text style={s.title}>โต๊ะ {table.label}</Text><Text style={s.muted}>{table.occupied ? table.noExpiry ? 'เปิดอยู่ · ไม่จับเวลา' : table.expiresAt ? `เปิดถึง ${new Date(table.expiresAt).toLocaleTimeString('th-TH', { timeStyle: 'short' })}` : 'เปิดอยู่' : 'ว่าง'}</Text></View>
@@ -79,6 +85,7 @@ export function Tables({ request, busy, promptpay, kitchen, perform, onAddItems 
         <Text style={s.muted}>ให้ลูกค้าสแกน QR นี้เพื่อสั่งอาหารเข้าโต๊ะ {opened.label}</Text>
       </View>}
 
+      {quickPrint && <TableQuickPrint key={table.id} request={request} perform={perform} busy={busy} table={table} bill={bill} kitchenCopy={kitchen && canAccept} />}
       {bill ? <>
         <Text style={s.section}>บิลโต๊ะ</Text>
         {bill.orders.map(order => <View key={order.id} style={s.order}>

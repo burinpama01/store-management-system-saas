@@ -5,6 +5,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UnifiedTableSummary } from "./types";
+import { FloorPlanView } from "@/modules/floor-plan/FloorPlanView";
+import { usePosFloorPlan } from "../usePosFloorPlan";
 import { tableDisplayName } from "@/shared/utils/table-name";
 
 const STATUS_META: Record<
@@ -18,12 +20,19 @@ const STATUS_META: Record<
 };
 
 interface TablesPanelProps {
+  readonly storeId?:string;
+  readonly active?:boolean;
+  readonly onOpenTable?:(id:string)=>void;
+  readonly onQuickPrint?:(id:string)=>void;
   readonly tables: readonly UnifiedTableSummary[];
   readonly selectedTableId: string | null;
   readonly onSelectTable: (table: UnifiedTableSummary) => void;
 }
 
-export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPanelProps) {
+export function TablesPanel({ storeId,active,onOpenTable,onQuickPrint,tables, selectedTableId, onSelectTable }: TablesPanelProps) {
+  const {snapshot:floor,stale}=usePosFloorPlan(storeId,active);
+  const [mapMode,setMapMode]=useState(false);
+  const showMap=mapMode&&!!floor?.plan.zones.length;
   const [detailTable, setDetailTable] = useState<UnifiedTableSummary | null>(null);
   // state ของ dialog เป็นของแท็บนี้เท่านั้น (isolated per tab) — สลับแท็บแล้วคงสถานะไว้
   const detailTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -44,7 +53,7 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [detailTable, closeDetail]);
 
-  if (tables.length === 0) {
+  if (tables.length === 0 && !floor?.tables.length) {
     return (
       <div className="rounded-xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-500">
         ยังไม่มีโต๊ะในร้านนี้ — เพิ่มโต๊ะได้ที่ ตั้งค่า &gt; โต๊ะ
@@ -57,8 +66,11 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
       <p className="text-sm text-gray-600">
         เลือกโต๊ะเพื่อใช้เป็นบริบทร่วมของแท็บขาย (สถานะค้างเตือนเชื่อมคิวครัวในรอบถัดไป)
       </p>
+      {floor?.plan.zones.length ? <div className="flex gap-2" aria-label="มุมมองโต๊ะ"><button type="button" className="btn-secondary min-h-11 px-3" aria-pressed={!showMap} onClick={()=>setMapMode(false)}>รายชื่อ</button><button type="button" className="btn-secondary min-h-11 px-3" aria-pressed={showMap} onClick={()=>setMapMode(true)}>ผังร้าน</button></div> : null}
+      {showMap&&floor&&(stale||floor.billDataStale)&&<p role="status" className="rounded bg-amber-50 p-2 text-xs text-amber-900">ข้อมูลผังหรือยอดอาจไม่ล่าสุด กรุณาตรวจบิลก่อนดำเนินการ</p>}
+      {showMap&&floor?<><FloorPlanView plan={floor.plan} tables={floor.tables} selectedTableId={selectedTableId} onSelectTable={(id)=>{const t=tables.find(x=>x.id===id);if(t)onSelectTable(t);else onOpenTable?.(id);}} onQuickPrint={onQuickPrint}/>{selectedTableId&&onOpenTable&&<button type="button" className="btn-primary min-h-11 px-3" onClick={()=>onOpenTable(selectedTableId)}>เปิด / จัดการโต๊ะที่เลือก</button>}</>:null}
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {tables.map((table) => {
+        {tables.filter(t=>!showMap||t.id===selectedTableId||!floor?.plan.zones.some(z=>z.objects.some(o=>o.kind==="table"&&o.tableId===t.id))).map((table) => {
           const meta = STATUS_META[table.status];
           const isSelected = table.id === selectedTableId;
           return (
@@ -109,6 +121,8 @@ export function TablesPanel({ tables, selectedTableId, onSelectTable }: TablesPa
                   รายละเอียด
                 </button>
               </div>
+              {onOpenTable&&<button type="button" className="btn-secondary mt-2 min-h-11 w-full text-sm" onClick={()=>onOpenTable(table.id)}>จัดการโต๊ะ</button>}
+              {onQuickPrint&&<button type="button" className="btn-secondary mt-2 min-h-11 w-full text-sm" onClick={()=>onQuickPrint(table.id)}>พิมพ์เร็ว</button>}
             </li>
           );
         })}

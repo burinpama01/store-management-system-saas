@@ -91,6 +91,9 @@ export const bannerBlockSchema = z.object({
   endsOn: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/)]).optional(),
 });
 
+/** เปิดเผยสถานะโต๊ะบนเว็บเฉพาะร้านที่เลือกบล็อกนี้และกดเผยแพร่ — ไม่มีข้อมูลบิลในเอกสาร */
+export const tableStatusBlockSchema = z.object({...base,type:z.literal("table_status"),title:shortText(80)});
+
 export const passesBlockSchema = z.object({ ...base, type: z.literal("passes"), title: shortText(80) });
 
 export const menuBlockSchema = z.object({
@@ -203,6 +206,7 @@ export const blockSchema = z.discriminatedUnion("type", [
   textBlockSchema,
   posterBlockSchema,
   showcase3dBlockSchema,
+  tableStatusBlockSchema,
 ]);
 
 export const themeSchema = z.object({
@@ -222,7 +226,8 @@ export const websiteDocumentSchema = z.object({
   blocks: z
     .array(blockSchema)
     .max(MAX_BLOCKS)
-    .refine((blocks) => new Set(blocks.map((b) => b.id)).size === blocks.length, "รหัสบล็อกซ้ำ"),
+    .refine((blocks) => new Set(blocks.map((b) => b.id)).size === blocks.length, "รหัสบล็อกซ้ำ")
+    .refine((blocks) => blocks.filter((b) => b.type === "table_status").length <= 1, "เพิ่มบล็อกสถานะโต๊ะได้ไม่เกินหนึ่งบล็อก"),
 });
 
 export type WebsiteDocument = z.infer<typeof websiteDocumentSchema>;
