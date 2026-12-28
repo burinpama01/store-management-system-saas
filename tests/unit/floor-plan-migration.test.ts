@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const sql = readFileSync("supabase/migrations/20270107120000_floor_plan_v1.sql", "utf8").replace(/\s+/g, " ");
+const sql = readFileSync("supabase/migrations/20261228001653_floor_plan_v1.sql", "utf8").replace(/\s+/g, " ");
 const types = readFileSync("src/server/integrations/supabase/database.types.ts", "utf8");
 
 describe("migration ผังร้าน v1 (source contract)", () => {
@@ -10,7 +10,7 @@ describe("migration ผังร้าน v1 (source contract)", () => {
     const ids = migrations.map((file) => file.split("_")[0]);
     expect(new Set(ids).size).toBe(ids.length);
     expect(migrations).toContain("20270106120000_transaction_images.sql");
-    expect(migrations).toContain("20270107120000_floor_plan_v1.sql");
+    expect(migrations).toContain("20261228001653_floor_plan_v1.sql");
   });
 
   it("เพิ่มตารางแยกร่างและเผยแพร่ต่อสาขา โดย FK ผูกองค์กร ห้ามแก้โต๊ะเดิม", () => {
@@ -29,6 +29,7 @@ describe("migration ผังร้าน v1 (source contract)", () => {
     expect(sql).toContain("on public.store_floor_plan_published for select to authenticated using (public.floor_plan_can_access(organization_id, store_id, 'pos.use'))");
     expect(sql).toContain("revoke all on public.store_floor_plan_drafts, public.store_floor_plan_published from public, anon, authenticated");
     expect(sql).toContain("grant select on public.store_floor_plan_drafts, public.store_floor_plan_published to authenticated");
+    expect(sql).toContain("grant select on public.store_floor_plan_published to service_role");
     expect(sql).not.toMatch(/create policy[^;]+for (?:all|insert|update|delete)/i);
   });
 

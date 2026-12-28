@@ -110,6 +110,8 @@ create policy "floor_plan_published: POS can read"
 -- เขียนผ่าน RPC ที่ตรวจสิทธิ์/ข้อมูล/ฉบับล่าสุดเท่านั้น
 revoke all on public.store_floor_plan_drafts, public.store_floor_plan_published from public, anon, authenticated;
 grant select on public.store_floor_plan_drafts, public.store_floor_plan_published to authenticated;
+-- Public storefront projection ใช้ service client อ่านผังเผยแพร่เท่านั้น: ไม่พึ่ง default ACL
+grant select on public.store_floor_plan_published to service_role;
 
 -- ตรวจ JSON อีกครั้งฝั่ง DB (RPC อาจถูกเรียกโดยไม่ผ่าน TypeScript)
 -- ภายในธุรกรรมเท่านั้น; ล็อกแถวโต๊ะเพื่อกัน deactivate/delete พร้อมการเผยแพร่
