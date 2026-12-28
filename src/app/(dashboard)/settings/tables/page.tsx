@@ -7,7 +7,8 @@ import { DEFAULT_BILLING_STATE, getPlanFeatures } from "@/modules/billing/types"
 import { getQrReadiness } from "@/modules/qr-ordering/readiness";
 import { loadQrMenuCounts } from "@/modules/qr-ordering/readiness-repository";
 import { QrReadinessCard } from "./QrReadinessCard";
-import { TablesManager } from "./TablesManager";
+import { TablesSettingsTabs } from "./TablesSettingsTabs";
+import { getFloorPlanEditorSnapshot } from "@/modules/floor-plan/repository";
 import { pageMetadata } from "@/shared/navigation/page-titles";
 
 export const metadata = pageMetadata("/settings/tables");
@@ -19,12 +20,14 @@ export default async function TablesSettingsPage() {
   if (!resolved.can("settings.view")) redirect("/dashboard");
   if (!resolved.can("settings.manage_store")) redirect("/settings/store");
 
-  const [tablesRes, storeRes, h, menuCounts, billing] = await Promise.all([
+  const [tablesRes, storeRes, h, menuCounts, billing, floorPlan] = await Promise.all([
     listManagedTables(ctx.storeId),
     getStore(ctx.storeId),
     headers(),
     loadQrMenuCounts(ctx.storeId),
     getOrganizationBillingState(ctx.organizationId),
+    // ผังเป็นทางเลือก ไม่ให้ความล้มเหลวของผังกระทบรายการโต๊ะ/QR เดิม
+    getFloorPlanEditorSnapshot(ctx.storeId).catch(() => null),
   ]);
 
   const host = h.get("host") ?? "";
@@ -49,7 +52,8 @@ export default async function TablesSettingsPage() {
   return (
     <div className="space-y-4">
       {readiness && <QrReadinessCard readiness={readiness} />}
-      <TablesManager tables={tables} storeSlug={store?.slug ?? ""} baseUrl={baseUrl} />
+      <TablesSettingsTabs tables={tables} storeSlug={store?.slug ?? ""} baseUrl={baseUrl}
+        floorPlan={tablesRes.data ? floorPlan : null} />
     </div>
   );
 }

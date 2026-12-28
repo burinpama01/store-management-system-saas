@@ -2,6 +2,9 @@
 // remotely unlocked functionality as hidden features (guidelines 2.3.1 / 2.5.2).
 // Enabling a feature means shipping a new build through review.
 export const FEATURES = {
+  /** ผังโต๊ะ/พิมพ์ด่วนของโต๊ะ: โค้ดมากับเว็บ v0.156.0 แต่ยังไม่อนุมัติปล่อยในแอป — เปิดเมื่อเจ้าของสั่ง */
+  floorPlan: false,
+  tableQuickPrint: false,
   ai: false,
   delivery: false,
   bluetoothPrinter: true,

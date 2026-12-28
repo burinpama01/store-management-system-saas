@@ -69,12 +69,16 @@ export function GlassPanel({
   );
 }
 
-export function MarketingFooter() {
+const SUPPORT_EMAIL = "support@burindev.com";
+
+/** showSupportEmail: หน้าแรกใช้เป็น Support URL ใน App Store Connect จึงต้องมีช่องทางติดต่อ */
+export function MarketingFooter({ showSupportEmail = false }: { showSupportEmail?: boolean } = {}) {
   return (
     <footer className="marketing-footer">
       <MarketingBrand />
       <span>ระบบจัดการร้าน POS, QR ordering, สต็อก, ลงเวลา และรายงานในระบบเดียว</span>
-      <nav className="marketing-footer-links" aria-label="เอกสารทางกฎหมาย">
+      <nav className="marketing-footer-links" aria-label={showSupportEmail ? "ติดต่อและเอกสารทางกฎหมาย" : "เอกสารทางกฎหมาย"}>
+        {showSupportEmail ? <a href={`mailto:${SUPPORT_EMAIL}`}>ติดต่อเรา: {SUPPORT_EMAIL}</a> : null}
         <Link href="/privacy-policy">นโยบายความเป็นส่วนตัว</Link>
         <Link href="/terms-of-service">ข้อกำหนดการใช้บริการ</Link>
       </nav>

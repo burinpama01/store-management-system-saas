@@ -175,7 +175,7 @@ export default async function LandingPage() {
         </Link>
       </section>
 
-      <MarketingFooter />
+      <MarketingFooter showSupportEmail />
     </main>
   );
 }

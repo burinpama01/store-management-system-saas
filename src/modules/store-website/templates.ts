@@ -77,6 +77,8 @@ export function emptyBlock(type: WebsiteBlock["type"], storeName = "ร้าน
       return { id, type, title: storeName, subtitle: "", imageUrl: "", showOpenStatus: true };
     case "banner":
       return { id, type, title: "โปรโมชันเดือนนี้", subtitle: "", imageUrl: "", aspect: "16:9", link: { kind: "none", url: "" }, startsOn: "", endsOn: "" };
+    case "table_status":
+      return {id,type,title:"เช็กโต๊ะว่าง"};
     case "passes":
       return { id, type, title: "แพ็กสุดคุ้ม ซื้อล่วงหน้า" };
     case "menu":
@@ -128,6 +130,7 @@ export function documentFromTemplate(template: WebsiteTemplate, storeName: strin
 
 export const BLOCK_LABELS: Record<WebsiteBlock["type"], string> = {
   hero: "🖼️ ปกร้าน",
+  table_status: "▦ ผังและสถานะโต๊ะ",
   banner: "🏷️ แบนเนอร์โปรโมชัน",
   passes: "🎟️ แพ็กล่วงหน้า",
   menu: "🍽️ เมนู / สินค้า",

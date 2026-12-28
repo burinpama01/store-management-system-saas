@@ -14,6 +14,7 @@ import { UnifiedPosWorkspace } from "@/app/pos/unified/UnifiedPosWorkspace";
 import { ConnectionBadge } from "@/shared/components/ConnectionBadge";
 import { VoiceStandbyControl } from "@/shared/components/VoiceStandbyControl";
 
+vi.mock("@/app/pos/floor-plan-pos-actions",()=>({loadPosFloorPlanAction:vi.fn().mockResolvedValue({ok:false,error:"ยังไม่มีผัง"})}));
 vi.mock("@/app/pos/unified/KitchenQueuePanel", () => ({ KitchenQueuePanel: () => null }));
 vi.mock("@/app/pos/unified/BillsPanel", () => ({ BillsPanel: () => null }));
 vi.mock("@/modules/printing/PrintQueueAlert", () => ({ PrintQueueAlert: () => null }));
