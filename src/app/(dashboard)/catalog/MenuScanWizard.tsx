@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { uploadWithProgress } from "@/shared/services/upload";
-import { createCategoryAction, createProductAction } from "./actions";
-import { getMenuScanQuotaAction, listCategoriesForScan, type MenuScanQuotaView } from "./menu-scan-actions";
+import { getMenuScanQuotaAction, getMenuScanCatalogAction, saveReviewedMenuScanAction, type MenuScanQuotaView } from "./menu-scan-actions";
+import { compareScannedMenu, menuScanKey, type ScanCatalog, type MenuScanSaveItem, type MenuScanSaveResult } from "@/modules/ai/menu-scan-review";
 
 type ScanItem = {
   category: string;
@@ -15,7 +15,7 @@ type ScanItem = {
   include: boolean;
 };
 
-type SaveResult = { name: string; ok: boolean; message: string };
+
 
 /** ขนาด/ชนิดไฟล์ต้องตรงกับด่านฝั่ง server (route ตรวจซ้ำจาก magic bytes เสมอ) */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -27,6 +27,7 @@ type Phase = "idle" | "uploading" | "analyzing";
 
 type ScanResponse = {
   ok?: boolean;
+  storeId?: string;
   items?: Array<{ category: string; name: string; price: number | null; confidence: number }>;
   quota?: {
     budget: number;
@@ -85,9 +86,9 @@ export function MenuScanWizard({
   const [uploadPercent, setUploadPercent] = useState(0);
   const [scanError, setScanError] = useState<string | null>(null);
   const [items, setItems] = useState<ScanItem[] | null>(null);
-  const [categories, setCategories] = useState<Array<{ id: string; name: string }>>([]);
+  const [catalog, setCatalog] = useState<ScanCatalog | null>(null);
   const [quota, setQuota] = useState<MenuScanQuotaView | null>(null);
-  const [saveResults, setSaveResults] = useState<SaveResult[] | null>(null);
+  const [saveResults, setSaveResults] = useState<MenuScanSaveResult[] | null>(null);
   const [savingIndex, setSavingIndex] = useState<number | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   // จุดแสดงสินค้าที่จะสร้าง — POS ติ๊กไว้เป็นค่าเริ่มต้นตามที่ร้านใช้งานจริง
@@ -104,9 +105,6 @@ export function MenuScanWizard({
 
   useEffect(() => {
     if (!open) return;
-    void listCategoriesForScan().then((res) => {
-      if (res.ok) setCategories(res.categories);
-    });
     refreshQuota();
   }, [open, refreshQuota]);
 
@@ -119,6 +117,7 @@ export function MenuScanWizard({
 
   async function pick(f: File | null) {
     setItems(null);
+    setCatalog(null);
     setSaveResults(null);
     setScanError(null);
     setConsent(false);
@@ -163,15 +162,20 @@ export function MenuScanWizard({
         refreshQuota();
       }
       if (data.ok && data.items) {
+        const existing = await getMenuScanCatalogAction();
+        if (!existing.ok || existing.catalog.storeId !== data.storeId) {
+          setScanError(existing.ok ? "สาขาเปลี่ยน กรุณาสแกนใหม่" : existing.error);
+          return;
+        }
+        setCatalog(existing.catalog);
+        setSaveResults(null);
         setItems(
           data.items.map((it) => ({
             ...it,
             requiresConfirmation: it.price === null || it.confidence < 0.6,
-            include: true,
+            include: compareScannedMenu(it.name, it.category, existing.catalog).kind === "new",
           })),
         );
-        const refreshed = await listCategoriesForScan();
-        if (refreshed.ok) setCategories(refreshed.categories);
       } else {
         setScanError(data.manualPath ?? data.error ?? "สแกนไม่สำเร็จ");
       }
@@ -183,56 +187,25 @@ export function MenuScanWizard({
   }
 
   async function saveAll() {
-    if (!items) return;
+    if (!items || !catalog || savingIndex !== null || !selected.length || invalidPrice || duplicateSelected) return;
     setConfirmOpen(false);
-    const queue = items.filter((i) => i.include);
-    const results: SaveResult[] = [];
-    let currentCategories = [...categories];
-    for (const [index, item] of queue.entries()) {
-      setSavingIndex(index);
-      const match = currentCategories.find((c) => c.name.toLowerCase() === item.category.toLowerCase());
-      let categoryId = match?.id ?? null;
-      if (!categoryId) {
-        const fd = new FormData();
-        fd.set("name", item.category);
-        const created = await createCategoryAction({ error: null }, fd);
-        if (created.error) {
-          results.push({ name: item.name, ok: false, message: `หมวด "${item.category}": ${created.error}` });
-          setSaveResults([...results]);
-          continue;
-        }
-        const refreshed = await listCategoriesForScan();
-        if (refreshed.ok) {
-          currentCategories = refreshed.categories;
-          setCategories(refreshed.categories);
-          categoryId =
-            refreshed.categories.find((c) => c.name.toLowerCase() === item.category.toLowerCase())?.id ?? null;
-        }
-        if (!categoryId) {
-          results.push({ name: item.name, ok: false, message: `หา id หมวด "${item.category}" ไม่พบ` });
-          setSaveResults([...results]);
-          continue;
-        }
-      }
-      const fd = new FormData();
-      fd.set("name", item.name);
-      fd.set("categoryId", categoryId);
-      fd.set("basePrice", item.price === null ? "0" : String(item.price));
-      if (showInPos) fd.set("availableForPos", "on");
-      if (showInQr && kitchenStationId) {
-        fd.set("availableForQr", "on");
-        fd.set("kitchenStationId", kitchenStationId);
-      }
-      if (showInDelivery) fd.set("availableForDelivery", "on");
-      const created = await createProductAction({ error: null }, fd);
-      results.push(
-        created.error
-          ? { name: item.name, ok: false, message: created.error }
-          : { name: item.name, ok: true, message: item.price === null ? "สร้างแล้ว (ราคา 0 บาท)" : "สร้างแล้ว" },
-      );
-      setSaveResults([...results]);
-    }
-    setSavingIndex(null);
+    setSavingIndex(0);
+    setScanError(null);
+    setSaveResults(null);
+    try {
+      const payload: MenuScanSaveItem[] = selected.map(({item,match}) => match.kind === "existing" && match.product
+        ? {mode:"update",name:item.name,category:item.category,price:item.price!,productId:match.product.id,previousPrice:match.product.price}
+        : {mode:"add",name:item.name,category:item.category,price:item.price!});
+      const result = await saveReviewedMenuScanAction({storeId:catalog.storeId,items:payload,pos:showInPos,qr:showInQr,delivery:showInDelivery,kitchenStationId:showInQr ? kitchenStationId : null});
+      if (!result.ok) { setScanError(result.error); return; }
+      setSaveResults(result.results);
+      setItems(items.map(item => ({...item, include:false})));
+      const refreshed = await getMenuScanCatalogAction();
+      if (refreshed.ok && refreshed.catalog.storeId === catalog.storeId) setCatalog(refreshed.catalog);
+      else { setCatalog(null); setScanError("โหลดรายการล่าสุดไม่สำเร็จ กรุณาปิดแล้วสแกนใหม่"); }
+    } catch {
+      setScanError("ไม่สามารถตรวจผลบันทึกได้ กรุณาปิดแล้วสแกนใหม่ ระบบจะตรวจชื่อเดิมก่อนบันทึก");
+    } finally { setSavingIndex(null); }
   }
 
   if (!open) {
@@ -243,15 +216,16 @@ export function MenuScanWizard({
     );
   }
 
-  const included = items?.filter((i) => i.include) ?? [];
-  const missingPrice = included.filter((i) => i.price === null || i.price === 0).length;
-  const newCategories = [
-    ...new Set(
-      included
-        .map((i) => i.category)
-        .filter((name) => !categories.some((c) => c.name.toLowerCase() === name.toLowerCase())),
-    ),
-  ];
+  const reviews = (items ?? []).map(item => ({item,match:catalog ? compareScannedMenu(item.name,item.category,catalog) : {kind:"blocked" as const,reason:"ยังไม่ได้ตรวจเมนูเดิม"}}));
+  const selectable = ({item,match}: typeof reviews[number]) => match.kind === "new" || (match.kind === "existing" && !!match.product && item.price !== null && match.product.price !== item.price);
+  const selected = reviews.filter(r => r.item.include && selectable(r));
+  const newCount = selected.filter(r=>r.match.kind === "new").length;
+  const updateCount = selected.length-newCount;
+  const invalidPrice = selected.some(({item}) => item.price === null || !Number.isFinite(item.price) || item.price<0 || item.price>999999 || Math.abs(item.price*100-Math.round(item.price*100))>1e-6);
+  const duplicateSelected = new Set(selected.map(r=>menuScanKey(r.item.name))).size !== selected.length;
+  const missingPrice = selected.filter(r=>r.item.price===null).length;
+  const newCategories = [...new Set(selected.filter(r=>r.match.kind === "new").map(r=>r.item.category)
+    .filter(name=>!catalog?.categories.some(c=>menuScanKey(c.name)===menuScanKey(name))))];
   const saving = savingIndex !== null;
   const busy = phase !== "idle";
   const quotaExhausted = quota?.ok === true && quota.enabled && quota.remainingRequests <= 0;
@@ -271,6 +245,7 @@ export function MenuScanWizard({
             setOpen(false);
             void pick(null);
           }}
+          disabled={saving || busy}
           className="text-sm text-[var(--muted)]"
         >
           ปิด
@@ -414,7 +389,7 @@ export function MenuScanWizard({
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-[var(--muted)]">
-            ตรวจรายการก่อนสร้าง — แก้ชื่อ/ราคาได้, รายการที่ราคาอ่านไม่ออกจะขึ้น “ต้องตรวจ”
+            ตรวจเทียบกับเมนูที่มีอยู่ในร้านแล้ว — เลือกสร้างเฉพาะเมนูใหม่ หรือเลือกอัปเดตราคาของเมนูเดิมได้ โดยค่าเริ่มต้นข้ามรายการเดิม
           </p>
 
           {/* จุดแสดงสินค้า — POS เป็นค่าเริ่มต้น */}
@@ -470,27 +445,33 @@ export function MenuScanWizard({
             ) : null}
           </fieldset>
 
-          {items.map((item, i) => (
+          <div className="rounded-[var(--radius-md)] bg-[var(--surface-muted)] p-3 text-sm">
+            เมนูใหม่ {reviews.filter(r=>r.match.kind==="new").length} · มีอยู่แล้ว {reviews.filter(r=>r.match.kind==="existing").length} · ต้องตรวจ {reviews.filter(r=>r.match.kind==="blocked").length}
+          </div>
+          {reviews.map(({item,match}, i) => (
             <div
-              key={`${item.category}-${item.name}-${i}`}
+              key={i}
               className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-3"
             >
               <div className="flex items-center gap-2">
                 <input
                   type="checkbox"
-                  checked={item.include}
+                  checked={item.include && selectable({item,match})}
                   onChange={(e) => setItems(items.map((x, xi) => (xi === i ? { ...x, include: e.target.checked } : x)))}
-                  aria-label={`รวม ${item.name}`}
-                  disabled={saving}
+                  aria-label={`${match.kind==="existing" ? "อัปเดตราคา" : "สร้างเมนู"} ${item.name}`}
+                  disabled={saving || !selectable({item,match})}
                 />
                 <span className="badge badge-brand text-[10px]">{item.category}</span>
                 <span className="text-xs text-[var(--muted)]">มั่นใจ {Math.round(item.confidence * 100)}%</span>
                 {item.requiresConfirmation ? <span className="text-xs font-bold text-amber-700">ต้องตรวจ</span> : null}
               </div>
+              <p className={`mt-2 text-xs font-semibold ${match.kind==="new"?"text-emerald-700":match.kind==="blocked"?"text-amber-700":"text-[var(--ink-2)]"}`}>
+                {match.kind==="new" ? "เมนูใหม่" : match.kind==="blocked" ? match.reason : item.price === match.product?.price ? "มีอยู่แล้ว · ราคาเท่ากัน (ข้าม)" : `มีอยู่แล้ว · ราคาเดิม ${match.product?.price.toLocaleString("th-TH")} บาท → ราคาใหม่ ${item.price === null ? "ยังไม่ระบุ" : item.price.toLocaleString("th-TH")+" บาท"} · เลือกช่องด้านบนเพื่ออัปเดตเฉพาะราคา`}
+              </p>
               <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_140px]">
                 <input
                   value={item.name}
-                  onChange={(e) => setItems(items.map((x, xi) => (xi === i ? { ...x, name: e.target.value } : x)))}
+                  onChange={(e) => setItems(items.map((x, xi) => (xi === i ? { ...x, name: e.target.value, include: !!catalog && compareScannedMenu(e.target.value,x.category,catalog).kind==="new" } : x)))}
                   className="form-input"
                   aria-label="ชื่อสินค้า"
                   disabled={saving}
@@ -498,6 +479,8 @@ export function MenuScanWizard({
                 <input
                   type="number"
                   min={0}
+                  max={999999}
+                  step={0.01}
                   value={item.price ?? ""}
                   placeholder="ราคา (บาท)"
                   onChange={(e) =>
@@ -517,36 +500,29 @@ export function MenuScanWizard({
 
           {missingPrice > 0 ? (
             <p className="rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="alert">
-              ⚠️ มี {missingPrice} รายการที่ยังไม่ได้ระบุราคา — ถ้าสร้างเลยจะถูกบันทึกเป็น <b>0 บาท</b> และขายที่ POS ได้ทันทีในราคา 0
+              ⚠️ มี {missingPrice} รายการที่ยังไม่ได้ระบุราคา — กรุณาระบุราคาเองก่อนบันทึก
             </p>
           ) : null}
 
+          {invalidPrice && missingPrice===0 ? <p role="alert" className="text-sm text-red-600">ราคาที่เลือกไม่ถูกต้อง</p> : null}
+          {duplicateSelected ? <p role="alert" className="text-sm text-red-600">มีชื่อซ้ำในรายการที่เลือก กรุณาเลือกเพียงรายการเดียว</p> : null}
+          {scanError ? <p role="alert" className="text-sm text-red-600">{scanError}</p> : null}
           <button
             type="button"
             onClick={() => setConfirmOpen(true)}
-            disabled={saving || included.length === 0 || (!showInPos && !showInQr && !showInDelivery)}
+            disabled={saving || !catalog || selected.length === 0 || invalidPrice || duplicateSelected || (newCount>0 && !showInPos && !showInQr && !showInDelivery)}
             className="btn-primary min-h-11 w-full disabled:opacity-40"
           >
-            {saving ? `กำลังสร้างเมนู ${(savingIndex ?? 0) + 1}/${included.length}…` : `สร้าง ${included.length} รายการ`}
+            {saving ? "กำลังบันทึกและตรวจซ้ำ…" : `บันทึก (สร้างใหม่ ${newCount} · อัปเดตราคา ${updateCount})`}
           </button>
 
-          {saving ? (
-            <div className="space-y-1" aria-live="polite">
-              <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
-                <div
-                  className="h-full bg-[var(--brand)] transition-all"
-                  style={{ width: `${Math.round((((savingIndex ?? 0) + 1) / Math.max(1, included.length)) * 100)}%` }}
-                />
-              </div>
-              <p className="text-xs text-[var(--muted)]">กำลังบันทึกทีละรายการ อย่าปิดหน้านี้</p>
-            </div>
-          ) : null}
+          {saving ? <p className="text-xs text-[var(--muted)]" aria-live="polite">กำลังตรวจข้อมูลล่าสุดและบันทึก อย่าปิดหน้านี้</p> : null}
 
           {saveResults ? (
             <ul className="space-y-1 text-sm">
               {saveResults.map((r, i) => (
-                <li key={`${r.name}-${i}`} className={r.ok ? "text-emerald-700" : "text-red-600"}>
-                  {r.ok ? "✓" : "✕"} {r.name} — {r.message}
+                <li key={`${r.name}-${i}`} className={r.status==="added" || r.status==="updated" ? "text-emerald-700" : r.status==="skipped" ? "text-[var(--muted)]" : "text-amber-700"}>
+                  {r.status==="added" || r.status==="updated" ? "✓" : "–"} {r.name} — {r.message}
                 </li>
               ))}
             </ul>
@@ -566,26 +542,27 @@ export function MenuScanWizard({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="ยืนยันสร้างเมนู"
+          aria-label="ยืนยันบันทึกเมนู"
         >
           <div className="panel w-full max-w-md space-y-3 p-5">
-            <h4 className="panel-title">ยืนยันสร้างเมนู {included.length} รายการ?</h4>
+            <h4 className="panel-title">ยืนยันบันทึกเมนู {selected.length} รายการ?</h4>
             <ul className="space-y-1 text-sm text-[var(--ink-2)]">
               <li>
-                • สร้างสินค้า <b>{included.length}</b> รายการ
+                • สร้างสินค้า <b>{newCount}</b> รายการ
               </li>
+              <li>• อัปเดตเฉพาะราคาหน้าร้าน <b>{updateCount}</b> รายการ (เก็บข้อมูลและตัวเลือกเดิม)</li>
               {newCategories.length > 0 ? (
                 <li>
                   • สร้างหมวดใหม่ <b>{newCategories.length}</b> หมวด: {newCategories.join(", ")}
                 </li>
               ) : null}
               <li>
-                • จุดแสดง: <b>{channelLabels.join(" + ") || "—"}</b>
+                • จุดแสดงสินค้าใหม่: <b>{channelLabels.join(" + ") || "—"}</b>
               </li>
             </ul>
             {missingPrice > 0 ? (
               <p className="rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                ⚠️ <b>{missingPrice} รายการยังไม่ได้ระบุราคา</b> — จะถูกบันทึกเป็น <b>0 บาท</b> กดกลับไปใส่ราคาก่อนได้
+                ⚠️ <b>{missingPrice} รายการยังไม่ได้ระบุราคา</b> — กรุณากลับไปใส่ราคาก่อน
               </p>
             ) : null}
             <p className="rounded-[var(--radius-md)] bg-[var(--surface-muted)] p-3 text-xs text-[var(--ink-2)]">
@@ -597,7 +574,7 @@ export function MenuScanWizard({
                 กลับไปแก้ไข
               </button>
               <button type="button" onClick={() => void saveAll()} className="btn-primary min-h-11 flex-1">
-                ยืนยันสร้างเมนู
+                ยืนยันบันทึกเมนู
               </button>
             </div>
           </div>

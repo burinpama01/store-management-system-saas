@@ -5604,6 +5604,19 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      save_reviewed_menu_scan: {
+        Args: {
+          p_organization_id: string
+          p_store_id: string
+          p_actor_user_id: string
+          p_items: Json
+          p_pos: boolean
+          p_qr: boolean
+          p_delivery: boolean
+          p_station_id: string | null
+        }
+        Returns: Json
+      }
       import_quick_start_menu: {
         Args: {
           p_organization_id: string

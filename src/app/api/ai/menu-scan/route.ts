@@ -99,7 +99,7 @@ export async function POST(request: Request) {
         { status: 422 },
       );
     }
-    return NextResponse.json({ ok: true, items: scan.items, quota, note: "รูปถูกประมวลผลแล้วทิ้ง ระบบไม่เก็บรูป" });
+    return NextResponse.json({ ok: true, storeId: ctx.storeId, items: scan.items, quota, note: "รูปถูกประมวลผลแล้วทิ้ง ระบบไม่เก็บรูป" });
   } catch (error) {
     const message = error instanceof Error ? error.message : "error";
     const reason = message === "ai_timeout" ? "ai_timeout" : message === "ai_disabled" ? "ai_disabled" : "error";
