@@ -16,18 +16,18 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 const PAY_LABEL: Record<BillPay, string> = { cash: 'เงินสด', transfer: 'โอน', unpaid: 'ยังไม่จ่าย' };
 
 function Choices<T extends string>({ items, value, onChange, disabled }: { items: Array<{ id: T; label: string }>; value: T | null; onChange: (id: T) => void; disabled?: boolean }) {
-  return <View style={st.choices}>{items.map(item => <Pressable key={item.id} accessibilityRole="radio" accessibilityState={{ checked: value === item.id, disabled }} disabled={disabled} onPress={() => onChange(item.id)} style={[st.choice, value === item.id && st.on]}><Text style={{ color: value === item.id ? '#fff' : theme.primary, fontWeight: '600' }}>{item.label}</Text></Pressable>)}</View>;
+  return <View style={st.choices}>{items.map(item => <Pressable key={item.id} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityState={{ checked: value === item.id, disabled }} disabled={disabled} onPress={() => onChange(item.id)} style={({ pressed }) => [st.choice, value === item.id && st.on, pressed && { opacity: .7 }]}><Text style={value === item.id ? st.onText : ui.outlineText}>{value === item.id ? `✓ ${item.label}` : item.label}</Text></Pressable>)}</View>;
 }
 function Photos({ photos, busy, onAdd, onRemove }: { photos: Photo[]; busy: boolean; onAdd: (source: 'camera' | 'library') => void; onRemove: (id: string) => void }) {
   const full = photos.length >= MAX_FINANCE_PHOTOS;
   return <>
-    <View style={ui.actions}><Btn secondary label="ถ่ายรูปใบเสร็จ" disabled={busy || full} onPress={() => onAdd('camera')} /><Btn secondary label="เลือกจากคลังรูป" disabled={busy || full} onPress={() => onAdd('library')} /></View>
-    {!!photos.length && <View style={st.choices}>{photos.map((photo, index) => <View key={photo.id} style={{ gap: 4 }}><Image accessibilityLabel={`ใบเสร็จรูปที่ ${index + 1}`} source={{ uri: photo.uri }} style={st.thumb} /><Btn secondary danger label="เอาออก" disabled={busy} onPress={() => onRemove(photo.id)} /></View>)}</View>}
+    <View style={ui.actions}><Btn outline label="ถ่ายรูปใบเสร็จ" disabled={busy || full} onPress={() => onAdd('camera')} /><Btn outline label="เลือกจากคลังรูป" disabled={busy || full} onPress={() => onAdd('library')} /></View>
+    {!!photos.length && <View style={st.choices}>{photos.map((photo, index) => <View key={photo.id} style={{ gap: 4 }}><Image accessibilityLabel={`ใบเสร็จรูปที่ ${index + 1}`} source={{ uri: photo.uri }} style={st.thumb} /><Btn outline danger label="เอาออก" disabled={busy} onPress={() => onRemove(photo.id)} /></View>)}</View>}
   </>;
 }
 function DateRow({ date, today, onChange }: { date: string; today: string; onChange: (date: string) => void }) {
   const previous = shiftFinanceDate(date, -1, today); const next = shiftFinanceDate(date, 1, today);
-  return <View style={ui.rowBetween}><Btn secondary label="‹ วันก่อน" disabled={!previous} onPress={() => previous && onChange(previous)} /><Text style={ui.bold}>{date === today ? `วันนี้ ${dateTh(date)}` : dateTh(date)}</Text><Btn secondary label="วันถัดไป ›" disabled={!next} onPress={() => next && onChange(next)} /></View>;
+  return <View style={ui.rowBetween}><Btn outline label="‹ วันก่อน" disabled={!previous} onPress={() => previous && onChange(previous)} /><Text style={ui.bold}>{date === today ? `วันนี้ ${dateTh(date)}` : dateTh(date)}</Text><Btn outline label="วันถัดไป ›" disabled={!next} onPress={() => next && onChange(next)} /></View>;
 }
 
 /** รายรับรายจ่าย + รูปใบเสร็จ — กติกาเดียวกับ /accounting และ /purchase-bills บนเว็บ (เซิร์ฟเวอร์ตรวจสิทธิ์และค่าเช่าทุกครั้ง) */
@@ -62,7 +62,7 @@ export function Finance({ request, busy, perform }: Props) {
     await load().catch(() => undefined);
   });
 
-  if (!data || !date) return <View style={{ gap: 14 }}><Text style={ui.title}>รายรับรายจ่าย</Text>{message ? <><Text accessibilityRole="alert" style={ui.error}>{message.text}</Text><Btn secondary label="ลองใหม่" disabled={busy} onPress={() => void act(async () => { await load(); })} /></> : <Text style={ui.muted}>กำลังโหลด…</Text>}</View>;
+  if (!data || !date) return <View style={{ gap: 14 }}><Text style={ui.title}>รายรับรายจ่าย</Text>{message ? <><Text accessibilityRole="alert" style={ui.error}>{message.text}</Text><Btn outline label="ลองใหม่" disabled={busy} onPress={() => void act(async () => { await load(); })} /></> : <Text style={ui.muted}>กำลังโหลด…</Text>}</View>;
 
   const reset = () => { requestId.current = Crypto.randomUUID(); setAmount(''); setCategoryId(null); setNote(''); setPhotos([]); };
   const resetBill = () => { uploaded.current.clear(); setLines([emptyBillLine(Crypto.randomUUID())]); setPicking(null); setSupplier(''); setBillNo(''); setNote(''); setPhotos([]); };
@@ -132,13 +132,13 @@ export function Finance({ request, busy, perform }: Props) {
         <Choices items={(['cash', 'transfer'] as const).map(id => ({ id, label: PAY_LABEL[id] }))} value={pay} onChange={setPay} disabled={busy} />
         <TextInput accessibilityLabel="หมายเหตุ" placeholder="หมายเหตุ (ไม่บังคับ)" placeholderTextColor={theme.muted} maxLength={200} value={note} onChangeText={setNote} style={ui.input} />
         {data.photos ? <Photos photos={photos} busy={busy} onAdd={source => void addPhoto(source)} onRemove={id => setPhotos(all => all.filter(photo => photo.id !== id))} /> : <Text style={ui.small}>ระบบเก็บรูปของรายการทั่วไปยังไม่เปิดใช้</Text>}
-        <View style={ui.actions}><Btn label={mode === 'income' ? 'บันทึกรายรับ' : 'บันทึกรายจ่าย'} disabled={busy} onPress={save} /><Btn secondary label="ล้างฟอร์ม" disabled={busy} onPress={reset} /></View>
+        <View style={ui.actions}><Btn label={mode === 'income' ? 'บันทึกรายรับ' : 'บันทึกรายจ่าย'} disabled={busy} onPress={save} /><Btn outline label="ล้างฟอร์ม" disabled={busy} onPress={reset} /></View>
       </> : !options ? <Text style={ui.muted}>กำลังโหลด…</Text> : <>
         <TextInput accessibilityLabel="ร้านที่ซื้อ" placeholder="ร้านที่ซื้อ" placeholderTextColor={theme.muted} maxLength={120} value={supplier} onChangeText={setSupplier} style={ui.input} />
         <TextInput accessibilityLabel="เลขที่บิล" placeholder="เลขที่บิล (ถ้ามี)" placeholderTextColor={theme.muted} maxLength={60} value={billNo} onChangeText={setBillNo} style={ui.input} />
         <Choices items={(Object.keys(EVIDENCE_LABEL) as BillEvidence[]).map(id => ({ id, label: EVIDENCE_LABEL[id] }))} value={evidence} onChange={setEvidence} disabled={busy} />
         {lines.map((line, index) => { const open = picking?.key === line.key; const chosen = !!(line.ingredientId || line.categoryId); return <View key={line.key} style={st.line}>
-          <View style={ui.rowBetween}><Text style={[ui.bold, { flex: 1 }]}>{index + 1}. {chosen ? line.name : 'ยังไม่ได้เลือกรายการ'}</Text>{chosen && !open && <Btn secondary label="เปลี่ยน" disabled={busy} onPress={() => setPicking({ key: line.key, text: '' })} />}{lines.length > 1 && <Btn secondary danger label="ลบ" disabled={busy} onPress={() => setLines(all => all.filter(item => item.key !== line.key))} />}</View>
+          <View style={ui.rowBetween}><Text style={[ui.bold, { flex: 1 }]}>{index + 1}. {chosen ? line.name : 'ยังไม่ได้เลือกรายการ'}</Text>{chosen && !open && <Btn outline label="เปลี่ยน" disabled={busy} onPress={() => setPicking({ key: line.key, text: '' })} />}{lines.length > 1 && <Btn outline danger label="ลบ" disabled={busy} onPress={() => setLines(all => all.filter(item => item.key !== line.key))} />}</View>
           {(open || !chosen) && <><TextInput accessibilityLabel={`ค้นหารายการที่ ${index + 1}`} placeholder="ค้นหาวัตถุดิบหรือหมวดค่าใช้จ่าย" placeholderTextColor={theme.muted} value={open ? picking.text : ''} onChangeText={text => setPicking({ key: line.key, text })} style={ui.input} />
             {open && <Choices items={searchTargets(options, picking.text).map(target => ({ id: `${target.kind}:${target.id}`, label: target.name }))} value={null} onChange={id => { const target = searchTargets(options, picking.text).find(item => `${item.kind}:${item.id}` === id); if (!target) return; editLine(line.key, { ingredientId: target.kind === 'ingredient' ? target.id : null, categoryId: target.kind === 'category' ? target.id : null, name: target.name, unit: target.unit, packSize: '1' }); setPicking(null); }} />}</>}
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -148,7 +148,7 @@ export function Finance({ request, busy, perform }: Props) {
           </View>
           {!!line.ingredientId && <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}><Text style={ui.text}>1 {line.unit || 'หน่วยบนบิล'} =</Text><TextInput accessibilityLabel={`ขนาดบรรจุ รายการที่ ${index + 1}`} keyboardType="decimal-pad" maxLength={10} value={line.packSize} onChangeText={packSize => editLine(line.key, { packSize })} style={[ui.input, { width: 90 }]} /><Text style={ui.text}>{options.ingredients.find(item => item.id === line.ingredientId)?.unit || 'หน่วยซื้อ'}</Text></View>}
         </View>; })}
-        <Btn secondary label="＋ เพิ่มรายการ" disabled={busy || lines.length >= 50} onPress={() => setLines(all => [...all, emptyBillLine(Crypto.randomUUID())])} />
+        <Btn outline label="＋ เพิ่มรายการ" disabled={busy || lines.length >= 50} onPress={() => setLines(all => [...all, emptyBillLine(Crypto.randomUUID())])} />
         <Text style={ui.section}>รวม {money(total)}</Text>
         <Choices items={(['cash', 'transfer', 'unpaid'] as const).map(id => ({ id, label: PAY_LABEL[id] }))} value={billPay} onChange={setBillPay} disabled={busy} />
         <TextInput accessibilityLabel="หมายเหตุบิล" placeholder="หมายเหตุ (ไม่บังคับ)" placeholderTextColor={theme.muted} maxLength={200} value={note} onChangeText={setNote} style={ui.input} />
@@ -165,7 +165,7 @@ export function Finance({ request, busy, perform }: Props) {
       {!data.entries.length && <Text style={ui.muted}>ยังไม่มีรายการ</Text>}
       {data.entries.map(entry => <View key={entry.id} style={st.row}>
         <View style={{ flex: 1, minWidth: 0 }}><Text style={ui.bold}>{entry.categoryName}</Text><Text style={ui.small}>{dateTh(entry.date)} · {PAY_LABEL[entry.paymentMethod]}{entry.note ? ` · ${entry.note}` : ''}</Text>
-          <View style={ui.actions}>{entry.photos > 0 && <Btn secondary label={viewer?.id === entry.id ? 'ซ่อนรูป' : `ดูรูป (${entry.photos})`} disabled={busy} onPress={() => view(entry)} />}{data.photos && data.canRecord && entry.mine && entry.photos < MAX_FINANCE_PHOTOS && <Btn secondary label="แนบรูป" disabled={busy} onPress={() => attach(entry)} />}</View>
+          <View style={ui.actions}>{entry.photos > 0 && <Btn outline label={viewer?.id === entry.id ? 'ซ่อนรูป' : `ดูรูป (${entry.photos})`} disabled={busy} onPress={() => view(entry)} />}{data.photos && data.canRecord && entry.mine && entry.photos < MAX_FINANCE_PHOTOS && <Btn outline label="แนบรูป" disabled={busy} onPress={() => attach(entry)} />}</View>
           {viewer?.id === entry.id && viewer.urls.map((url, index) => <Image key={url} accessibilityLabel={`ใบเสร็จรูปที่ ${index + 1}`} source={{ uri: url }} resizeMode="contain" style={st.photo} />)}
         </View>
         <Text style={{ color: entry.type === 'income' ? '#1f7a3d' : theme.danger, fontWeight: '700' }}>{entry.type === 'income' ? '+' : '-'}{money(entry.amountSatang)}</Text>
@@ -175,7 +175,7 @@ export function Finance({ request, busy, perform }: Props) {
 }
 
 const st = StyleSheet.create({
-  choices: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' }, choice: { minHeight: 48, paddingHorizontal: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.soft }, on: { backgroundColor: theme.primary },
+  choices: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' }, choice: { minHeight: 48, paddingHorizontal: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: theme.surface, borderWidth: 2, borderColor: theme.strong }, on: { backgroundColor: theme.strong }, onText: { color: '#fff', fontWeight: '700', fontSize: 15 },
   thumb: { width: 96, height: 96, borderRadius: 10 }, photo: { width: '100%', height: 360, marginTop: 8, borderRadius: 10, backgroundColor: '#f8f4ee' },
   line: { gap: 8, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 10 }, cell: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', gap: 10, borderTopWidth: 1, borderTopColor: theme.border, paddingTop: 10 },
