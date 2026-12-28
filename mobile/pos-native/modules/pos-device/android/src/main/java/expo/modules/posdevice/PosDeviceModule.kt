@@ -119,25 +119,77 @@ class PosDeviceModule : Module() {
 
   private fun raster(uri: String, dots: Int, cut: Boolean): ByteArray {
     val path = Uri.parse(uri).path ?: throw CodedException("ERR_RASTER", "ไม่พบภาพใบพิมพ์", null)
-    val source = BitmapFactory.decodeFile(path) ?: throw CodedException("ERR_RASTER", "เปิดภาพใบพิมพ์ไม่ได้", null)
-    // ขนาดไม่ตรง = ให้ JS จัดการเอง (ย่อภาพด้วยวิธีเดิม)
-    if (source.width != dots || dots < 1 || dots > 832 || source.height > 10_000) { source.recycle(); throw CodedException("ERR_RASTER", "ขนาดภาพใบพิมพ์ไม่ตรง", null) }
-    try { return escPos(source, cut) } finally { source.recycle() }
+    val source = try { if (path.endsWith(".raw")) rawImage(File(path)) else pngImage(path) } catch (error: Exception) { throw CodedException("ERR_RASTER", "เปิดภาพใบพิมพ์ไม่ได้", error) }
+    if (dots < 1 || dots > 832 || source.width < dots || source.height > 40_000) throw CodedException("ERR_RASTER", "ขนาดภาพใบพิมพ์ไม่ตรง", null)
+    val fitted = fit(source, dots)
+    if (fitted.height < 1 || fitted.height > 10_000) throw CodedException("ERR_RASTER", "ใบพิมพ์ยาวเกินไป", null)
+    return escPos(fitted, cut)
   }
 
-  private fun escPos(image: Bitmap, cut: Boolean): ByteArray {
+  /** ภาพขาวเทาบนพื้นขาว อ่านทีละแถว (0 = ดำ 255 = ขาว) */
+  private class Gray(val width: Int, val height: Int, val row: (Int, DoubleArray) -> Unit)
+
+  private fun pngImage(path: String): Gray {
+    val image = BitmapFactory.decodeFile(path) ?: error("decode")
+    val width = image.width; val height = image.height
+    val pixels = IntArray(width * height)
+    try { image.getPixels(pixels, 0, width, 0, 0, width, height) } finally { image.recycle() }
+    return Gray(width, height) { y, out ->
+      for (x in 0 until width) {
+        val p = pixels[y * width + x]
+        out[x] = if (p == Color.WHITE) 255.0 else {
+          val alpha = Color.alpha(p) / 255.0
+          (.299 * Color.red(p) + .587 * Color.green(p) + .114 * Color.blue(p)) * alpha + 255 * (1 - alpha)
+        }
+      }
+    }
+  }
+
+  /** ไฟล์ raw ของ react-native-view-shot: "กว้าง:สูง|" ตามด้วย RGBA (คูณ alpha มาแล้ว) — ไม่ต้องบีบ/คลาย PNG */
+  private fun rawImage(file: File): Gray {
+    check(file.length() <= RAW_MAX_BYTES)
+    val bytes = file.readBytes()
+    val bar = bytes.indexOf('|'.code.toByte()); check(bar in 3..20)
+    val (width, height) = String(bytes, 0, bar, Charsets.US_ASCII).split(":").map { it.toInt() }
+    val from = bar + 1
+    check(width > 0 && height > 0 && bytes.size.toLong() - from == width.toLong() * height * 4)
+    return Gray(width, height) { y, out ->
+      var at = from + y * width * 4
+      for (x in 0 until width) {
+        val r = bytes[at].toInt() and 255; val g = bytes[at + 1].toInt() and 255; val b = bytes[at + 2].toInt() and 255; val a = bytes[at + 3].toInt() and 255
+        out[x] = .299 * r + .587 * g + .114 * b + (255 - a)
+        at += 4
+      }
+    }
+  }
+
+  /** จอความหนาแน่นไม่ใช่ 1 ได้ภาพกว้างกว่ากระดาษ: เฉลี่ยพื้นที่ลงมา ผลเดียวกับ fitToPrinterWidth ใน raster.ts */
+  private fun fit(source: Gray, dots: Int): Gray {
+    if (source.width == dots) return source
+    val ratio = source.width.toDouble() / dots
+    val outHeight = maxOf(1, Math.round(source.height / ratio).toInt())
+    val yRatio = source.height.toDouble() / outHeight
+    val left = IntArray(dots) { Math.floor(it * ratio).toInt() }
+    val right = IntArray(dots) { maxOf(left[it] + 1, minOf(source.width, Math.floor((it + 1) * ratio).toInt())) }
+    val line = DoubleArray(source.width)
+    return Gray(dots, outHeight) { oy, out ->
+      val y0 = Math.floor(oy * yRatio).toInt(); val y1 = maxOf(y0 + 1, minOf(source.height, Math.floor((oy + 1) * yRatio).toInt()))
+      java.util.Arrays.fill(out, 0, dots, 0.0)
+      for (y in y0 until y1) { source.row(y, line); for (x in 0 until dots) for (sx in left[x] until right[x]) out[x] += line[sx] }
+      for (x in 0 until dots) out[x] = Math.round(out[x] / ((y1 - y0) * (right[x] - left[x]))).toDouble()
+    }
+  }
+
+  private fun escPos(image: Gray, cut: Boolean): ByteArray {
     val width = image.width; val height = image.height
     val stride = (width + 7) / 8
     val rows = ByteArray(stride * height)
     val blank = BooleanArray(height) { true }
-    val line = IntArray(width)
+    val line = DoubleArray(width)
     for (y in 0 until height) {
-      image.getPixels(line, 0, width, 0, y, width, 1)
+      image.row(y, line)
       for (x in 0 until width) {
-        val p = line[x]
-        val alpha = Color.alpha(p) / 255.0
-        val gray = .299 * Color.red(p) + .587 * Color.green(p) + .114 * Color.blue(p)
-        if (gray * alpha + 255 * (1 - alpha) < INK_BELOW) {
+        if (line[x] < INK_BELOW) {
           val at = y * stride + x / 8
           rows[at] = (rows[at].toInt() or (128 shr (x % 8))).toByte()
           blank[y] = false
@@ -184,6 +236,7 @@ class PosDeviceModule : Module() {
     const val THUMB_SIDE = 400
     const val THUMB_MAX_FILES = 600
     const val THUMB_MAX_BYTES = 15_000_000
+    const val RAW_MAX_BYTES = 64_000_000L
     const val INK_BELOW = 160.0
     const val INLINE_WHITE_MAX_DOTS = 96
     const val CUT_MARGIN_DOTS = 24

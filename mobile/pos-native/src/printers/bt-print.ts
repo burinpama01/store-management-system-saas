@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import type { View } from 'react-native';
+import { printStep } from '../domain/print-timing';
 import { runPrintJob } from '../domain/printing';
 import type { SavedBtPrinter } from '../domain/bt-printer';
 import { isSunmiPrinter } from '../domain/sunmi-printer';
@@ -14,9 +15,9 @@ export async function printViewToBluetooth(view: RefObject<View | null>, printer
   const { getSharedBlePrinter } = await import('./ble');
   const driver = getSharedBlePrinter();
   // Connect first: fail fast when the printer is off, before rendering the image.
-  await driver.ensure(printer.id);
+  await printStep('connect', () => driver.ensure(printer.id));
   // Most 58/80 mm Bluetooth printers have no cutter; feed paper instead.
   const bytes = await captureRaster(view, printer.dots, false);
   if (beforeSend) await beforeSend();
-  return runPrintJob(() => driver.print(bytes, printer.dots));
+  return runPrintJob(() => printStep('print', () => driver.print(bytes, printer.dots)));
 }
