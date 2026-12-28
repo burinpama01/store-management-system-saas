@@ -16,7 +16,8 @@ it('gates every entry point of disabled features behind FEATURES', () => {
   expect(app).toContain("{FEATURES.delivery && tab === 'delivery' &&");
   expect(app).toContain("{FEATURES.delivery && <EntryButton secondary label=\"ออเดอร์เดลิเวอรี\"");
   expect(app).toContain("{FEATURES.ai && sheet === 'ai' &&");
-  expect(app.match(/\{FEATURES\.ai && <Button/g)).toHaveLength(2);
+  expect(app.match(/\{FEATURES\.ai && <Button/g)).toHaveLength(1);
+  expect(app).toContain('moreSections(parity, { demo: isDemo, ai: FEATURES.ai })');
   expect(app).toContain('{FEATURES.demoMode && <><EntryButton secondary label="ลองหน้าขายแบบสาธิต"');
   expect(app).toContain('{FEATURES.serverOverride && <><Pressable');
   expect(app).toContain('{FEATURES.bluetoothPrinter && <React.Suspense');

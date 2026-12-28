@@ -11,10 +11,10 @@ import type { NativeAppUpdate } from "./parity-contracts";
  * — **ลำดับห้ามสลับ: อัปโหลด APK ก่อน แล้วค่อยขึ้นเลขนี้** ไม่งั้นเครื่องถูกชวนไปโหลดไฟล์รุ่นเก่า
  * 0 = ยังไม่มี APK ให้โหลด ⇒ ไม่มีใครถูกชวน
  */
-export const ANDROID_POS_LATEST_BUILD = 36;
+export const ANDROID_POS_LATEST_BUILD = 37;
 export const ANDROID_POS_MIN_BUILD = 0;
 export const ANDROID_POS_VERSION_NAME = "1.1.0";
-export const ANDROID_POS_NOTES = "การ์ดเด้งเมื่อมีออเดอร์ออนไลน์, บันทึกรายรับรายจ่ายพร้อมถ่ายรูปใบเสร็จ, หน้าขายเห็นรายการในบิลมากขึ้น, จอลูกค้าเต็มจอ และเตรียมพิมพ์ใบเสร็จเร็วขึ้น";
+export const ANDROID_POS_NOTES = "พิมพ์ใบเสร็จเร็วขึ้น, เปลี่ยนวิธีชำระได้ระหว่างรอ Beam, หน้าเพิ่มเติมแยกหมวด, การ์ดเลือกตัวเลือกสินค้าพอดีจอ และปุ่มหน้ารายรับรายจ่ายชัดขึ้น";
 /** ลิงก์ดาวน์โหลดสาธารณะ (https) — redirect ไปไฟล์ APK ใน Supabase storage */
 export const ANDROID_POS_UPDATE_URL = "https://store-os-manage.vercel.app/download/android-pos";
 /** ชื่อไฟล์ใน bucket `app` */

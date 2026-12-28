@@ -31,3 +31,5 @@ export function beamCardState(pending:PendingPayment,o:{busy:boolean;demo:boolea
  if(o.demo||qr.status==='PROCESSING')return 'waiting';
  return !qr.imageUri||o.imageFailed||(!!qr.expiresAt&&Date.parse(qr.expiresAt)<=o.now)?'unusable':'waiting';
 }
+/** หน้าต่างยืนยันอาจเปิดค้างจนระบบรับเงินและปิดบิลไปแล้ว — ตรวจอีกครั้งตอนกดยืนยัน */
+export const canChangeBeamMethod=(pending:PendingPayment|null)=>!!pending&&isBeamPending(pending)&&beamCardState(pending,{busy:false,demo:false,imageFailed:false,now:Date.now()})!=='locked';

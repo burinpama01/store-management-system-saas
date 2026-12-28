@@ -56,6 +56,6 @@ describe('เครื่องเล่นเพลง', () => {
     expect(view.match(/<WebView /g)).toHaveLength(1); expect(view).toContain("next === 'background'"); expect(view).toContain('activateKeepAwakeAsync');
     expect(app.match(/<MusicPlayer /g)).toHaveLength(1); expect(app).toContain("open={tab === 'music'}"); expect(app).toContain('{parity?.music && !isDemo && session && <MusicPlayer');
     expect(app).not.toContain("tab === 'music' && parity?.music");
-    expect(app.match(/parity\?\.music && !isDemo && <(Entry)?Button /g)).toHaveLength(2);
+    expect(app.match(/parity\?\.music && !isDemo && <(Entry)?Button /g)).toHaveLength(1); expect(read('../src/domain/more-menu.ts')).toContain("[real('music'), { id: 'music'");
   });
 });

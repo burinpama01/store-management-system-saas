@@ -5,7 +5,9 @@ import type { NativeReceiptHeader } from '../../../../src/modules/native-pos/par
 import { receiptLogoSize } from '../domain/receipt-logo';
 import { receiptLineView } from '../domain/receipt-lines';
 
-const money = (n: number) => `฿${(n / 100).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** ผลเดียวกับ toLocaleString('th-TH') แต่ไม่สร้างตัวจัดรูปแบบใหม่ทุกช่อง (ช้าบนเครื่อง POS) */
+export const paperMoney = (n: number) => { const [whole, part] = (Math.abs(n) / 100).toFixed(2).split('.'); return `฿${n < 0 ? '-' : ''}${whole.replace(/\B(?=(\d{3})+$)/g, ',')}.${part}`; };
+const money = paperMoney;
 /**
  * Vertical room per paper line. Build 29 printed lines touching even with lineHeight 1.7, so the
  * paper no longer relies on lineHeight alone: every line also sits in a padded box (layout space is
