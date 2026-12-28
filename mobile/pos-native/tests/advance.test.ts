@@ -33,7 +33,7 @@ describe('เบิกเงินบนแอป', () => {
   it('หน้าและปุ่มแสดงเฉพาะร้านที่เซิร์ฟเวอร์บอกว่าเปิดให้เบิก', () => {
     const app = read('../App.tsx');
     expect(app).toContain("{tab === 'advance' && parity?.advance && !isDemo && <MyAdvance");
-    expect(app.match(/parity\?\.advance && !isDemo && <(Entry)?Button secondary label="เบิกเงิน"/g)).toHaveLength(2);
+    expect(app.match(/parity\?\.advance && !isDemo && <(Entry)?Button secondary label="เบิกเงิน"/g)).toHaveLength(1); expect(read('../src/domain/more-menu.ts')).toContain("[real('advance'), { id: 'advance'");
     expect(app).toMatch(/MORE_TABS = \[.*'advance'/);
   });
 });

@@ -63,7 +63,9 @@ describe('รออนุมัติ', () => {
     expect(app).toContain("{tab === 'approvals' && parity?.approvals && !isDemo && <Approvals");
     expect(app).toContain("{tab === 'leave' && parity?.leave && !isDemo && <MyLeave");
     expect(app).toContain('if (!parity?.approvals || isDemo || !session || !boot?.store) return;');
-    expect(app.match(/parity\?\.approvals && !isDemo && <View><(Entry)?Button secondary label="รออนุมัติ"/g)).toHaveLength(2);
+    expect(app.match(/parity\?\.approvals && !isDemo && <View><(Entry)?Button secondary label="รออนุมัติ"/g)).toHaveLength(1);
+    // หน้าเพิ่มเติม: สิทธิ์และจุดแดงอยู่ใน MoreMenu
+    expect(read('../src/domain/more-menu.ts')).toContain("[real('approvals'), { id: 'approvals'"); expect(read('../src/MoreMenu.tsx')).toContain("{item.id === 'approvals' && <Badge corner count={pendingApprovals} />}");
     expect(app).toContain("{id === 'more' && <Badge corner count={pendingApprovals} />}");
   });
   it('คำขอของตัวเองไม่มีปุ่มปฏิเสธ/ยืนยัน', () => {
