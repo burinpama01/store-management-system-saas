@@ -1,4 +1,5 @@
 import { checkedUpdate, versionLabel } from '../src/domain/app-update';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cashGateFrom } from '../src/domain/cash-gate';
 import { localDay, parseBuild, platformUpdate, updatePrompt } from '../src/domain/app-update';
@@ -54,6 +55,13 @@ describe('platformUpdate', () => {
   });
   it('Android เทียบ versionCode กับ appUpdateAndroid', () => {
     expect(platformUpdate('android', { appUpdate: ios, appUpdateAndroid: android }, { android: { versionCode: 30 } })).toEqual({ installed: 30, info: android });
+  });
+  it('Android จริงส่ง platform.android ว่าง → อ่านเลขรุ่นจาก app.json ที่ฝังใน APK (บั๊กรุ่น 33-35)', () => {
+    const app = JSON.parse(readFileSync(new URL('../app.json', import.meta.url), 'utf8')).expo;
+    const service = readFileSync(new URL('../node_modules/expo-constants/android/src/main/java/expo/modules/constants/ConstantsService.kt', import.meta.url), 'utf8');
+    expect(service).toContain('"android" to emptyMap()');
+    expect(platformUpdate('android', { appUpdateAndroid: android }, { android: {} }, app).installed).toBe(app.android.versionCode);
+    for (const file of ['../App.tsx', '../src/AppVersionCard.tsx']) for (const call of readFileSync(new URL(file, import.meta.url), 'utf8').match(/platformUpdate\(Platform\.OS[^;]*/g)!) expect(call).toContain('Constants.platform, Constants.expoConfig)');
   });
   it('เซิร์ฟเวอร์รุ่นเก่า (ไม่มี appUpdateAndroid) = Android ไม่ชวน ไม่ใช้ลิงก์ App Store', () => {
     expect(platformUpdate('android', { appUpdate: ios }, { android: { versionCode: 30 } }).info).toBeNull();

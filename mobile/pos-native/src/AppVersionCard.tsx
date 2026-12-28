@@ -10,10 +10,10 @@ export function AppVersionCard({ load }: { load?: () => Promise<NativeParityConf
   const alive = useRef(true); const lock = useRef(false);
   const [busy, setBusy] = useState(false); const [result, setResult] = useState<{ text: string; url: string | null } | null>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const installed = platformUpdate(Platform.OS, null, Constants.platform).installed;
+  const installed = platformUpdate(Platform.OS, null, Constants.platform, Constants.expoConfig).installed;
   async function check() {
     if (!load || lock.current) return; lock.current = true; setBusy(true); setResult(null);
-    try { const { info } = platformUpdate(Platform.OS, await load(), Constants.platform); if (alive.current) setResult(checkedUpdate(installed, info)); }
+    try { const { info } = platformUpdate(Platform.OS, await load(), Constants.platform, Constants.expoConfig); if (alive.current) setResult(checkedUpdate(installed, info)); }
     catch (error) { if (alive.current) setResult({ text: error instanceof Error ? error.message : 'เช็กอัปเดตไม่สำเร็จ', url: null }); }
     finally { lock.current = false; if (alive.current) setBusy(false); }
   }

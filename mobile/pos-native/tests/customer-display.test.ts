@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { billSummary } from '../src/domain/discount';
 import { qrRetryMs } from '../src/domain/qr-retry';
 import { displayCustomerName, displayStatus, nativeDisplaySnapshot, DISPLAY_PAID_FLASH_MS, keepPendingDisplayPayment, displayQrFor } from '../src/domain/customer-display';
 
@@ -31,6 +33,19 @@ it('shows the PromptPay QR only while paying and only when it matches the total'
   expect(nativeDisplaySnapshot({ lines, totalSatang: 27000, status: 'checkout', qr }).payment?.imageUri).toBe(qr.imageUri);
   expect(nativeDisplaySnapshot({ lines, totalSatang: 26000, status: 'checkout', qr }).payment).toBeUndefined();
   expect(nativeDisplaySnapshot({ lines, totalSatang: 27000, status: 'scanning', qr }).payment).toBeUndefined();
+});
+
+it('the second screen shows the discounted total as soon as the discount is pressed, before the server quote', () => {
+  const bill = billSummary(27000, { manualDiscountSatang: 5000 }, null);
+  const snap = nativeDisplaySnapshot({ lines, totalSatang: bill.totalSatang, status: 'scanning' });
+  expect([snap.subtotal, snap.discount, snap.total]).toEqual([270, 50, 220]);
+  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
+  expect(app).toContain('const displayTotal = pending ? total : summary.totalSatang;'); expect(app).toContain('? paidTotal : displayTotal, status');
+});
+
+it('shows the whole ad (never cropped) over a blurred fill', () => {
+  const screen = readFileSync(new URL('../src/customer-display/CustomerDisplayScreen.tsx', import.meta.url), 'utf8');
+  expect(screen).toContain('accessibilityLabel="โฆษณาร้าน" source={{ uri: slide.url }} resizeMode="contain"'); expect(screen).toContain('blurRadius={24}');
 });
 
 it('never shows the previous bill on the idle or thank-you screen', () => {

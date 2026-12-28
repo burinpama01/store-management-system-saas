@@ -31,7 +31,8 @@ export function saleLayout(width: number, fontScale = 1, measuredCatalogWidth?: 
   const rail = (width >= 820 || (compact && width >= 600)) && readable;
   const wide = rail && (width >= 1024 || compact);
   const sidebarWidth = compact ? 72 : 88;
-  const cartWidth = width < 820 ? 260 : compact ? 280 : width < 1180 ? 320 : 350;
+  // เครื่อง POS จอกว้าง (SUNMI T2) บิลได้พื้นที่ราวหนึ่งในสาม · จอแคบกว่านั้นคงที่ให้เมนู
+  const cartWidth = width < 820 ? 260 : compact ? 280 : width < 1180 ? 320 : Math.round(Math.min(460, Math.max(380, width * 0.33)));
   // Measured width is capped at the room actually left: on iPad a too-wide first measurement made the
   // fixed-width cards hold the catalog open and squeeze the order panel (iPad Air 4, build 30).
   const available = width - (rail ? sidebarWidth : 0) - (wide ? cartWidth : 0) - 32;

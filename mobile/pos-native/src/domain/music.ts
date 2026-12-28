@@ -2,15 +2,35 @@
 export const MUSIC_POLL_MS = 10_000;
 export const MUSIC_ERROR_SKIP_MS = 1_200;
 export const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
-/** YouTube กำหนดให้เครื่องเล่นมองเห็นได้และไม่เล็กกว่า 200×200 */
-export const MINI_WIDTH = 240;
-export const MINI_VIDEO_HEIGHT = 200;
-/** แถบปุ่มใต้วิดีโอของเครื่องเล่นลอย */
-export const MINI_BAR_HEIGHT = 48;
+/**
+ * แถบเพลงบนหัวจอ: ตัวเครื่องเล่นยังวาดที่ 356×200 (YouTube กำหนดไม่ต่ำกว่า 200×200) แล้วย่อภาพลงให้พอดีแถบ
+ * วิดีโอยังมองเห็นอยู่เสมอ ไม่ซ่อนและไม่เล่นเฉพาะเสียง
+ */
+export const MUSIC_BAR_HEIGHT = 52;
+export const PLAYER_WIDTH = 356;
+export const PLAYER_HEIGHT = 200;
+export const BAR_SCALE = MUSIC_BAR_HEIGHT / PLAYER_HEIGHT;
+export const musicBarWidth = (available: number) => Math.round(Math.min(460, Math.max(320, available * 0.6)));
+/** พื้นที่ข้างบิลแคบกว่านี้ (มือถือแนวนอน) ใส่ชื่อหน้ากับแถบเพลงบรรทัดเดียวกันไม่พอ */
+export const MUSIC_BAR_INLINE_MIN = 440;
+
+export interface SoundState { level: number; max: number; bluetooth: boolean }
+/** สาเหตุที่เพลงเล่นอยู่แต่ไม่ได้ยิน · null = ฝั่งแอปปกติ */
+export function silentReason(sound: SoundState | null, playerMuted: boolean): 'device' | 'player' | null {
+  if (sound && sound.level <= 0) return 'device';
+  return playerMuted ? 'player' : null;
+}
+/** ระดับเสียงถัดไปเมื่อกด − / ＋ (ทีละราว 10%) */
+export function stepVolume(sound: SoundState, direction: 1 | -1): number {
+  return Math.min(sound.max, Math.max(0, sound.level + direction * Math.max(1, Math.round(sound.max / 10))));
+}
+/** ปุ่ม "เปิดเสียง" ตอนเครื่องตั้งไว้ 0: ไปที่ครึ่งหนึ่ง ไม่ให้ดังตกใจ */
+export const audibleLevel = (sound: SoundState) => Math.max(1, Math.round(sound.max / 2));
+export const soundText = (sound: SoundState) => `เสียงเครื่อง ${Math.round((sound.level / Math.max(1, sound.max)) * 100)}% · ออกทาง${sound.bluetooth ? 'ลำโพง Bluetooth' : 'ลำโพงของเครื่อง'}`;
 
 export type PlayerEvent =
   | { type: 'ready' } | { type: 'ended' } | { type: 'error' }
-  | { type: 'playing' | 'paused' | 'tick'; videoId: string; position: number; duration: number };
+  | { type: 'playing' | 'paused' | 'tick'; videoId: string; position: number; duration: number; muted: boolean };
 
 export function parsePlayerEvent(raw: string): PlayerEvent | null {
   try {
@@ -19,7 +39,7 @@ export function parsePlayerEvent(raw: string): PlayerEvent | null {
     if (value.type !== 'playing' && value.type !== 'paused' && value.type !== 'tick') return null;
     if (typeof value.videoId !== 'string' || !VIDEO_ID_RE.test(value.videoId)) return null;
     const position = Number(value.position), duration = Number(value.duration);
-    return { type: value.type, videoId: value.videoId, position: Number.isFinite(position) ? position : 0, duration: Number.isFinite(duration) ? duration : 0 };
+    return { type: value.type, videoId: value.videoId, position: Number.isFinite(position) ? position : 0, duration: Number.isFinite(duration) ? duration : 0, muted: value.muted === true };
   } catch { return null; }
 }
 
@@ -63,7 +83,7 @@ export function allowedPlayerUrl(url: string, base: string, topFrame = true): bo
 }
 
 /** คำสั่งไปหน้าเครื่องเล่น — ค่าที่ส่งผ่าน JSON.stringify และตรวจรหัสวิดีโอก่อนเสมอ */
-export function playerCommand(command: 'load' | 'play' | 'pause', videoId?: string): string {
+export function playerCommand(command: 'load' | 'play' | 'pause' | 'unmute', videoId?: string): string {
   if (command === 'load' && (!videoId || !VIDEO_ID_RE.test(videoId))) throw new Error('รหัสวิดีโอไม่ถูกต้อง');
   return `window.storeosMusic&&window.storeosMusic(${JSON.stringify(command)},${JSON.stringify(videoId ?? null)});true;`;
 }
@@ -72,8 +92,9 @@ export function playerHtml(base: string): string {
   return `<!doctype html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><style>html,body,#p{margin:0;width:100%;height:100%;background:#000;overflow:hidden}iframe{border:0}</style></head><body><div id="p"></div><script>
 (function(){
 var player=null,send=function(m){window.ReactNativeWebView.postMessage(JSON.stringify(m));};
-function at(type){try{var d=player.getVideoData()||{};send({type:type,videoId:d.video_id||'',position:player.getCurrentTime()||0,duration:player.getDuration()||0});}catch(e){}}
-window.storeosMusic=function(c,id){if(!player)return;if(c==='load')player.loadVideoById(id);else if(c==='play')player.playVideo();else player.pauseVideo();};
+function at(type){try{var d=player.getVideoData()||{};send({type:type,videoId:d.video_id||'',position:player.getCurrentTime()||0,duration:player.getDuration()||0,muted:!!(player.isMuted&&player.isMuted())||player.getVolume()===0});}catch(e){}}
+function loud(){player.unMute();player.setVolume(100);}
+window.storeosMusic=function(c,id){if(!player)return;if(c==='load'){loud();player.loadVideoById(id);}else if(c==='play')player.playVideo();else if(c==='unmute'){loud();at('tick');}else player.pauseVideo();};
 window.onYouTubeIframeAPIReady=function(){player=new YT.Player('p',{width:'100%',height:'100%',playerVars:{autoplay:1,controls:1,rel:0,playsinline:1,fs:0,origin:${JSON.stringify(base)}},events:{
 onReady:function(){send({type:'ready'});},
 onStateChange:function(e){if(e.data===0)send({type:'ended'});else if(e.data===1)at('playing');else if(e.data===2)at('paused');},

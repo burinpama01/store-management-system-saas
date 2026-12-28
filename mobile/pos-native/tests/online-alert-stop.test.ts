@@ -19,6 +19,7 @@ vi.mock('react-native', () => ({ AppState: { currentState: 'active', addEventLis
 vi.mock('expo-audio', () => ({ createAudioPlayer: () => h.sound, setAudioModeAsync: async () => undefined }));
 vi.mock('../src/ParityUi', () => ({ Btn: 'Btn', ui: {} }));
 vi.mock('../src/theme', () => ({ theme: {} }));
+vi.mock('../src/OnlineOrderCard', () => ({ OnlineOrderCard: 'OnlineOrderCard' }));
 
 // Metro แปลง require(mp3) เป็นเลข asset — ใน node ให้คืนค่าแทน
 await vi.hoisted(async () => { const { Module } = await import('node:module'); (Module as any)._extensions['.mp3'] = (mod: any) => { mod.exports = 1; }; });

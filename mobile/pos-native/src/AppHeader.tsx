@@ -6,8 +6,8 @@ import { theme } from './theme';
  * หัวหน้าจอบรรทัดเดียวทุกขนาดจอ: "ขายสินค้า · ชื่อร้าน" (ชื่อยาวตัดท้ายด้วย …)
  * ร้านจริง = จุดสีเล็กๆ · โหมดสาธิต = คงป้ายข้อความไว้ ให้รู้ว่าไม่ใช่การขายจริง
  */
-export function AppHeader({ title, storeName, demo, compact }: { title: string; storeName?: string; demo: boolean; compact: boolean }) {
-  return <View style={[st.header, compact && st.headerCompact]}>
+export function AppHeader({ title, storeName, demo, compact, reserve }: { title: string; storeName?: string; demo: boolean; compact: boolean; /** ที่ว่างด้านขวาสำหรับแถบเพลง */ reserve?: { width: number; height: number } }) {
+  return <View style={[st.header, compact && st.headerCompact, reserve && { paddingRight: reserve.width + 16, minHeight: reserve.height + 8 }]}>
     {!demo && <View accessible accessibilityLabel="ข้อมูลร้านโหลดแล้ว" style={[st.dot, { backgroundColor: theme.success }]} />}
     <Text accessibilityRole="header" numberOfLines={1} style={[st.title, compact && st.titleCompact]}>{storeName ? `${title} · ${storeName}` : title}</Text>
     {demo && <View style={[st.badge, compact && st.badgeCompact]}><View style={[st.dot, { backgroundColor: theme.warning }]} /><Text style={st.badgeText}>โหมดสาธิต</Text></View>}

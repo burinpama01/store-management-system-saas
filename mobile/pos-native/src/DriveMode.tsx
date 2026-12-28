@@ -6,6 +6,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import type { NativeRiderJob, NativeRiderRoute } from '../../../src/modules/native-pos/parity-contracts';
 import { DriveMap } from './DriveMap';
 import { POOR_GPS_M, decodePolyline, driveHeading, driveRemaining, formatDistanceTh, initialTrack, maneuverIcon, resetForRoute, trackDrive, type DriveRoute, type Fix, type LatLng } from './domain/drive';
+import { riderPaymentBadge } from './domain/rider';
 import { money } from './ParityUi';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
@@ -25,6 +26,7 @@ export function DriveMode({ job, request, onClose, onComplete }: Props) {
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [compass, setCompass] = useState<number | null>(null);
   const [follow, setFollow] = useState(true);
+  const payment = riderPaymentBadge(job, money);
   const [track, setTrack] = useState(initialTrack);
   const alive = useRef(true);
   const routing = useRef(false);
@@ -125,7 +127,8 @@ export function DriveMode({ job, request, onClose, onComplete }: Props) {
           <Text style={styles.eta}>{etaClock ? `ถึง ${etaClock}` : '—'}</Text>
           <Text style={styles.eta}>{remainingM !== null ? formatDistanceTh(remainingM) : '—'}{etaMin !== null ? ` · ${etaMin} นาที` : ''}</Text>
         </View>
-        <Text style={styles.job} numberOfLines={1}><Text style={{ fontWeight: '700' }}>{job.code}</Text> {job.customerName}{job.paymentMethod === 'cod' ? ` · เก็บ ${money(job.totalSatang)}` : ''}</Text>
+        <Text style={styles.job} numberOfLines={1}><Text style={{ fontWeight: '700' }}>{job.code}</Text> {job.customerName}</Text>
+        <Text style={{ backgroundColor: payment.background, color: payment.color, padding: 10, borderRadius: 10, overflow: 'hidden', textAlign: 'center', fontSize: 17, fontWeight: '700' }}>{payment.text}</Text>
         <View style={styles.row}>
           <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(`tel:${job.customerPhone.replace(/[^0-9+]/g, '')}`)} style={[styles.button, styles.light]}><Text style={styles.lightText}>โทร</Text></Pressable>
           {job.navUrl && <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(job.navUrl!)} style={[styles.button, styles.light]}><Text style={styles.lightText}>แอป Google Maps</Text></Pressable>}
@@ -136,7 +139,7 @@ export function DriveMode({ job, request, onClose, onComplete }: Props) {
       {track.arrived && <View accessibilityRole="alert" style={styles.sheet}>
         <Text style={styles.sheetTitle}>ถึงแล้ว — {job.code}</Text>
         {job.address ? <Text style={styles.job}>{job.address}</Text> : null}
-        {job.paymentMethod === 'cod' && <Text style={styles.collect}>เก็บเงิน {money(job.totalSatang)}</Text>}
+        <Text style={{ backgroundColor: payment.background, color: payment.color, padding: 10, borderRadius: 10, overflow: 'hidden', textAlign: 'center', fontSize: 21, fontWeight: '700' }}>{payment.text}</Text>
         <View style={styles.row}>
           <Pressable accessibilityRole="button" onPress={onComplete} style={[styles.button, styles.primary, { flex: 1 }]}><Text style={styles.primaryText}>ส่งสำเร็จ</Text></Pressable>
           <Pressable accessibilityRole="button" onPress={() => updateTrack({ ...trackRef.current, arrived: false, dismissed: true, nearSince: null })} style={[styles.button, styles.light]}><Text style={styles.lightText}>ยังไม่ถึง</Text></Pressable>
@@ -174,5 +177,4 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: '#ea580c' }, primaryText: { color: '#fff', fontWeight: '700', fontSize: 16 },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 18, paddingBottom: 34, gap: 10, shadowColor: '#000', shadowOpacity: .3, shadowRadius: 16, elevation: 12 },
   sheetTitle: { color: '#1c1917', fontSize: 20, fontWeight: '700' },
-  collect: { backgroundColor: '#fffbeb', color: '#78350f', padding: 10, borderRadius: 10, fontSize: 15, fontWeight: '600' },
 });

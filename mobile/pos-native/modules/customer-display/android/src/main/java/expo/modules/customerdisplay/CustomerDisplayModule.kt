@@ -71,7 +71,9 @@ class CustomerDisplayModule : Module() {
     val s = host.createSurface(p.context.createConfigurationContext(config), "CustomerDisplay", Bundle())
     val view = s.view ?: run { try { s.stop(); s.detach() } catch (_: Throwable) {}; return false }
     p.setContentView(view)
-    p.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    p.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
+    // เต็มจอที่สองเสมอ ไม่ขึ้นกับธีมไดอาล็อกของเครื่อง
+    p.window?.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
     p.setOnDismissListener { if (presentation === p) { presentation = null; try { surface?.stop(); surface?.detach() } catch (_: Throwable) {}; surface = null; emitChange() } }
     presentation = p; surface = s
     // เปิดไม่สำเร็จต้องไม่ทิ้ง surface ค้าง (กิน RAM และรอบหน้าจะคิดว่ามีจออยู่)

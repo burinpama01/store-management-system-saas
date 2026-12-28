@@ -102,6 +102,7 @@ export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeNam
       </>}
     </>}
     {mode === 'tickets' && <>
+      {message ? <Text accessibilityRole="alert" style={{color:theme.danger,lineHeight:24,fontWeight:'600'}}>{message}</Text> : null}
       {input('ชื่อบิลพัก',label,setLabel)}
       {cart.parking ? <Text style={{color:theme.muted}}>กำลังตรวจผลพักบิล {cart.parking.label} รายการเดิมยังเก็บไว้บนเครื่อง</Text> : null}
       {button(cart.parking ? 'ตรวจผลพักบิลอีกครั้ง' : 'พักบิลปัจจุบัน', async()=>{await park(label);await refresh();},pending || !!cart.resuming || !!cart.checkoutOperationId || !cart.lines.length)}
@@ -128,6 +129,6 @@ export function PosWorkflow({ mode, request, cart, pending, busy, demo, storeNam
       {orders.filter(order=>order.number.toLowerCase().includes(search.toLowerCase())).map(order=><View key={order.id} style={{backgroundColor:'#fff',padding:20,borderRadius:16,gap:10}}><Text style={{fontSize:18,fontWeight:'600',color:theme.text}}>{order.number}</Text><Text style={{color:theme.muted}}>{order.status} · {money(order.totalSatang)}</Text><View style={{flexDirection:'row',gap:10}}>{order.status==='paid'?<Pressable accessibilityRole="button" accessibilityLabel={'พิมพ์ใบเสร็จ '+order.number} disabled={!!prints[order.id]?.busy} onPress={()=>printReceipt(order.id)} style={{flex:1,minHeight:48,padding:15,borderRadius:12,alignItems:'center',backgroundColor:theme.primary,opacity:prints[order.id]?.busy?.45:1}}><Text style={{color:'#fff',fontWeight:'600'}}>{prints[order.id]?.busy?'กำลังพิมพ์…':'พิมพ์'}</Text></Pressable>:null}<View style={{flex:1}}>{button('ดูบิล '+order.number,async()=>{const result=await request<{order:NativeOrderDetail}>(`order-detail?id=${encodeURIComponent(order.id)}`);if(alive.current)setDetail(result.order);},false,true)}</View></View>{prints[order.id]?.message?<Text accessibilityRole="alert" style={{color:prints[order.id].busy||prints[order.id].ok?theme.muted:theme.danger,lineHeight:22}}>{prints[order.id].message}</Text>:null}</View>)}
       {!orders.length && !loading ? <Text style={{color:theme.muted}}>ไม่มีบิลในช่วงวันที่นี้</Text> : null}
     </>}
-    {message ? <Text accessibilityRole="alert" style={{color:theme.danger,lineHeight:24}}>{message}</Text> : null}
+    {message && mode !== 'tickets' ? <Text accessibilityRole="alert" style={{color:theme.danger,lineHeight:24}}>{message}</Text> : null}
   </View>;
 }
