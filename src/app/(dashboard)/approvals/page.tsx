@@ -1,3 +1,6 @@
+import { listFinanceBackdates } from "@/modules/accounting/backdate-requests";
+import { canApproveFinanceBackdate } from "@/modules/accounting/backdate-policy";
+import { FinanceBackdatePanel } from "../accounting/FinanceBackdatePanel";
 import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getAdvancedPayrollAccess } from "@/modules/hr/advanced/store-payroll";
@@ -21,7 +24,10 @@ export default async function ApprovalsPage() {
     viewerUserId: user.id,
     advancesEnabled,
   });
-  return (
+  const canApproveFinance = canApproveFinanceBackdate(ctx.role,resolved.can("cashflow.manage"));
+  const finance = canApproveFinance ? await listFinanceBackdates({organizationId:ctx.organizationId,storeId:ctx.storeId,userId:user.id,role:ctx.role,canManage:true}) : null;
+  return (<>
+    {finance && <div className="page-shell max-w-2xl mx-auto"><FinanceBackdatePanel rows={finance.data} error={finance.error} canApprove /></div>}
     <ApprovalCenter
       storeName={ctx.storeName}
       pending={pending}
@@ -29,5 +35,5 @@ export default async function ApprovalsPage() {
       errors={errors}
       kinds={advancesEnabled ? ["backdate", "advance", "leave"] : ["backdate", "leave"]}
     />
-  );
+  </>);
 }

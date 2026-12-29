@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
+import { financeDateDisposition } from '../../../src/modules/accounting/backdate-policy';
 import type { NativeFinance, NativeFinanceBillOptions, NativeFinanceEntry } from '../../../src/modules/native-pos/parity-contracts';
 import { EVIDENCE_LABEL, MAX_FINANCE_PHOTOS, billError, billPhotoRequired, billTotalSatang, emptyBillLine, entryError, financeModes, parseAmount, searchTargets, shiftFinanceDate, toBillLines, type BillEvidence, type BillLine, type BillPay, type FinanceMode, type FinancePay } from './domain/finance';
 import { dateTh } from './domain/attendance';
@@ -36,6 +37,7 @@ export function Finance({ request, busy, perform }: Props) {
   const [data, setData] = useState<NativeFinance | null>(null); const [message, setMessage] = useState<Message | null>(null);
   const [mode, setMode] = useState<FinanceMode>('expense'); const [date, setDate] = useState<string | null>(null);
   const [amount, setAmount] = useState(''); const [categoryId, setCategoryId] = useState<string | null>(null); const [pay, setPay] = useState<FinancePay>('cash'); const [note, setNote] = useState('');
+  const [backdateReason,setBackdateReason] = useState('');
   const [photos, setPhotos] = useState<Photo[]>([]);
   // รหัสเดิมจนกว่าจะบันทึกสำเร็จ: เน็ตหลุดแล้วกดซ้ำ เซิร์ฟเวอร์ไม่บันทึก/ตัดเงินสดสองครั้ง
   const requestId = useRef(Crypto.randomUUID());
@@ -50,7 +52,7 @@ export function Finance({ request, busy, perform }: Props) {
   async function load() {
     const generation = ++version.current; const result = await request<NativeFinance>('finance');
     if (!alive.current || generation !== version.current) return;
-    setData(result); setDate(previous => previous ?? result.today);
+    setData(result); setDate(previous => previous === data?.today ? result.today : previous ?? result.today);
   }
   useEffect(() => {
     alive.current = true; void load().catch(error => { if (alive.current) setMessage({ text: errorText(error), error: true }); });
@@ -59,16 +61,17 @@ export function Finance({ request, busy, perform }: Props) {
   const act = (work: () => Promise<Message | void>) => perform(async () => {
     setMessage(null);
     try { const next = await work(); if (next && alive.current) setMessage(next); } catch (error) { if (alive.current) setMessage({ text: errorText(error), error: true }); }
-    await load().catch(() => undefined);
+    await load().catch(error => { if(alive.current) setMessage(previous => ({text:(previous?.text ? previous.text + ' · ' : '')+'โหลดรายการล่าสุดไม่สำเร็จ กรุณากดรีเฟรช ไม่ต้องบันทึกซ้ำ: '+errorText(error),error:true})); });
   });
 
   if (!data || !date) return <View style={{ gap: 14 }}><Text style={ui.title}>รายรับรายจ่าย</Text>{message ? <><Text accessibilityRole="alert" style={ui.error}>{message.text}</Text><Btn outline label="ลองใหม่" disabled={busy} onPress={() => void act(async () => { await load(); })} /></> : <Text style={ui.muted}>กำลังโหลด…</Text>}</View>;
 
-  const reset = () => { requestId.current = Crypto.randomUUID(); setAmount(''); setCategoryId(null); setNote(''); setPhotos([]); };
-  const resetBill = () => { uploaded.current.clear(); setLines([emptyBillLine(Crypto.randomUUID())]); setPicking(null); setSupplier(''); setBillNo(''); setNote(''); setPhotos([]); };
+  const reset = () => { requestId.current = Crypto.randomUUID(); setAmount(''); setCategoryId(null); setNote(''); setPhotos([]); setBackdateReason(''); setDate(data.today); };
+  const needsApproval=mode!=='bill'&&financeDateDisposition(date,data.today)==='approval';
+  const resetBill = () => { uploaded.current.clear(); setLines([emptyBillLine(Crypto.randomUUID())]); setPicking(null); setSupplier(''); setBillNo(''); setNote(''); setPhotos([]); setDate(data.today); };
   const choose = (next: FinanceMode) => {
     if (next === mode) return;
-    setMode(next); setCategoryId(null); setMessage(null);
+    setMode(next); setCategoryId(null); setMessage(null); setDate(data.today); setBackdateReason('');
     if (next === 'bill' && !options) void perform(async () => { try { const result = await request<NativeFinanceBillOptions>('finance-bill-options'); if (alive.current) setOptions(result); } catch (error) { if (alive.current) { setMode('expense'); setMessage({ text: errorText(error), error: true }); } } });
   };
   const pick = async (source: 'camera' | 'library'): Promise<Photo | null> => {
@@ -85,9 +88,12 @@ export function Finance({ request, busy, perform }: Props) {
   };
   const save = () => {
     const invalid = entryError({ amount, categoryId }); if (invalid) { setMessage({ text: invalid, error: true }); return; }
+    if(needsApproval&&!backdateReason.trim()){setMessage({text:'กรุณาระบุเหตุผลขออนุมัติ',error:true});return;}
+    if(needsApproval&&photos.length){setMessage({text:'คำขอย้อนหลังยังรับรูปไม่ได้ กรุณาเอารูปออกก่อนส่ง แล้วแนบใบเสร็จหลังอนุมัติ',error:true});return;}
     const label = mode === 'income' ? 'รายรับ' : 'รายจ่าย'; const list = data.photos ? photos : [];
     void act(async () => {
-      const { transactionId } = await request<{ transactionId: string }>('finance-record', { requestId: requestId.current, type: mode, categoryId, amountSatang: parseAmount(amount), paymentMethod: pay, note: note.trim(), date });
+      const { transactionId, approvalStatus } = await request<{ transactionId: string; approvalStatus?: 'pending'|'approved'|'rejected' }>('finance-record', { requestId: requestId.current, type: mode, categoryId, amountSatang: parseAmount(amount), paymentMethod: pay, note: note.trim(), date, ...(needsApproval ? {backdateReason:backdateReason.trim()} : {}) });
+      if(approvalStatus){if(alive.current)reset();return {text:approvalStatus==='pending'?'ส่งคำขอแล้ว รอเจ้าของร้านหรือแอดมินอนุมัติ (ยังไม่ลงบัญชี)':approvalStatus==='approved'?'คำขอนี้ได้รับอนุมัติแล้ว':'คำขอนี้ถูกปฏิเสธแล้ว',error:false};}
       if (alive.current) reset();
       return (await sendPhotos(transactionId, list)) ?? { text: `บันทึก${label}แล้ว${list.length ? ` พร้อมรูป ${list.length} รูป` : ''}`, error: false };
     });
@@ -123,6 +129,7 @@ export function Finance({ request, busy, perform }: Props) {
     {data.canRecord && <View style={ui.card}>
       <Choices items={financeModes(data)} value={mode} onChange={choose} disabled={busy} />
       <DateRow date={date} today={data.today} onChange={setDate} />
+      {date!==data.today && <Btn outline label='กลับเป็นวันนี้' disabled={busy} onPress={()=>setDate(data.today)} />}
       {mode !== 'bill' ? <>
         {mode === 'expense' && data.billsRequired && <Text style={ui.small}>ค่าวัตถุดิบต้องลงที่ “บิลซื้อวัตถุดิบ”</Text>}
         <TextInput accessibilityLabel="จำนวนเงิน" keyboardType="decimal-pad" placeholder="จำนวนเงิน" placeholderTextColor={theme.muted} maxLength={12} value={amount} onChangeText={setAmount} style={[ui.input, { fontSize: 22, fontWeight: '700' }]} />
@@ -131,8 +138,9 @@ export function Finance({ request, busy, perform }: Props) {
         <Text style={ui.bold}>{mode === 'income' ? 'รับเงินทาง' : 'จ่ายด้วย'}</Text>
         <Choices items={(['cash', 'transfer'] as const).map(id => ({ id, label: PAY_LABEL[id] }))} value={pay} onChange={setPay} disabled={busy} />
         <TextInput accessibilityLabel="หมายเหตุ" placeholder="หมายเหตุ (ไม่บังคับ)" placeholderTextColor={theme.muted} maxLength={200} value={note} onChangeText={setNote} style={ui.input} />
+        {needsApproval && <View style={{gap:6}}><Text style={ui.small}>ย้อนหลังเกิน 3 วัน ต้องขออนุมัติก่อน ยังไม่ลงบัญชี</Text><TextInput accessibilityLabel='เหตุผลขออนุมัติ' placeholder='เหตุผลขออนุมัติ' maxLength={200} value={backdateReason} onChangeText={setBackdateReason} style={ui.input}/></View>}
         {data.photos ? <Photos photos={photos} busy={busy} onAdd={source => void addPhoto(source)} onRemove={id => setPhotos(all => all.filter(photo => photo.id !== id))} /> : <Text style={ui.small}>ระบบเก็บรูปของรายการทั่วไปยังไม่เปิดใช้</Text>}
-        <View style={ui.actions}><Btn label={mode === 'income' ? 'บันทึกรายรับ' : 'บันทึกรายจ่าย'} disabled={busy} onPress={save} /><Btn outline label="ล้างฟอร์ม" disabled={busy} onPress={reset} /></View>
+        <View style={ui.actions}><Btn label={needsApproval?'ส่งคำขออนุมัติ':mode === 'income' ? 'บันทึกรายรับ' : 'บันทึกรายจ่าย'} disabled={busy} onPress={save} /><Btn outline label="ล้างฟอร์ม" disabled={busy} onPress={reset} /></View>
       </> : !options ? <Text style={ui.muted}>กำลังโหลด…</Text> : <>
         <TextInput accessibilityLabel="ร้านที่ซื้อ" placeholder="ร้านที่ซื้อ" placeholderTextColor={theme.muted} maxLength={120} value={supplier} onChangeText={setSupplier} style={ui.input} />
         <TextInput accessibilityLabel="เลขที่บิล" placeholder="เลขที่บิล (ถ้ามี)" placeholderTextColor={theme.muted} maxLength={60} value={billNo} onChangeText={setBillNo} style={ui.input} />
@@ -160,8 +168,23 @@ export function Finance({ request, busy, perform }: Props) {
     {/* ใต้ปุ่มบันทึก: ฟอร์มยาว ถ้าอยู่บนสุดคนกดจะไม่เห็น */}
     {message && <Text accessibilityRole="alert" style={message.error ? ui.error : ui.notice}>{message.text}</Text>}
     {unsent && <Btn label={`ส่งรูปที่ค้าง ${unsent.photos.length} รูปอีกครั้ง`} disabled={busy} onPress={() => void act(async () => (await sendPhotos(unsent.transactionId, unsent.photos)) ?? { text: 'แนบรูปครบแล้ว', error: false })} />}
+    {(data.backdateError || !!data.backdateRequests?.length) && <View style={ui.card}>
+      <Text style={ui.section}>คำขอรายรับรายจ่ายย้อนหลัง</Text>
+      {data.backdateError && <Text style={ui.error}>{data.backdateError}</Text>}
+      {data.backdateRequests?.map(r=><View key={r.id} style={{gap:6}}>
+        <Text style={ui.bold}>{r.categoryName} · {money(r.amountSatang)} · {dateTh(r.date)}</Text>
+        <Text style={ui.small}>{r.type==='income'?'รายรับ':'รายจ่าย'} · {PAY_LABEL[r.paymentMethod]} · {r.note||''}</Text>
+        <Text style={ui.small}>{r.requesterName ? 'ผู้ขอ: '+r.requesterName+' · ' : ''}เหตุผล: {r.reason}</Text>
+        <Text style={ui.text}>{r.status==='pending'?'รออนุมัติ (ยังไม่ลงบัญชี)':r.status==='approved'?'อนุมัติแล้ว':'ถูกปฏิเสธ'}{r.decisionNote?' · '+r.decisionNote:''}</Text>
+        {r.status==='approved'&&data.photos&&data.canRecord&&(r.mine||data.canApproveBackdates)&&<Btn outline label='แนบใบเสร็จหลังอนุมัติ' disabled={busy} onPress={()=>Alert.alert('แนบใบเสร็จ','เลือกวิธีแนบ',[{text:'ยกเลิก',style:'cancel'},...(['library','camera'] as const).map(source=>({text:source==='camera'?'ถ่ายรูป':'เลือกจากคลังรูป',onPress:()=>void pick(source).then(photo=>{if(photo)void act(async()=>await sendPhotos(r.id,[photo])??{text:'แนบรูปแล้ว',error:false});})}))])}/> }
+        {data.canApproveBackdates&&r.status==='pending'&&<View style={ui.actions}>
+          {(['approve','reject'] as const).map(decision=><Btn key={decision} outline disabled={busy} label={decision==='approve'?'อนุมัติ':'ปฏิเสธ'} onPress={()=>Alert.alert(decision==='approve'?'ยืนยันลงบัญชีจริง':'ยืนยันปฏิเสธ',decision==='approve'?'ระบบจะลงบัญชีและปรับเงินสดครั้งเดียว':'จะไม่มีรายการบัญชี',[{text:'ยกเลิก',style:'cancel'},{text:'ยืนยัน',onPress:()=>void act(async()=>{await request('finance-backdate-decide',{id:r.id,decision});return {text:decision==='approve'?'อนุมัติแล้ว':'ปฏิเสธแล้ว',error:false};})}])}/>)}
+        </View>}
+      </View>)}
+    </View>}
     {data.canView && <View style={ui.card}>
-      <Text style={ui.section}>7 วันล่าสุด</Text>
+      <Text style={ui.section}>7 วันล่าสุด (สูงสุด 30 รายการ)</Text>
+      <Btn outline label='รีเฟรชรายการ' disabled={busy} onPress={()=>void perform(async()=>{setMessage(null);try{await load();}catch(error){if(alive.current)setMessage({text:errorText(error),error:true});}})}/>
       {!data.entries.length && <Text style={ui.muted}>ยังไม่มีรายการ</Text>}
       {data.entries.map(entry => <View key={entry.id} style={st.row}>
         <View style={{ flex: 1, minWidth: 0 }}><Text style={ui.bold}>{entry.categoryName}</Text><Text style={ui.small}>{dateTh(entry.date)} · {PAY_LABEL[entry.paymentMethod]}{entry.note ? ` · ${entry.note}` : ''}</Text>

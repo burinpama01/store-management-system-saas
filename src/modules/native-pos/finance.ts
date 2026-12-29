@@ -1,9 +1,11 @@
 import { z } from 'zod';
-import { createTransactionAction } from '@/app/(dashboard)/accounting/actions';
+import { createTransactionAction, decideFinanceBackdateAction } from '@/app/(dashboard)/accounting/actions';
 import { postPurchaseBillAction, uploadPurchaseImageAction } from '@/app/(dashboard)/costing/purchase-actions';
 import { getTransaction, listAccountingCategories, listTransactions } from '@/modules/accounting/repository';
 import { isRentExpense, RENT_EXPENSE_DENIED } from '@/modules/accounting/rent';
 import { countTransactionImages, getTransactionImageUrls, saveTransactionImage } from '@/modules/accounting/transaction-images';
+import { canApproveFinanceBackdate } from '@/modules/accounting/backdate-policy';
+import { listFinanceBackdates } from '@/modules/accounting/backdate-requests';
 import { getStoreLocalDate } from '@/modules/attendance/date';
 import { canViewRent } from '@/modules/costing/access-policy';
 import { getPurchaseSubmitAccess } from '@/modules/purchasing/access';
@@ -27,6 +29,7 @@ const fail = (error: string, status = 400): Result => ({ status, body: { error }
 export const FINANCE_ROUTES = {
   finance: 'GET',
   'finance-record': 'POST',
+  'finance-backdate-decide': 'POST',
   'finance-photo': 'POST',
   'finance-photos': 'POST',
   'finance-bill-options': 'GET',
@@ -48,6 +51,7 @@ const recordSchema = z.object({
   paymentMethod: z.enum(['cash', 'transfer']),
   note: z.string().trim().max(200),
   date: ymd,
+  backdateReason: z.string().trim().max(200).optional(),
 }).strict();
 const photoSchema = z.object({ transactionId: uuid, imageId: z.string().uuid(), imageBase64: image }).strict();
 const billSchema = z.object({
@@ -100,8 +104,14 @@ export async function nativeFinance(operation: string, body: unknown, scope: Nat
       const rows = (listed?.data ?? []).filter((row) => row.type !== 'cash_adjustment');
       const counts = await countTransactionImages(rows.map((row) => row.id));
       const billsRequired = bills.decision.allowed && bills.decision.expenseMode;
+      const financeScope = {...scope,canManage:scope.can('cashflow.manage')};
+      const requests = await listFinanceBackdates(financeScope);
+      const canApproveBackdates=canApproveFinanceBackdate(scope.role,financeScope.canManage);
       return ok({
         today,
+        canApproveBackdates,
+        backdateError:requests.error,
+        backdateRequests:requests.data.map(r=>({id:r.id,type:r.type,categoryName:r.category_name,amountSatang:satang(r.amount),paymentMethod:r.payment_method,note:r.note,date:r.date,reason:r.reason,status:r.status,decisionNote:r.decision_note,requesterName:r.requesterName,mine:r.requested_by===scope.userId})),
         canRecord,
         canView,
         photos: counts !== null,
@@ -138,13 +148,22 @@ export async function nativeFinance(operation: string, body: unknown, scope: Nat
       fd.append('paymentMethod', input.paymentMethod);
       fd.append('note', input.note);
       fd.append('date', input.date);
+      if(input.backdateReason) fd.append('backdateReason',input.backdateReason);
       const result = await createTransactionAction({ error: null }, fd);
       if (result.error) return fail(result.error, 409);
+      if(result.approvalStatus) return ok({transactionId:input.requestId, approvalStatus:result.approvalStatus});
       // ไม่เก็บยอด/หมวด/หมายเหตุใน log — อาจเป็นค่าเช่าที่ผู้จัดการห้ามเห็น
       await log(scope, 'recordTransaction', `บันทึก${input.type === 'income' ? 'รายรับ' : 'รายจ่าย'}จากแอป`, { transactionId: input.requestId, paymentMethod: input.paymentMethod });
       return ok({ transactionId: input.requestId });
     }
 
+    case 'finance-backdate-decide': {
+      const parsed=z.object({id:uuid,decision:z.enum(['approve','reject']),note:z.string().trim().max(200).optional()}).strict().safeParse(body);
+      if(!parsed.success) return fail('ข้อมูลคำขอไม่ถูกต้อง');
+      if(!canApproveFinanceBackdate(scope.role,scope.can('cashflow.manage'))) return fail('อนุมัติได้เฉพาะเจ้าของร้านหรือแอดมิน',403);
+      const result=await decideFinanceBackdateAction(parsed.data.id,parsed.data.decision,parsed.data.note);
+      return result.error ? fail(result.error,409) : ok({done:true});
+    }
     case 'finance-photo': {
       const parsed = photoSchema.safeParse(body);
       if (!parsed.success) return fail('ข้อมูลรูปไม่ถูกต้อง');
