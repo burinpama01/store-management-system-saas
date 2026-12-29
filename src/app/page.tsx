@@ -8,7 +8,6 @@ import { listLandingStores } from "@/modules/stores/landing-repository";
 import "./landing.css";
 import { getFreeTrialCampaign } from "@/modules/billing/platform-settings";
 import { isFreeTrialCampaignOpen } from "@/modules/billing/free-trial";
-import { LAUNCHER_VERSION } from "@/modules/launcher/version";
 import { POS_LAUNCHER_VERSION } from "@/modules/launcher/pos-launcher-version";
 import { ANDROID_POS_VERSION_NAME } from "@/modules/native-pos/android-pos-version";
 
@@ -104,13 +103,6 @@ export default async function LandingPage() {
               <span aria-hidden="true">🛒</span> แอปขายหน้าร้าน StoreOS POS (Android 64 บิต · v{ANDROID_POS_VERSION_NAME})
             </a>
             <a
-              href="/download/windows-launcher"
-              className="btn-secondary reference-secondary-cta"
-              rel="nofollow"
-            >
-              <span aria-hidden="true">🖥️</span> ตัวช่วยติดตั้งบน Windows (v{LAUNCHER_VERSION})
-            </a>
-            <a
               href="/download/pos-launcher"
               className="btn-secondary reference-secondary-cta"
               rel="nofollow"
@@ -120,8 +112,8 @@ export default async function LandingPage() {
           </div>
           <small className="reference-note">
             {freeTrialOpen
-              ? "โปรจำกัดเวลา ครบทุกฟีเจอร์ ใช้ได้ 1 ครั้งต่อบัญชี · แอป Android รองรับแจ้งเตือนและเชื่อมเครื่องพิมพ์ · ตัวช่วยติดตั้งบน Windows ลงเครื่องพิมพ์ให้อัตโนมัติ"
-              : "แอป Android รองรับแจ้งเตือนและเชื่อมเครื่องพิมพ์ · ตัวช่วยติดตั้งบน Windows ลงเครื่องพิมพ์ให้อัตโนมัติ"}
+              ? "โปรจำกัดเวลา ครบทุกฟีเจอร์ ใช้ได้ 1 ครั้งต่อบัญชี · แอป Android รองรับแจ้งเตือนและเชื่อมเครื่องพิมพ์ · โปรแกรม StoreOS POS บน Windows รองรับพิมพ์ตรงผ่านเครือข่าย"
+              : "แอป Android รองรับแจ้งเตือนและเชื่อมเครื่องพิมพ์ · โปรแกรม StoreOS POS บน Windows รองรับพิมพ์ตรงผ่านเครือข่าย"}
           </small>
         </div>
 
