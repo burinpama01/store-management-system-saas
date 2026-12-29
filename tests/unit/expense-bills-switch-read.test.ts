@@ -9,6 +9,8 @@ vi.mock("@/server/integrations/supabase/server", () => {
   return { createSupabaseServiceClient: async () => ({ from: () => query }), createSupabaseServerClient: vi.fn() };
 });
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/modules/stores/repository",()=>({getStore:async()=>({data:{timezone:"Asia/Bangkok"},error:null})}));
+vi.mock("@/modules/attendance/date",async(original)=>({...await original<typeof import("@/modules/attendance/date")>(),getStoreLocalDate:()=>"2026-12-21"}));
 vi.mock("@/modules/inventory/access", () => ({ getInventoryAccess: mocks.inventory }));
 vi.mock("@/modules/auth/guards", () => ({ getResolvedCurrentPermissions: mocks.perms }));
 vi.mock("@/modules/billing/billing-service", () => ({ readBillingStateStrict: mocks.billing }));
