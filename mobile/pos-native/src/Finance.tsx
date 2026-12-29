@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import { financeDateDisposition } from '../../../src/modules/accounting/backdate-policy';
+import { financeDateDisposition } from './domain/finance-backdate-policy';
 import type { NativeFinance, NativeFinanceBillOptions, NativeFinanceEntry } from '../../../src/modules/native-pos/parity-contracts';
 import { EVIDENCE_LABEL, MAX_FINANCE_PHOTOS, billError, billPhotoRequired, billTotalSatang, emptyBillLine, entryError, financeModes, parseAmount, searchTargets, shiftFinanceDate, toBillLines, type BillEvidence, type BillLine, type BillPay, type FinanceMode, type FinancePay } from './domain/finance';
 import { dateTh } from './domain/attendance';
