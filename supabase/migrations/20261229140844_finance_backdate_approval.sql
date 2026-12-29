@@ -14,6 +14,10 @@ create table public.finance_backdate_requests (
   date date not null,
   reason text not null check (char_length(btrim(reason)) between 1 and 200),
   status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  cash_effect text check (cash_effect in ('current','historical')),
+  posted_transaction_id uuid constraint finance_backdate_posted_transaction_fk references public.transactions(id),
+  constraint finance_backdate_posted_guard check ((status='approved' and posted_transaction_id is not null and posted_transaction_id=id) or (status<>'approved' and posted_transaction_id is null)),
+  constraint finance_backdate_cash_effect_guard check ((status='approved' and payment_method='cash' and cash_effect is not null) or ((status<>'approved' or payment_method<>'cash') and cash_effect is null)),
   decided_by uuid,
   decided_at timestamptz,
   decision_note text check (char_length(decision_note) <= 200),
@@ -85,7 +89,7 @@ begin
 end;
 $$;
 
-create or replace function public.decide_finance_backdate(p_org uuid,p_store uuid,p_actor uuid,p_id uuid,p_decision text,p_note text)
+create or replace function public.decide_finance_backdate(p_org uuid,p_store uuid,p_actor uuid,p_id uuid,p_decision text,p_note text,p_cash_effect text)
 returns text language plpgsql security definer set search_path=public,pg_temp as $$
 declare
   r public.finance_backdate_requests%rowtype;
@@ -104,8 +108,11 @@ begin
   select * into r from public.finance_backdate_requests
     where id=p_id and organization_id=p_org and store_id=p_store for update;
   if not found then raise exception 'finance_request_not_found' using errcode='22023'; end if;
+  if p_decision='approve' and r.payment_method='cash' then
+    if p_cash_effect is null or p_cash_effect not in ('current','historical') then raise exception 'finance_cash_effect_required' using errcode='22023'; end if;
+  elsif p_cash_effect is not null then raise exception 'finance_invalid_decision' using errcode='22023'; end if;
   if r.status<>'pending' then
-    if (p_decision='approve' and r.status='approved') or (p_decision='reject' and r.status='rejected') then return r.status; end if;
+    if (p_decision='approve' and r.status='approved' and r.cash_effect is not distinct from p_cash_effect) or (p_decision='reject' and r.status='rejected') then return r.status; end if;
     raise exception 'finance_request_decided' using errcode='22023';
   end if;
   if p_decision='approve' then
@@ -118,7 +125,8 @@ begin
     perform pg_advisory_xact_lock(hashtext('cash_ledger:'||p_store::text));
     insert into public.transactions(id,organization_id,store_id,type,category_id,category_name,amount,payment_method,note,date,created_by_user_id)
       values(r.id,p_org,p_store,r.type,r.category_id,v_cat.name,r.amount,r.payment_method,r.note,r.date,r.requested_by);
-    if r.payment_method='cash' then
+    -- Historical cash was already physically settled before today's drawer; record the accounting date only.
+    if r.payment_method='cash' and p_cash_effect='current' then
       select balance_after into v_balance from public.cash_ledger_entries where store_id=p_store and organization_id=p_org
         order by created_at desc,id desc limit 1;
       insert into public.cash_ledger_entries(organization_id,store_id,type,amount,balance_after,transaction_id,created_by_user_id)
@@ -126,11 +134,11 @@ begin
     end if;
   end if;
   update public.finance_backdate_requests set status=case when p_decision='approve' then 'approved' else 'rejected' end,
-    decided_by=p_actor,decided_at=now(),decision_note=nullif(btrim(coalesce(p_note,'')),'') where id=r.id;
+    posted_transaction_id=case when p_decision='approve' then r.id else null end, cash_effect=p_cash_effect,decided_by=p_actor,decided_at=now(),decision_note=nullif(btrim(coalesce(p_note,'')),'') where id=r.id;
   return case when p_decision='approve' then 'approved' else 'rejected' end;
 end;
 $$;
 revoke all on function public.request_finance_backdate(uuid,uuid,uuid,uuid,text,uuid,numeric,text,text,date,text) from public,anon,authenticated;
 grant execute on function public.request_finance_backdate(uuid,uuid,uuid,uuid,text,uuid,numeric,text,text,date,text) to service_role;
-revoke all on function public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text) from public,anon,authenticated;
-grant execute on function public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text) to service_role;
+revoke all on function public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text,text) from public,anon,authenticated;
+grant execute on function public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text,text) to service_role;

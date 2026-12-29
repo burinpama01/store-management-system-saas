@@ -249,7 +249,7 @@ export async function deleteTransactionAction(id: string): Promise<{ error: stri
     // (เช่น RLS ปฏิเสธ) ยอดเงินสดในลิ้นชักจะถูกหักทิ้งทั้งที่รายการยังอยู่
     const removeImages = await transactionImageCleanup(ctx.storeId, id);
     const result = await deleteTransaction(id, ctx.storeId);
-    if (result.error) return { error: result.error.userMessage };
+    if (result.error) return { error: result.error.code==="23503" && result.error.message.includes("finance_backdate_posted_transaction_fk") ? "รายการที่ผ่านอนุมัติย้อนหลังไม่สามารถลบโดยตรง เพื่อรักษาประวัติการอนุมัติและยอดเงินสด" : result.error.userMessage };
     if (!(await removeImages().catch(() => false))) {
       await logSystemEvent({ level: "warn", source: "accounting", action: "deleteTransactionImages", message: "ลบรายการแล้วแต่ลบไฟล์รูปใบเสร็จไม่สำเร็จ", organizationId: ctx.organizationId, storeId: ctx.storeId, actorUserId: user.id, context: { transactionId: id } });
     }
@@ -297,12 +297,12 @@ export async function getTransactionPhotosAction(id: string): Promise<{ error: s
   }
 }
 
-export async function decideFinanceBackdateAction(id: string, decision: "approve" | "reject", note = ""): Promise<{error: string | null}> {
+export async function decideFinanceBackdateAction(id: string, decision: "approve" | "reject", note = "", cashEffect?: "current" | "historical"): Promise<{error: string | null}> {
   try {
-    if (!UUID_RE.test(id) || !["approve","reject"].includes(decision) || note.length > 200) return {error:"ข้อมูลคำขอไม่ถูกต้อง"};
+    if (!UUID_RE.test(id) || !["approve","reject"].includes(decision) || note.length > 200 || (cashEffect!==undefined && !["current","historical"].includes(cashEffect))) return {error:"ข้อมูลคำขอไม่ถูกต้อง"};
     await requirePermission("cashflow.manage");
     const {user,ctx,resolved} = await getResolvedCurrentPermissions();
-    const r = await decideFinanceBackdate({organizationId:ctx.organizationId,storeId:ctx.storeId,userId:user.id,role:ctx.role,canManage:resolved.can("cashflow.manage")},id,decision,note.trim());
+    const r = await decideFinanceBackdate({organizationId:ctx.organizationId,storeId:ctx.storeId,userId:user.id,role:ctx.role,canManage:resolved.can("cashflow.manage")},id,decision,note.trim(),cashEffect);
     if (!r.error) { revalidate(); revalidatePath("/approvals","page"); }
     return r;
   } catch (e) { return {error:e instanceof Error ? e.message : "ดำเนินการไม่สำเร็จ"}; }

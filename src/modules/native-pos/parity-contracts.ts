@@ -138,7 +138,7 @@ export interface NativeFinanceEntry {
 export interface NativeFinanceBackdateRequest {
   id: string; type: 'income' | 'expense'; categoryName: string; amountSatang: number;
   paymentMethod: 'cash' | 'transfer'; note: string | null; date: string; reason: string;
-  status: 'pending' | 'approved' | 'rejected'; decisionNote: string | null; requesterName?: string; mine?: boolean;
+  status: 'pending' | 'approved' | 'rejected'; decisionNote: string | null; cashEffect?: 'current' | 'historical' | null; requesterName?: string; mine?: boolean;
 }
 export interface NativeFinance {
   today: string;

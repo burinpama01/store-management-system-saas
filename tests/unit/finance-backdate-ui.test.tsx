@@ -19,8 +19,10 @@ describe("finance backdate review panel",()=>{
     render(<FinanceBackdatePanel rows={[row]} error={null} canApprove/>);
     fireEvent.click(screen.getByRole("button",{name:"อนุมัติ"}));
     expect(m.decide).not.toHaveBeenCalled();
+    expect((screen.getByRole("button",{name:"ยืนยัน"}) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("radio",{name:/เงินสดไปแล้วในอดีต/}));
     fireEvent.click(screen.getByRole("button",{name:"ยืนยัน"}));
-    await waitFor(()=>expect(m.decide).toHaveBeenCalledWith("req","approve",""));
+    await waitFor(()=>expect(m.decide).toHaveBeenCalledWith("req","approve","","historical"));
     await waitFor(()=>expect(m.refresh).toHaveBeenCalledTimes(1));
   });
   it("rejection offers a decision note and does not autoapprove",async()=>{
@@ -28,6 +30,6 @@ describe("finance backdate review panel",()=>{
     fireEvent.click(screen.getByRole("button",{name:"ปฏิเสธ"}));
     fireEvent.change(screen.getByPlaceholderText("หมายเหตุผู้อนุมัติ (ไม่บังคับ)"),{target:{value:"ตรวจแล้วไม่ตรง"}});
     fireEvent.click(screen.getByRole("button",{name:"ยืนยัน"}));
-    await waitFor(()=>expect(m.decide).toHaveBeenCalledWith("req","reject","ตรวจแล้วไม่ตรง"));
+    await waitFor(()=>expect(m.decide).toHaveBeenCalledWith("req","reject","ตรวจแล้วไม่ตรง",undefined));
   });
 });

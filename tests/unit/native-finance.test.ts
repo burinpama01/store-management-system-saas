@@ -86,12 +86,14 @@ describe('รายรับรายจ่ายในแอป POS', () => {
     expect(m.log).not.toHaveBeenCalled();
   });
   it('only owner/admin with management permission can decide',async()=>{
-    const body={id:id(9),decision:'approve'};
+    const body={id:id(9),decision:'approve',cashEffect:'historical'};
     expect((await nativeFinance('finance-backdate-decide',body,scope('manager',['cashflow.record','cashflow.manage']))).status).toBe(403);
     expect((await nativeFinance('finance-backdate-decide',body,scope('owner',['cashflow.record']))).status).toBe(403);
     m.decide.mockResolvedValue({error:null});
     expect((await nativeFinance('finance-backdate-decide',body,scope('owner',['cashflow.record','cashflow.manage']))).status).toBe(200);
     expect(m.decide).toHaveBeenCalledTimes(1);
+    expect(m.decide).toHaveBeenCalledWith(id(9),'approve',undefined,'historical');
+    expect((await nativeFinance('finance-backdate-decide',{...body,cashEffect:'invalid'},scope('owner',['cashflow.record','cashflow.manage']))).status).toBe(400);
   });
   it('migration เพิ่มตารางอย่างเดียว อ่านตามสิทธิ์รายการ และแอปเขียนตรงไม่ได้', () => {
     const sql = readFileSync('supabase/migrations/20270106120000_transaction_images.sql', 'utf8');

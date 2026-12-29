@@ -13,11 +13,12 @@ export interface FinanceBackdateScope {
 export interface FinanceBackdateRequest {
   id: string; requested_by: string; type: 'income' | 'expense'; category_id: string; category_name: string;
   amount: number; payment_method: 'cash' | 'transfer'; note: string | null; date: string; reason: string;
+  cash_effect?: 'current' | 'historical' | null;
   status: 'pending' | 'approved' | 'rejected'; decision_note: string | null; created_at: string; requesterName?: string;
 }
-const fields = 'id,requested_by,type,category_id,category_name,amount,payment_method,note,date,reason,status,decision_note,created_at';
+const fields = 'id,requested_by,type,category_id,category_name,amount,payment_method,note,date,reason,status,decision_note,cash_effect,created_at';
 const db = async () => (await createSupabaseServiceClient()) as unknown as SupabaseClient;
-const errorFor = (message?: string) => message?.includes('finance_request_conflict') ? 'คำขอนี้มีอยู่แล้วด้วยข้อมูลอื่น กรุณาตรวจสอบก่อนส่งใหม่' : message?.includes('finance_forbidden') ? 'ไม่มีสิทธิ์ดำเนินการ' : 'ดำเนินการคำขอย้อนหลังไม่สำเร็จ กรุณาลองใหม่';
+const errorFor = (message?: string) => message?.includes('finance_cash_effect_required') ? 'กรุณาเลือกผลต่อเงินสดก่อนอนุมัติ' : message?.includes('finance_request_conflict') ? 'คำขอนี้มีอยู่แล้วด้วยข้อมูลอื่น กรุณาตรวจสอบก่อนส่งใหม่' : message?.includes('finance_forbidden') ? 'ไม่มีสิทธิ์ดำเนินการ' : 'ดำเนินการคำขอย้อนหลังไม่สำเร็จ กรุณาลองใหม่';
 export async function requestFinanceBackdate(scope: FinanceBackdateScope, input: {
   id: string; type: 'income' | 'expense'; categoryId: string; amount: number; paymentMethod: 'cash' | 'transfer'; note: string; date: string; reason: string;
 }): Promise<{ error: string | null; status?: FinanceBackdateRequest['status'] }> {
@@ -53,7 +54,7 @@ export async function listFinanceBackdates(scope: FinanceBackdateScope): Promise
   }
   return {data:rows,error:null};
 }
-export async function decideFinanceBackdate(scope: FinanceBackdateScope, id: string, decision: 'approve'|'reject', note: string): Promise<{error:string|null}> {
+export async function decideFinanceBackdate(scope: FinanceBackdateScope, id: string, decision: 'approve'|'reject', note: string, cashEffect?: 'current'|'historical'): Promise<{error:string|null}> {
   if (!canApproveFinanceBackdate(scope.role,scope.canManage)) return {error:'อนุมัติได้เฉพาะเจ้าของร้านหรือแอดมิน'};
   if (decision === 'approve') {
     const {data,error} = await (await db()).from('finance_backdate_requests').select(fields).eq('id',id).eq('organization_id',scope.organizationId).eq('store_id',scope.storeId).maybeSingle();
@@ -67,6 +68,6 @@ export async function decideFinanceBackdate(scope: FinanceBackdateScope, id: str
       if (blocked) return {error:blocked.message};
     }
   }
-  const {error} = await (await db()).rpc('decide_finance_backdate',{p_org:scope.organizationId,p_store:scope.storeId,p_actor:scope.userId,p_id:id,p_decision:decision,p_note:note});
+  const {error} = await (await db()).rpc('decide_finance_backdate',{p_org:scope.organizationId,p_store:scope.storeId,p_actor:scope.userId,p_id:id,p_decision:decision,p_note:note,p_cash_effect:cashEffect??null});
   return {error:error ? errorFor(error.message) : null};
 }

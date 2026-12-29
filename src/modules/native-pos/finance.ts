@@ -111,7 +111,7 @@ export async function nativeFinance(operation: string, body: unknown, scope: Nat
         today,
         canApproveBackdates,
         backdateError:requests.error,
-        backdateRequests:requests.data.map(r=>({id:r.id,type:r.type,categoryName:r.category_name,amountSatang:satang(r.amount),paymentMethod:r.payment_method,note:r.note,date:r.date,reason:r.reason,status:r.status,decisionNote:r.decision_note,requesterName:r.requesterName,mine:r.requested_by===scope.userId})),
+        backdateRequests:requests.data.map(r=>({id:r.id,type:r.type,categoryName:r.category_name,amountSatang:satang(r.amount),paymentMethod:r.payment_method,note:r.note,date:r.date,reason:r.reason,status:r.status,decisionNote:r.decision_note,cashEffect:r.cash_effect,requesterName:r.requesterName,mine:r.requested_by===scope.userId})),
         canRecord,
         canView,
         photos: counts !== null,
@@ -158,10 +158,10 @@ export async function nativeFinance(operation: string, body: unknown, scope: Nat
     }
 
     case 'finance-backdate-decide': {
-      const parsed=z.object({id:uuid,decision:z.enum(['approve','reject']),note:z.string().trim().max(200).optional()}).strict().safeParse(body);
+      const parsed=z.object({id:uuid,decision:z.enum(['approve','reject']),note:z.string().trim().max(200).optional(),cashEffect:z.enum(['current','historical']).optional()}).strict().safeParse(body);
       if(!parsed.success) return fail('ข้อมูลคำขอไม่ถูกต้อง');
       if(!canApproveFinanceBackdate(scope.role,scope.can('cashflow.manage'))) return fail('อนุมัติได้เฉพาะเจ้าของร้านหรือแอดมิน',403);
-      const result=await decideFinanceBackdateAction(parsed.data.id,parsed.data.decision,parsed.data.note);
+      const result=await decideFinanceBackdateAction(parsed.data.id,parsed.data.decision,parsed.data.note,parsed.data.cashEffect);
       return result.error ? fail(result.error,409) : ok({done:true});
     }
     case 'finance-photo': {

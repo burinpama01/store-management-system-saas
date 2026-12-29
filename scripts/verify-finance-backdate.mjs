@@ -27,10 +27,10 @@ try{
  await q("insert into membership_permission_overrides select id,'cashflow.manage',true from memberships where user_id=$1",[manager]);
  await q("insert into accounting_categories values($1,$2,$3,'expense','test milk',null),($4,$5,$6,'expense','other shop',null)",[cat,org,store,otherCat,otherOrg,other]);
  const today=(await one("select ((now() at time zone 'Asia/Bangkok')::date)::text as d")).d;const d=n=>new Date(Date.parse(today+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
- check((await one("select has_function_privilege('authenticated','public.request_finance_backdate(uuid,uuid,uuid,uuid,text,uuid,numeric,text,text,date,text)','execute') as a,has_function_privilege('anon','public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text)','execute') as b")).a===false,'direct RPC denied to authenticated');
- check((await one("select has_function_privilege('anon','public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text)','execute') as ok")).ok===false,'anon decide denied');
+ check((await one("select has_function_privilege('authenticated','public.request_finance_backdate(uuid,uuid,uuid,uuid,text,uuid,numeric,text,text,date,text)','execute') as a,has_function_privilege('anon','public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text,text)','execute') as b")).a===false,'direct RPC denied to authenticated');
+ check((await one("select has_function_privilege('anon','public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text,text)','execute') as ok")).ok===false,'anon decide denied');
  const req=async(n,{actor=staff,target=store,o=org,c=cat,date=d(-4),amount=80,payment='cash',reason='late receipt'}={})=>(await one('select request_finance_backdate($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as status',[o,target,actor,id(n),'expense',c,amount,payment,'milk',date,reason])).status;
- const decide=async(n,actor=owner,decision='approve',target=store,o=org)=>(await one('select decide_finance_backdate($1,$2,$3,$4,$5,$6) as status',[o,target,actor,id(n),decision,'checked'])).status;
+ const decide=async(n,actor=owner,decision='approve',target=store,o=org,effect=decision==='approve'?'current':null)=>(await one('select decide_finance_backdate($1,$2,$3,$4,$5,$6,$7) as status',[o,target,actor,id(n),decision,'checked',effect])).status;
  const counts=()=>one('select (select count(*)::int from transactions) as tx,(select count(*)::int from cash_ledger_entries) as cash');
  await run("set role authenticated");
  const direct=async(n,date)=>q("insert into transactions(id,organization_id,store_id,type,category_id,category_name,amount,payment_method,date,created_by_user_id) values($1,$2,$3,'expense',$4,'ice',10,'cash',$5,$6)",[id(n),org,store,cat,date,staff]);
@@ -56,8 +56,29 @@ try{
  const saved=await one("select date::text as date,created_by_user_id as actor,amount from transactions where id=$1",[id(30)]);check(saved.date===d(-4)&&saved.actor===staff&&Number(saved.amount)===80,'preserve original date/submitter/amount');
  check(await req(30)==='approved','replayed request returns approved');
  await reject(()=>decide(30,owner,'reject'),/finance_request_decided/,'cannot reverse completed approval');
- await req(31,{payment:'transfer'});check(await decide(31,admin)==='approved','admin approves transfer');c=await counts();check(c.tx===3&&c.cash===1,'transfer does not move cash');
+ await req(31,{payment:'transfer'});check(await decide(31,admin,'approve',store,org,null)==='approved','admin approves transfer');c=await counts();check(c.tx===3&&c.cash===1,'transfer does not move cash');
  await req(32);check(await decide(32,admin,'reject')==='rejected','admin rejects');c=await counts();check(c.tx===3&&c.cash===1,'rejection posts nothing');
  check(await req(32)==='rejected','replay rejected request does not recreate');
+ await req(40);
+ await reject(()=>decide(40,owner,'approve',store,org,null),/finance_cash_effect_required/,'cash approval must choose effect');
+ const baseline=await counts();
+ check(await decide(40,owner,'approve',store,org,'historical')==='approved','historical cash approves accounting only');
+ const historic=await counts();check(historic.tx===baseline.tx+1&&historic.cash===baseline.cash,'historical cash does not move current drawer');
+ check((await one("select cash_effect from finance_backdate_requests where id=$1",[id(40)])).cash_effect==='historical','cash effect saved for audit');
+ check(await decide(40,owner,'approve',store,org,'historical')==='approved','historical retry is idempotent');
+ await reject(()=>decide(40),/finance_request_decided/,'cannot change cash effect after approval');
+ // Start a fresh synthetic drawer with the historic cash already reflected in the opening count.
+ await q("delete from cash_ledger_entries where store_id=$1",[store]);
+ await q("insert into cash_ledger_entries(organization_id,store_id,type,amount,balance_after,created_at) values($1,$2,'income',500,500,now()-interval '2 hours')",[org,store]);
+ const openedAt=(await one("select (now()-interval '1 hour')::text as t")).t;
+ const drawer=async()=>Number((await one("select 500+coalesce((select balance_after from cash_ledger_entries where store_id=$1 order by created_at desc limit 1),0)-coalesce((select balance_after from cash_ledger_entries where store_id=$1 and created_at<$2::timestamptz order by created_at desc limit 1),0) as expected",[store,openedAt])).expected);
+ check(await drawer()===500,'current drawer starts at 500');
+ await req(45);check(await drawer()===500,'pending old expense leaves current drawer unchanged');
+ await decide(45,owner,'approve',store,org,'historical');check(await drawer()===500,'already paid old expense preserves 500 expected cash');
+ await decide(45,owner,'approve',store,org,'historical');check(await drawer()===500,'repeat historical approval keeps same balance');
+ await req(46);await decide(46);check(await drawer()===420,'cash physically paid now reduces drawer exactly 80');
+ await decide(46);check(await drawer()===420,'repeat current approval keeps same balance');
+ await reject(()=>q('delete from transactions where id=$1',[id(45)]),/finance_backdate_posted_transaction_fk/,'approved historic transaction cannot be deleted and accidentally reverse drawer');
+ await reject(()=>q('delete from transactions where id=$1',[id(46)]),/finance_backdate_posted_transaction_fk/,'approved current transaction cannot bypass audit via deletion');
  console.log('All',checks,'isolated finance backdate checks passed.');
 }finally{await db.close()}
