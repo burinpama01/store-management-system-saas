@@ -167,7 +167,7 @@ export async function createTransactionAction(
       if (disposition === "invalid") return { error: "วันที่ไม่ถูกต้องหรือเป็นวันที่ในอนาคต" };
       if (disposition === "approval") {
         const reason = (formData.get("backdateReason") as string | null)?.trim() || "";
-        if (!reason || reason.length > 200) return { error: "บันทึกย้อนหลังเกิน 3 วัน ต้องส่งคำขอพร้อมเหตุผลผ่านหน้าบัญชีเว็บหรือแอปรุ่นใหม่" };
+        if (!reason || reason.length > 200) return { error: "บันทึกย้อนหลังตั้งแต่ 1 วัน ต้องส่งคำขอพร้อมเหตุผลผ่านหน้าบัญชีเว็บหรือแอปรุ่นใหม่" };
         const result = await requestFinanceBackdate({ organizationId: ctx.organizationId, storeId: ctx.storeId, userId: user.id, role: ctx.role, canManage: canManageCashflow }, {
           id: requestId ?? randomUUID(), type, categoryId, amount, paymentMethod, note, date, reason,
         });

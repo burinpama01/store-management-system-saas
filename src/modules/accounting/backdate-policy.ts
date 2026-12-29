@@ -1,5 +1,5 @@
 /** Calendar dates in the store timezone; no rolling-hour or UTC-day surprises. */
-export const FINANCE_DIRECT_BACK_DAYS = 3;
+export const FINANCE_DIRECT_BACK_DAYS = 0;
 export function financeDateDisposition(date: string, today: string): 'direct' | 'approval' | 'invalid' {
   const parse = (s: string) => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return NaN;

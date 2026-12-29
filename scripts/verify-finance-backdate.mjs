@@ -18,7 +18,9 @@ try{
  create table cash_ledger_entries(id uuid primary key default gen_random_uuid(),organization_id uuid,store_id uuid,type text,amount numeric,balance_after numeric,transaction_id uuid,created_by_user_id uuid,created_at timestamptz default now());
  alter table transactions enable row level security;
  create policy fixture_insert on transactions for insert to authenticated with check(true);
- grant insert,select on transactions to authenticated; grant select on stores to authenticated;
+ create policy fixture_update on transactions for update to authenticated using(true) with check(true);
+ create policy fixture_select on transactions for select to authenticated using(true);
+ grant insert,select,update on transactions to authenticated; grant select on stores to authenticated;
  `);
  const perm=fs.readFileSync('supabase/migrations/20260901000002_unified_pos_rpc.sql','utf8');await run(perm.slice(perm.indexOf('create or replace function public.user_has_permission_in_store('),perm.indexOf('-- auth_user_has_permission เดิม')));
  await run(fs.readFileSync('supabase/migrations/20261229140844_finance_backdate_approval.sql','utf8'));
@@ -29,13 +31,15 @@ try{
  const today=(await one("select ((now() at time zone 'Asia/Bangkok')::date)::text as d")).d;const d=n=>new Date(Date.parse(today+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
  check((await one("select has_function_privilege('authenticated','public.request_finance_backdate(uuid,uuid,uuid,uuid,text,uuid,numeric,text,text,date,text)','execute') as a,has_function_privilege('anon','public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text,text)','execute') as b")).a===false,'direct RPC denied to authenticated');
  check((await one("select has_function_privilege('anon','public.decide_finance_backdate(uuid,uuid,uuid,uuid,text,text,text)','execute') as ok")).ok===false,'anon decide denied');
- const req=async(n,{actor=staff,target=store,o=org,c=cat,date=d(-4),amount=80,payment='cash',reason='late receipt'}={})=>(await one('select request_finance_backdate($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as status',[o,target,actor,id(n),'expense',c,amount,payment,'milk',date,reason])).status;
+ const req=async(n,{actor=staff,target=store,o=org,c=cat,date=d(-1),amount=80,payment='cash',reason='late receipt'}={})=>(await one('select request_finance_backdate($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as status',[o,target,actor,id(n),'expense',c,amount,payment,'milk',date,reason])).status;
  const decide=async(n,actor=owner,decision='approve',target=store,o=org,effect=decision==='approve'?'current':null)=>(await one('select decide_finance_backdate($1,$2,$3,$4,$5,$6,$7) as status',[o,target,actor,id(n),decision,'checked',effect])).status;
  const counts=()=>one('select (select count(*)::int from transactions) as tx,(select count(*)::int from cash_ledger_entries) as cash');
  await run("set role authenticated");
  const direct=async(n,date)=>q("insert into transactions(id,organization_id,store_id,type,category_id,category_name,amount,payment_method,date,created_by_user_id) values($1,$2,$3,'expense',$4,'ice',10,'cash',$5,$6)",[id(n),org,store,cat,date,staff]);
- await direct(20,d(-3));check(true,'three days allowed by RLS');
- await reject(()=>direct(21,d(-4)),/row-level security/,'four days blocked in direct insert');
+ await direct(20,d(0));check(true,'today allowed by RLS');
+ await reject(()=>direct(21,d(-1)),/row-level security/,'yesterday blocked in direct insert');
+ await reject(()=>direct(23,d(-4)),/row-level security/,'older day blocked in direct insert');
+ await reject(()=>q('update transactions set date=$1 where id=$2',[d(-1),id(20)]),/finance_date_update_requires_approval/,'cannot bypass approval by editing date');
  await reject(()=>direct(22,d(1)),/row-level security/,'future date blocked');
  await run('reset role');
  // baseline transaction from direct policy check has no cash record in this isolated fixture
@@ -43,7 +47,7 @@ try{
  check(await req(30)==='pending','same request id is idempotent');
  check((await counts()).tx===1&&(await counts()).cash===0,'pending has no transaction/cash side effects');
  await reject(()=>req(30,{amount:81}),/finance_request_conflict/,'changed content same request is not overwritten');
- await reject(()=>req(31,{date:d(-3)}),/finance_invalid_request/,'not a backdate request within direct window');
+ await reject(()=>req(31,{date:d(0)}),/finance_invalid_request/,'not a backdate request within direct window');
  await reject(()=>req(31,{reason:''}),/finance_invalid_request/,'reason required');
  await reject(()=>req(31,{c:otherCat}),/finance_category_invalid/,'cross-store category denied');
  await reject(()=>req(31,{target:other,o:otherOrg,c:otherCat}),/finance_forbidden/,'cross-organization denied');
@@ -53,7 +57,7 @@ try{
  check(await decide(30,owner)==='approved','owner approves');
  check(await decide(30,owner)==='approved','repeat approval idempotent');
  let c=await counts();check(c.tx===2&&c.cash===1,'approval posts one transaction + one ledger');
- const saved=await one("select date::text as date,created_by_user_id as actor,amount from transactions where id=$1",[id(30)]);check(saved.date===d(-4)&&saved.actor===staff&&Number(saved.amount)===80,'preserve original date/submitter/amount');
+ const saved=await one("select date::text as date,created_by_user_id as actor,amount from transactions where id=$1",[id(30)]);check(saved.date===d(-1)&&saved.actor===staff&&Number(saved.amount)===80,'preserve original date/submitter/amount');
  check(await req(30)==='approved','replayed request returns approved');
  await reject(()=>decide(30,owner,'reject'),/finance_request_decided/,'cannot reverse completed approval');
  await req(31,{payment:'transfer'});check(await decide(31,admin,'approve',store,org,null)==='approved','admin approves transfer');c=await counts();check(c.tx===3&&c.cash===1,'transfer does not move cash');
@@ -73,7 +77,7 @@ try{
  const openedAt=(await one("select (now()-interval '1 hour')::text as t")).t;
  const drawer=async()=>Number((await one("select 500+coalesce((select balance_after from cash_ledger_entries where store_id=$1 order by created_at desc limit 1),0)-coalesce((select balance_after from cash_ledger_entries where store_id=$1 and created_at<$2::timestamptz order by created_at desc limit 1),0) as expected",[store,openedAt])).expected);
  check(await drawer()===500,'current drawer starts at 500');
- await req(45);check(await drawer()===500,'pending old expense leaves current drawer unchanged');
+ await req(45,{date:d(-4)});check(await drawer()===500,'pending old expense leaves current drawer unchanged');
  await decide(45,owner,'approve',store,org,'historical');check(await drawer()===500,'already paid old expense preserves 500 expected cash');
  await decide(45,owner,'approve',store,org,'historical');check(await drawer()===500,'repeat historical approval keeps same balance');
  await req(46);await decide(46);check(await drawer()===420,'cash physically paid now reduces drawer exactly 80');

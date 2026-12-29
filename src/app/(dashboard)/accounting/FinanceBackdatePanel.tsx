@@ -21,7 +21,7 @@ export function FinanceBackdatePanel({rows,error,canApprove}:{rows:FinanceBackda
     });
   }
   return <section className="rounded-xl border p-4 space-y-3">
-    <h2 className="font-bold text-lg">คำขอรายรับรายจ่ายย้อนหลังเกิน 3 วัน</h2>
+    <h2 className="font-bold text-lg">คำขอรายรับรายจ่ายย้อนหลังตั้งแต่ 1 วัน</h2>
     {error && <p role="alert" className="text-red-600">{error}</p>}
     {message && <p role="status">{message}</p>}
     {rows.map(r=><div key={r.id} className="border-t pt-3 text-sm space-y-1">
@@ -34,7 +34,7 @@ export function FinanceBackdatePanel({rows,error,canApprove}:{rows:FinanceBackda
       </div>}
       {selected?.id===r.id&&<div className="rounded bg-gray-100 p-3 space-y-2">
         <p>{selected.decision==="approve"?"ยืนยันลงบัญชีจริงตามวันที่รายการ":"ยืนยันปฏิเสธ จะไม่มีการลงบัญชี"}</p>
-        {selected.decision==="approve"&&r.payment_method==="cash"&&<fieldset className="space-y-2"><legend>ผลต่อเงินสด (ต้องเลือก)</legend><label className="block"><input type="radio" name="cashEffect" checked={cashEffect==="historical"} onChange={()=>setCashEffect("historical")}/> รับ/จ่ายเงินสดไปแล้วในอดีต (ไม่ปรับลิ้นชักปัจจุบัน)</label><label className="block"><input type="radio" name="cashEffect" checked={cashEffect==="current"} onChange={()=>setCashEffect("current")}/> รับ/จ่ายเงินสดจริงตอนอนุมัติ (ปรับลิ้นชักปัจจุบัน)</label></fieldset>}
+        {selected.decision==="approve"&&r.payment_method==="cash"&&<fieldset className="space-y-2"><legend>กรณีพิเศษ: ผลต่อเงินสด (ต้องเลือก)</legend><label className="block"><input type="radio" name="cashEffect" checked={cashEffect==="historical"} onChange={()=>setCashEffect("historical")}/> รับ/จ่ายเงินสดไปแล้วในอดีต (ไม่ปรับลิ้นชักปัจจุบัน)</label><label className="block"><input type="radio" name="cashEffect" checked={cashEffect==="current"} onChange={()=>setCashEffect("current")}/> รับ/จ่ายเงินสดจริงตอนอนุมัติ (ปรับลิ้นชักปัจจุบัน)</label></fieldset>}
         <input value={note} onChange={e=>setNote(e.target.value)} maxLength={200} placeholder="หมายเหตุผู้อนุมัติ (ไม่บังคับ)" className="block w-full border rounded p-2" />
         <button type="button" disabled={busy||(selected.decision==="approve"&&r.payment_method==="cash"&&!cashEffect)} onClick={submit} className="rounded bg-green-700 text-white px-3 py-2">ยืนยัน</button>{" "}
         <button type="button" disabled={busy} onClick={()=>setSelected(null)} className="rounded border px-3 py-2">ยกเลิก</button>

@@ -1,4 +1,4 @@
--- Manual income/expense backdating: today through three calendar days before today.
+-- Manual income/expense: today only; prior calendar dates require owner/admin approval.
 -- Automatic POS, payroll and purchasing posting remain on their existing trusted paths.
 create table public.finance_backdate_requests (
   id uuid primary key,
@@ -34,10 +34,28 @@ create policy transactions_manual_date_limit on public.transactions as restricti
 with check (
   type not in ('income','expense') or exists (
     select 1 from public.stores s where s.id=transactions.store_id and s.organization_id=transactions.organization_id
-      and transactions.date between (now() at time zone coalesce(s.timezone,'Asia/Bangkok'))::date-3
-                   and (now() at time zone coalesce(s.timezone,'Asia/Bangkok'))::date
+      and transactions.date = (now() at time zone coalesce(s.timezone,'Asia/Bangkok'))::date
   )
 );
+
+-- Do not allow an authenticated direct update to change a current entry into
+-- a backdated one, while preserving trusted internal paths and non-date updates.
+create or replace function public.guard_manual_finance_date_update()
+returns trigger language plpgsql security invoker set search_path=public,pg_temp as $$
+begin
+  if current_user='authenticated' and new.type in ('income','expense')
+     and (new.date is distinct from old.date or new.store_id is distinct from old.store_id
+          or new.organization_id is distinct from old.organization_id or new.type is distinct from old.type)
+     and not exists (select 1 from public.stores s where s.id=new.store_id and s.organization_id=new.organization_id
+       and new.date=(now() at time zone coalesce(s.timezone,'Asia/Bangkok'))::date) then
+    raise exception 'finance_date_update_requires_approval' using errcode='42501';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guard_manual_finance_date_update() from public,anon,authenticated;
+create trigger transactions_manual_date_update before update on public.transactions
+  for each row execute function public.guard_manual_finance_date_update();
 
 create or replace function public.request_finance_backdate(
   p_org uuid,p_store uuid,p_actor uuid,p_id uuid,p_type text,p_category uuid,p_amount numeric,
@@ -53,7 +71,7 @@ begin
   end if;
   select (now() at time zone coalesce(s.timezone,'Asia/Bangkok'))::date into v_today
   from public.stores s where s.id=p_store and s.organization_id=p_org and s.is_active;
-  if not found or p_id is null or p_date is null or p_date >= v_today-3 or
+  if not found or p_id is null or p_date is null or p_date >= v_today or
      p_type is null or p_type not in ('income','expense') or p_amount is null or
      p_amount <= 0 or p_amount > 10000000 or round(p_amount,2)<>p_amount or
      p_payment is null or p_payment not in ('cash','transfer') or

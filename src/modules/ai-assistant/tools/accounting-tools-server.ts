@@ -39,7 +39,7 @@ export function createServerAccountingToolDeps(): AccountingToolDeps {
       const store = await getStore(input.storeId);
       if (store.error || !store.data?.timezone) throw new SettingUnavailableError("โหลดเวลาร้านไม่สำเร็จ");
       const disposition = financeDateDisposition(input.date, getStoreLocalDate(store.data.timezone));
-      if (disposition !== "direct") throw new Error(disposition === "approval" ? "ย้อนหลังเกิน 3 วัน กรุณาส่งคำขออนุมัติในหน้าบัญชี" : "วันที่ไม่ถูกต้อง");
+      if (disposition !== "direct") throw new Error(disposition === "approval" ? "ย้อนหลังตั้งแต่ 1 วัน กรุณาส่งคำขออนุมัติในหน้าบัญชี" : "วันที่ไม่ถูกต้อง");
       const result = await createTransaction({
         storeId: input.storeId,
         organizationId: input.organizationId,

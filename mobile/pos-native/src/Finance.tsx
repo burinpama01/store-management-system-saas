@@ -138,7 +138,7 @@ export function Finance({ request, busy, perform }: Props) {
         <Text style={ui.bold}>{mode === 'income' ? 'รับเงินทาง' : 'จ่ายด้วย'}</Text>
         <Choices items={(['cash', 'transfer'] as const).map(id => ({ id, label: PAY_LABEL[id] }))} value={pay} onChange={setPay} disabled={busy} />
         <TextInput accessibilityLabel="หมายเหตุ" placeholder="หมายเหตุ (ไม่บังคับ)" placeholderTextColor={theme.muted} maxLength={200} value={note} onChangeText={setNote} style={ui.input} />
-        {needsApproval && <View style={{gap:6}}><Text style={ui.small}>ย้อนหลังเกิน 3 วัน ต้องขออนุมัติก่อน ยังไม่ลงบัญชี</Text><TextInput accessibilityLabel='เหตุผลขออนุมัติ' placeholder='เหตุผลขออนุมัติ' maxLength={200} value={backdateReason} onChangeText={setBackdateReason} style={ui.input}/></View>}
+        {needsApproval && <View style={{gap:6}}><Text style={ui.small}>ย้อนหลังตั้งแต่ 1 วัน ต้องขออนุมัติก่อน ยังไม่ลงบัญชี</Text>{pay==='cash'&&<Text style={ui.small}>เงินสดย้อนหลังใช้เฉพาะกรณีพิเศษ เนื่องจากต้องปิดรอบเงินสดทุกวัน</Text>}<TextInput accessibilityLabel='เหตุผลขออนุมัติ' placeholder='เหตุผลขออนุมัติ' maxLength={200} value={backdateReason} onChangeText={setBackdateReason} style={ui.input}/></View>}
         {data.photos ? <Photos photos={photos} busy={busy} onAdd={source => void addPhoto(source)} onRemove={id => setPhotos(all => all.filter(photo => photo.id !== id))} /> : <Text style={ui.small}>ระบบเก็บรูปของรายการทั่วไปยังไม่เปิดใช้</Text>}
         <View style={ui.actions}><Btn label={needsApproval?'ส่งคำขออนุมัติ':mode === 'income' ? 'บันทึกรายรับ' : 'บันทึกรายจ่าย'} disabled={busy} onPress={save} /><Btn outline label="ล้างฟอร์ม" disabled={busy} onPress={reset} /></View>
       </> : !options ? <Text style={ui.muted}>กำลังโหลด…</Text> : <>

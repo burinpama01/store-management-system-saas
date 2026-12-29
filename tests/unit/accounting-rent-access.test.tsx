@@ -181,15 +181,15 @@ describe("รายจ่ายค่าเช่าในหน้าบัญ�
 
 describe("กติกาบันทึกรายรับรายจ่ายย้อนหลัง",()=>{
   it("APK เดิมไม่ส่งเหตุผล ต้องไม่เขียนบัญชี",async()=>{
-    const fd=form(ID(3));fd.set("date","2026-12-16");
+    const fd=form(ID(3));fd.set("date","2026-12-19");
     const r=await createTransactionAction({error:null},fd);
-    expect(r.error).toContain("ย้อนหลังเกิน 3 วัน");expect(wrote("insert")).toHaveLength(0);expect(m.requestBackdate).not.toHaveBeenCalled();
+    expect(r.error).toContain("ย้อนหลังตั้งแต่ 1 วัน");expect(wrote("insert")).toHaveLength(0);expect(m.requestBackdate).not.toHaveBeenCalled();
   });
   it("ยื่นคำขอพร้อมเหตุผล ไม่สร้างบัญชีจริง",async()=>{
-    const fd=form(ID(3));fd.set("date","2026-12-16");fd.set("backdateReason","ลืมลงบัญชี");fd.set("requestId",ID(1));
+    const fd=form(ID(3));fd.set("date","2026-12-19");fd.set("backdateReason","ลืมลงบัญชี");fd.set("requestId",ID(1));
     const r=await createTransactionAction({error:null},fd);
     expect(r).toEqual({error:null,approvalStatus:"pending"});expect(wrote("insert")).toHaveLength(0);
-    expect(m.requestBackdate).toHaveBeenCalledWith(expect.objectContaining({storeId:"s1",userId:"u1"}),expect.objectContaining({date:"2026-12-16",reason:"ลืมลงบัญชี"}));
+    expect(m.requestBackdate).toHaveBeenCalledWith(expect.objectContaining({storeId:"s1",userId:"u1"}),expect.objectContaining({date:"2026-12-19",reason:"ลืมลงบัญชี"}));
   });
   it("วันที่อนาคตไม่เขียนหรือส่งคำขอ",async()=>{
     const fd=form(ID(3));fd.set("date","2026-12-21");const r=await createTransactionAction({error:null},fd);

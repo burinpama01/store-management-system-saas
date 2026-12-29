@@ -630,7 +630,7 @@ function AccountingEntryDialog({
 
         {needsApproval && !formState.approvalStatus && (
           <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">
-            <p>ย้อนหลังเกิน 3 วัน ต้องได้รับอนุมัติจากเจ้าของร้านหรือแอดมินก่อน ระบบจะยังไม่ลงบัญชี</p>
+            <p>ย้อนหลังตั้งแต่ 1 วัน ต้องได้รับอนุมัติจากเจ้าของร้านหรือแอดมินก่อน ระบบจะยังไม่ลงบัญชี</p><p className="mt-1 font-medium">เงินสดย้อนหลังใช้เฉพาะกรณีพิเศษ เพราะร้านต้องปิดและกระทบยอดเงินสดทุกวัน เงินโอนไม่กระทบลิ้นชัก</p>
             <label className="block mt-2">เหตุผลในการขออนุมัติ
               <textarea name="backdateReason" required maxLength={200} className="block w-full border rounded p-2" />
             </label>
