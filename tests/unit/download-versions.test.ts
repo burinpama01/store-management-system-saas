@@ -89,6 +89,22 @@ describe("เวอร์ชันชุดติดตั้งที่หน�
   });
 });
 
+describe("Android POS download on the landing page", () => {
+  it("offers only the current native POS APK and shows its public version name", async () => {
+    const { ANDROID_POS_VERSION_NAME, ANDROID_POS_LATEST_BUILD } = await import("@/modules/native-pos/android-pos-version");
+    const source = read("src/app/page.tsx");
+    const config = JSON.parse(read("mobile/pos-native/app.json")) as { expo: { version: string; android: { versionCode: number } } };
+    if (config.expo.android.versionCode === ANDROID_POS_LATEST_BUILD) expect(ANDROID_POS_VERSION_NAME).toBe(config.expo.version);
+    expect(config.expo.android.versionCode).toBeGreaterThanOrEqual(ANDROID_POS_LATEST_BUILD);
+    expect(source).not.toContain('href="/download/android"');
+    expect(source).toContain('href="/download/android-pos"');
+    expect(source).toContain('v{ANDROID_POS_VERSION_NAME}');
+    expect(source).not.toContain('ANDROID_POS_LATEST_BUILD');
+    expect(source).toContain('href="/download/windows-launcher"');
+    expect(source).toContain('href="/download/pos-launcher"');
+  });
+});
+
 describe("อ่านรุ่นแอปจาก User-Agent", () => {
   const androidUa = (suffix: string) =>
     `Mozilla/5.0 (Linux; Android 13; SM-A135F) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 ${suffix}`;
