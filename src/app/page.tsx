@@ -10,7 +10,7 @@ import { getFreeTrialCampaign } from "@/modules/billing/platform-settings";
 import { isFreeTrialCampaignOpen } from "@/modules/billing/free-trial";
 import { LAUNCHER_VERSION } from "@/modules/launcher/version";
 import { POS_LAUNCHER_VERSION } from "@/modules/launcher/pos-launcher-version";
-import { ANDROID_POS_LATEST_BUILD } from "@/modules/native-pos/android-pos-version";
+import { ANDROID_POS_VERSION_NAME } from "@/modules/native-pos/android-pos-version";
 
 // อ่านสถานะแคมเปญทดลองฟรีจาก platform_settings ทุกครั้ง เพื่อให้ CTA ตรงกับที่ super-admin ตั้งไว้
 export const dynamic = "force-dynamic";
@@ -97,18 +97,11 @@ export default async function LandingPage() {
               ดูแพ็กเกจและราคา
             </Link>
             <a
-              href="/download/android"
-              className="btn-secondary reference-secondary-cta"
-              rel="nofollow"
-            >
-              <span aria-hidden="true">📱</span> ดาวน์โหลดแอป (Android)
-            </a>
-            <a
               href="/download/android-pos"
               className="btn-secondary reference-secondary-cta"
               rel="nofollow"
             >
-              <span aria-hidden="true">🛒</span> แอปขายหน้าร้าน StoreOS POS (Android 64 บิต · รุ่น {ANDROID_POS_LATEST_BUILD})
+              <span aria-hidden="true">🛒</span> แอปขายหน้าร้าน StoreOS POS (Android 64 บิต · v{ANDROID_POS_VERSION_NAME})
             </a>
             <a
               href="/download/windows-launcher"
