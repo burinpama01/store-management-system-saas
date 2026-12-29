@@ -26,9 +26,10 @@ describe("รุ่นแอป StoreOS POS Android ที่เว็บปร�
     expect(ANDROID_POS_UPDATE_URL.endsWith(ANDROID_DOWNLOAD_PATH)).toBe(false);
     expect(ANDROID_POS_APK_OBJECT).not.toBe("storeos-android.apk");
   });
-  it("ปุ่มโหลดบนหน้าแรกบอกเลขรุ่นจากค่าเดียวกับที่แอปใช้เช็กอัปเดต (ไม่พิมพ์เลขตายตัว)", () => {
+  it("ปุ่มโหลดบนหน้าแรกแสดงชื่อเวอร์ชันเผยแพร่ ไม่ใช่เลข build ภายใน (ไม่พิมพ์เลขตายตัว)", () => {
     const page = readFileSync("src/app/page.tsx", "utf8");
-    expect(page).toContain("แอปขายหน้าร้าน StoreOS POS (Android 64 บิต · รุ่น {ANDROID_POS_LATEST_BUILD})");
+    expect(page).toContain("แอปขายหน้าร้าน StoreOS POS (Android 64 บิต · v{ANDROID_POS_VERSION_NAME})");
+    expect(page).not.toContain("ANDROID_POS_LATEST_BUILD");
   });
   it("route ดาวน์โหลด redirect ไปไฟล์ APK ของแอปนี้", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
