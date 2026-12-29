@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useTransition, useState } from "react";
+import { useActionState, useTransition, useState, useRef } from "react";
+import { financeDateDisposition } from "@/modules/accounting/backdate-policy";
 import type { Transaction, AccountingCategory, TransactionType } from "@/modules/accounting/types";
 import type { CashflowSummary } from "@/modules/accounting/types";
 import { INGREDIENT_EXPENSE_CATEGORIES } from "@/modules/purchasing/types";
@@ -80,6 +81,7 @@ interface Props {
   categories: AccountingCategory[];
   summary: CashflowSummary;
   cashBalance: number;
+  today?: string;
   dateFrom: string;
   dateTo: string;
   typeFilter: string;
@@ -99,6 +101,7 @@ export function AccountingManager({
   categories,
   summary,
   cashBalance,
+  today = new Date().toISOString().slice(0,10),
   dateFrom,
   dateTo,
   typeFilter,
@@ -239,6 +242,7 @@ export function AccountingManager({
               <AccountingEntryDialog
                 categories={billsRequired ? categories.filter((c) => c.type !== "expense" || !INGREDIENT_EXPENSE_CATEGORIES.includes(c.name.trim())) : categories}
                 billsRequired={billsRequired}
+                today={today}
                 onClose={() => setEntryDialogOpen(false)}
                 onSaved={() => {
                   setEntryDialogOpen(false);
@@ -497,20 +501,27 @@ export function AccountingManager({
 function AccountingEntryDialog({
   categories,
   billsRequired,
+  today,
   onClose,
   onSaved,
 }: {
   categories: AccountingCategory[];
   billsRequired: boolean;
+  today: string;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [addType, setAddType] = useState<"income" | "expense">("income");
   const filteredCats = categories.filter((c) => c.type === addType);
+  const [entryDate,setEntryDate] = useState(today);
+  const requestId = useRef<string | null>(null);
+  const needsApproval = financeDateDisposition(entryDate,today) === "approval";
   const [formState, formAction, isPending] = useActionState(
     async (prev: { error: string | null }, fd: FormData) => {
+      requestId.current ??= crypto.randomUUID();
+      fd.set("requestId",requestId.current);
       const result = await createTransactionAction(prev, fd);
-      if (!result.error) onSaved();
+      if (!result.error && !result.approvalStatus) onSaved();
       return result;
     },
     { error: null },
@@ -556,7 +567,9 @@ function AccountingEntryDialog({
           <input
             type="date"
             name="date"
-            defaultValue={new Date().toISOString().split("T")[0]}
+            value={entryDate}
+            onChange={(e) => setEntryDate(e.target.value)}
+            max={today}
             required
             className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
           />
@@ -615,6 +628,15 @@ function AccountingEntryDialog({
           />
         </div>
 
+        {needsApproval && !formState.approvalStatus && (
+          <div className="rounded border border-amber-200 bg-amber-50 p-3 text-sm">
+            <p>ย้อนหลังตั้งแต่ 1 วัน ต้องได้รับอนุมัติจากเจ้าของร้านหรือแอดมินก่อน ระบบจะยังไม่ลงบัญชี</p><p className="mt-1 font-medium">เงินสดย้อนหลังใช้เฉพาะกรณีพิเศษ เพราะร้านต้องปิดและกระทบยอดเงินสดทุกวัน เงินโอนไม่กระทบลิ้นชัก</p>
+            <label className="block mt-2">เหตุผลในการขออนุมัติ
+              <textarea name="backdateReason" required maxLength={200} className="block w-full border rounded p-2" />
+            </label>
+          </div>
+        )}
+        {formState.approvalStatus && <p role="status" className="rounded bg-amber-50 p-3 text-sm">คำขอ{formState.approvalStatus === "pending" ? "รออนุมัติ — ยังไม่ลงบัญชี" : formState.approvalStatus === "approved" ? "อนุมัติแล้ว" : "ถูกปฏิเสธ"} <button type="button" className="underline" onClick={onSaved}>ปิด</button></p>}
         {formState.error && (
           <p className="text-xs text-red-600">{formState.error}</p>
         )}
@@ -622,13 +644,14 @@ function AccountingEntryDialog({
         <Button
           type="submit"
           loading={isPending}
+          disabled={!!formState.approvalStatus}
           className={`w-full py-2 text-sm font-medium text-white rounded transition-colors ${
             addType === "income"
               ? "bg-green-700 hover:bg-green-800"
               : "bg-red-600 hover:bg-red-700"
           }`}
         >
-          บันทึก{TYPE_LABEL[addType]}
+          {needsApproval ? "ส่งคำขออนุมัติ" : `บันทึก${TYPE_LABEL[addType]}`}
         </Button>
       </form>
     </ModalDialog>

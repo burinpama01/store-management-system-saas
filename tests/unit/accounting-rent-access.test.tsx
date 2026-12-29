@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   duplicate: false,
   calls: [] as Array<{ table: string; op: string; args: unknown[] }>,
   log: vi.fn(async (event: Record<string, unknown>) => void event),
+  requestBackdate:vi.fn(async()=>({error:null,status:"pending"})),
 }));
 const ID = (n: number) => `${n}1111111-1111-4111-8111-111111111111`;
 const cat = (n: number, name: string, type: string, cost_type: string | null): Row => ({ id: ID(n), store_id: "s1", organization_id: "o1", name, type, cost_type, is_default: false, sort_order: n });
@@ -32,6 +33,8 @@ function rowsFor(table: string, calls: typeof m.calls): Row[] {
   return id ? rows.filter((r) => r.id === id) : rows;
 }
 
+vi.mock("@/modules/accounting/backdate-requests", () => ({ listFinanceBackdates: async()=>({data:[],error:null}),requestFinanceBackdate:m.requestBackdate,decideFinanceBackdate:async()=>({error:null}) }));
+vi.mock("@/modules/attendance/date", async(original)=>({...await original<typeof import("@/modules/attendance/date")>(),getStoreLocalDate:()=>"2026-12-20"}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }), usePathname: () => "/accounting", redirect: vi.fn() }));
 vi.mock("@/modules/auth/guards", () => ({
@@ -45,7 +48,7 @@ vi.mock("@/modules/auth/session", () => ({
 }));
 vi.mock("@/modules/system/event-log", () => ({ logSystemEvent: m.log }));
 vi.mock("@/modules/cashflow/repository", () => ({ listCashSessions: async () => ({ data: [] }), getCurrentCashDrawer: async () => 0 }));
-vi.mock("@/modules/stores/repository", () => ({ getStore: async () => ({ data: null }) }));
+vi.mock("@/modules/stores/repository", () => ({ getStore: async () => ({ data: {timezone:"Asia/Bangkok"}, error:null }) }));
 vi.mock("@/modules/purchasing/access", () => ({ getPurchaseSubmitAccess: async () => ({ decision: { allowed: false } }), ingredientExpenseBlock: async () => null }));
 vi.mock("@/modules/purchasing/repository", () => ({ isPurchaseBillTransaction: async () => false }));
 vi.mock("@/server/integrations/supabase/server", () => ({
@@ -83,7 +86,7 @@ const form = (categoryId: string, note = "") => {
 };
 const wrote = (op: string) => m.calls.filter((c) => c.op === op);
 
-beforeEach(() => { m.role = "owner"; m.catError = false; m.duplicate = false; m.calls = []; m.log.mockClear(); });
+beforeEach(() => { m.role = "owner"; m.catError = false; m.duplicate = false; m.calls = []; m.log.mockClear(); m.requestBackdate.mockClear(); });
 
 describe("รายจ่ายค่าเช่าในหน้าบัญชี", () => {
   it("นับเป็นค่าเช่าจากประเภท ชื่อหมวด และหมายเหตุ เฉพาะรายจ่าย", () => {
@@ -173,5 +176,23 @@ describe("รายจ่ายค่าเช่าในหน้าบัญ�
     expect(sql).toContain("coalesce(note, '') not like '%ค่าเช่า%'");
     expect(sql).toContain("c.cost_type = 'rent'");
     expect(sql).not.toMatch(/^\s*(update|delete from|insert|alter)\b/im);
+  });
+});
+
+describe("กติกาบันทึกรายรับรายจ่ายย้อนหลัง",()=>{
+  it("APK เดิมไม่ส่งเหตุผล ต้องไม่เขียนบัญชี",async()=>{
+    const fd=form(ID(3));fd.set("date","2026-12-19");
+    const r=await createTransactionAction({error:null},fd);
+    expect(r.error).toContain("ย้อนหลังตั้งแต่ 1 วัน");expect(wrote("insert")).toHaveLength(0);expect(m.requestBackdate).not.toHaveBeenCalled();
+  });
+  it("ยื่นคำขอพร้อมเหตุผล ไม่สร้างบัญชีจริง",async()=>{
+    const fd=form(ID(3));fd.set("date","2026-12-19");fd.set("backdateReason","ลืมลงบัญชี");fd.set("requestId",ID(1));
+    const r=await createTransactionAction({error:null},fd);
+    expect(r).toEqual({error:null,approvalStatus:"pending"});expect(wrote("insert")).toHaveLength(0);
+    expect(m.requestBackdate).toHaveBeenCalledWith(expect.objectContaining({storeId:"s1",userId:"u1"}),expect.objectContaining({date:"2026-12-19",reason:"ลืมลงบัญชี"}));
+  });
+  it("วันที่อนาคตไม่เขียนหรือส่งคำขอ",async()=>{
+    const fd=form(ID(3));fd.set("date","2026-12-21");const r=await createTransactionAction({error:null},fd);
+    expect(r.error).toContain("อนาคต");expect(wrote("insert")).toHaveLength(0);expect(m.requestBackdate).not.toHaveBeenCalled();
   });
 });

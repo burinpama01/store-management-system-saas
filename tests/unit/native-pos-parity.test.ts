@@ -53,6 +53,7 @@ vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log, logActionE
 vi.mock('@/modules/floor-plan/repository', () => ({ getPublishedFloorPlan: m.floorPlan }));
 vi.mock('@/modules/hr/advanced/sales-target', () => ({ loadSalesTarget: m.salesTarget }));
 
+vi.mock('@/modules/accounting/backdate-requests',()=>({listFinanceBackdates:async()=>({data:[],error:null}),requestFinanceBackdate:async()=>({error:null,status:'pending'}),decideFinanceBackdate:async()=>({error:null})}));
 import { applyPassLines, nativeParity, parityBodyLimit, receiptHeader } from '@/modules/native-pos/parity';
 
 const storeId = '10000000-0000-4000-8000-000000000001';

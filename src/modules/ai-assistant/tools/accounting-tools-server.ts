@@ -3,6 +3,9 @@
 // เรียกชั้น repository เดียวกับที่หน้าเว็บใช้ ไม่ลง query เอง — กติกาทางธุรกิจที่อยู่
 // ในชั้นนั้น (เช่นค่าเริ่มต้นของช่องทางชำระ) จึงเป็นชุดเดียวกันทั้งสองทาง
 
+import { getStore } from "@/modules/stores/repository";
+import { getStoreLocalDate } from "@/modules/attendance/date";
+import { financeDateDisposition } from "@/modules/accounting/backdate-policy";
 import {
   createTransaction,
   listAccountingCategories,
@@ -33,6 +36,10 @@ export function createServerAccountingToolDeps(): AccountingToolDeps {
       if (!canViewRent(input.role) && isRentExpense(input)) throw new Error(RENT_EXPENSE_DENIED);
       const blocked = input.type === "expense" ? await ingredientExpenseBlock(input, input.categoryName) : null;
       if (blocked) throw blocked.retry ? new SettingUnavailableError(blocked.message) : new Error(blocked.message);
+      const store = await getStore(input.storeId);
+      if (store.error || !store.data?.timezone) throw new SettingUnavailableError("โหลดเวลาร้านไม่สำเร็จ");
+      const disposition = financeDateDisposition(input.date, getStoreLocalDate(store.data.timezone));
+      if (disposition !== "direct") throw new Error(disposition === "approval" ? "ย้อนหลังตั้งแต่ 1 วัน กรุณาส่งคำขออนุมัติในหน้าบัญชี" : "วันที่ไม่ถูกต้อง");
       const result = await createTransaction({
         storeId: input.storeId,
         organizationId: input.organizationId,

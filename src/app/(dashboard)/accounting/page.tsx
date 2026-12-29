@@ -1,3 +1,7 @@
+import { getStoreLocalDate } from "@/modules/attendance/date";
+import { listFinanceBackdates } from "@/modules/accounting/backdate-requests";
+import { canApproveFinanceBackdate } from "@/modules/accounting/backdate-policy";
+import { FinanceBackdatePanel } from "./FinanceBackdatePanel";
 import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import {
@@ -24,11 +28,11 @@ export default async function AccountingPage({
 }: {
   searchParams: Promise<Record<string, string>>;
 }) {
-  const { ctx, resolved } = await getResolvedCurrentPermissions();
+  const { user, ctx, resolved } = await getResolvedCurrentPermissions();
   if (!resolved.can("cashflow.view")) redirect("/dashboard");
 
   const params = await searchParams;
-  const today = new Date().toISOString().split("T")[0];
+  const today = getStoreLocalDate(ctx.storeTimezone);
   const monthStart = today.slice(0, 7) + "-01";
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
   const isValidDate = (s: string) => DATE_RE.test(s) && !isNaN(Date.parse(s));
@@ -62,10 +66,13 @@ export default async function AccountingPage({
   const photoCounts = Object.fromEntries((await countTransactionImages((txRes.data ?? []).map((tx) => tx.id))) ?? []);
 
   const currency = storeRes.data?.currencyCode ?? "THB";
+  const scope = {organizationId:ctx.organizationId,storeId:ctx.storeId,userId:user.id,role:ctx.role,canManage:canManageCashflow};
+  const requests = await listFinanceBackdates(scope);
 
   return (
     <>
       <AccountingManager
+        today={today}
         storeId={ctx.storeId}
         canAttachBill={billAccess.decision.allowed}
         billsRequired={billAccess.decision.allowed && billAccess.decision.expenseMode}
@@ -84,6 +91,7 @@ export default async function AccountingPage({
         typeFilter={typeFilter}
         page={page}
       />
+      <div className="page-shell pt-0"><FinanceBackdatePanel rows={requests.data} error={requests.error} canApprove={canApproveFinanceBackdate(ctx.role,canManageCashflow)} /></div>
       <div className="page-shell pt-0">
         <CashSessionsHistory sessions={cashSessionsRes.data ?? []} currency={currency} />
       </div>

@@ -135,6 +135,11 @@ export interface NativeFinanceEntry {
   mine: boolean;
 }
 /** หน้ารายรับรายจ่าย — ค่าเช่าถูกตัดออกจากหมวดและรายการแล้วถ้าผู้ใช้ไม่ใช่เจ้าของ/แอดมิน */
+export interface NativeFinanceBackdateRequest {
+  id: string; type: 'income' | 'expense'; categoryName: string; amountSatang: number;
+  paymentMethod: 'cash' | 'transfer'; note: string | null; date: string; reason: string;
+  status: 'pending' | 'approved' | 'rejected'; decisionNote: string | null; cashEffect?: 'current' | 'historical' | null; requesterName?: string; mine?: boolean;
+}
 export interface NativeFinance {
   today: string;
   canRecord: boolean;
@@ -147,6 +152,9 @@ export interface NativeFinance {
   billsRequired: boolean;
   categories: Array<{ id: string; name: string; type: 'income' | 'expense' }>;
   entries: NativeFinanceEntry[];
+  backdateRequests?: NativeFinanceBackdateRequest[];
+  canApproveBackdates?: boolean;
+  backdateError?: string | null;
 }
 export interface NativeFinanceBillOptions {
   stockOn: boolean;
