@@ -36,6 +36,6 @@ describe("รุ่นแอป StoreOS POS Android ที่เว็บปร�
     const { GET } = await import("@/app/download/android-pos/route");
     const res = GET();
     expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toBe("https://example.supabase.co/storage/v1/object/public/app/storeos-pos-android.apk");
+    expect(res.headers.get("location")).toBe(`https://example.supabase.co/storage/v1/object/public/app/storeos-pos-android.apk?v=${ANDROID_POS_LATEST_BUILD}`);
   });
 });

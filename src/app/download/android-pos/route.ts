@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ANDROID_POS_APK_OBJECT } from "@/modules/native-pos/android-pos-version";
+import { ANDROID_POS_APK_OBJECT, ANDROID_POS_LATEST_BUILD } from "@/modules/native-pos/android-pos-version";
 
 /**
  * ดาวน์โหลดแอป StoreOS POS ฉบับ Android (APK) — redirect ไปยัง Supabase public storage
@@ -13,5 +13,5 @@ export function GET() {
   if (!base) {
     return NextResponse.json({ error: "download unavailable" }, { status: 503 });
   }
-  return NextResponse.redirect(`${base}/storage/v1/object/public/app/${ANDROID_POS_APK_OBJECT}`, { status: 307 });
+  return NextResponse.redirect(`${base}/storage/v1/object/public/app/${ANDROID_POS_APK_OBJECT}?v=${ANDROID_POS_LATEST_BUILD}`, { status: 307 });
 }

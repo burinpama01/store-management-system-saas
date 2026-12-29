@@ -2,7 +2,7 @@
   "expo": {
     "name": "StoreOS POS",
     "slug": "storeos-pos-native",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -67,7 +67,10 @@
       [
         "./plugins/with-order-alert-sound",
         {
-          "android": ["./assets/sounds/alert_long_order.mp3", "./assets/sounds/alert_new_order.mp3"],
+          "android": [
+            "./assets/sounds/alert_long_order.mp3",
+            "./assets/sounds/alert_new_order.mp3"
+          ],
           "ios": "./assets/sounds/AlertNewOrder.caf"
         }
       ],
@@ -103,7 +106,7 @@
     },
     "android": {
       "package": "com.burin.storeos.pos",
-      "versionCode": 37,
+      "versionCode": 38,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
