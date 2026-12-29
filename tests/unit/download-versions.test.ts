@@ -49,8 +49,10 @@ describe("เวอร์ชันชุดติดตั้งที่หน�
     expect(source).toContain("เวอร์ชัน {PRINT_HUB_VERSION}");
   });
 
-  it("ลิงก์ดาวน์โหลด Launcher โชว์เวอร์ชัน + ตั้งชื่อไฟล์ตามเวอร์ชัน", () => {
-    expect(read("src/app/page.tsx")).toContain("(v{LAUNCHER_VERSION})");
+  it("ลิงก์ดาวน์โหลด Launcher อยู่ในการตั้งค่าเครื่องพิมพ์และโชว์เวอร์ชัน", () => {
+    const receiptSettings = read("src/app/(dashboard)/settings/receipt/PrintModeCard.tsx");
+    expect(receiptSettings).toContain('href="/download/windows-launcher"');
+    expect(receiptSettings).toContain("(v{LAUNCHER_VERSION})");
     expect(read("src/app/download/windows-launcher/route.ts")).toContain(
       "`storeos-launcher-${LAUNCHER_VERSION}.zip`",
     );
@@ -100,8 +102,10 @@ describe("Android POS download on the landing page", () => {
     expect(source).toContain('href="/download/android-pos"');
     expect(source).toContain('v{ANDROID_POS_VERSION_NAME}');
     expect(source).not.toContain('ANDROID_POS_LATEST_BUILD');
-    expect(source).toContain('href="/download/windows-launcher"');
+    expect(source).not.toContain('href="/download/windows-launcher"');
     expect(source).toContain('href="/download/pos-launcher"');
+    expect(source).not.toContain("ตัวช่วยติดตั้งบน Windows");
+    expect(source).toContain("โปรแกรม StoreOS POS บน Windows รองรับพิมพ์ตรงผ่านเครือข่าย");
   });
 });
 

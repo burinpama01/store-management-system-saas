@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { LAUNCHER_VERSION } from "@/modules/launcher/version";
 import type { StorePrintMode } from "@/modules/printing/direct-print-repository";
 import { savePrintModeAction, type PrintModeState } from "./print-mode-actions";
 
@@ -50,6 +51,15 @@ export function PrintModeCard({ mode, canEdit }: { mode: StorePrintMode; canEdit
           <p className="text-xs text-gray-500">ต้องมีสิทธิ์ตั้งค่าเครื่องพิมพ์จึงจะเปลี่ยนได้</p>
         )}
       </form>
+      <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 p-3">
+        <h3 className="text-sm font-semibold text-gray-900">ตัวช่วยติดตั้งบน Windows (สำหรับระบบเดิม)</h3>
+        <p className="mt-1 text-xs text-gray-600">
+          สำหรับเครื่องที่ยังใช้ StoreOS Launcher หรือ Print Hub เดิม ไม่จำเป็นสำหรับร้านที่ใช้โปรแกรม StoreOS POS พิมพ์ตรง
+        </p>
+        <a href="/download/windows-launcher" className="mt-2 inline-flex min-h-11 items-center font-semibold text-sm text-[var(--tenant-primary)] underline" rel="nofollow">
+          ดาวน์โหลดตัวช่วยติดตั้งบน Windows (v{LAUNCHER_VERSION})
+        </a>
+      </div>
     </section>
   );
 }
