@@ -10,6 +10,7 @@ import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo,
 import { createPortal } from "react-dom";
 import { DisplayPairingPanel } from "./DisplayPairingPanel";
 import { ConnectionBadge } from "@/shared/components/ConnectionBadge";
+import { GuideHelpLink } from "@/shared/components/GuideHelpLink";
 import { POS_TOPBAR_ACTIONS_ID } from "@/modules/pos/topbar-slot";
 import { onPosCommand, onPosTableSelection } from "@/modules/pos/section-bus";
 import {
@@ -6391,6 +6392,7 @@ export function PosTerminal({
         <span className={topbarHost ? "2xl:hidden" : "sm:hidden"} aria-hidden="true">🖨️</span>
         <span className={topbarHost ? "hidden 2xl:inline" : "hidden sm:inline"}>เชื่อมต่อเครื่องพิมพ์</span>
       </button>
+      <GuideHelpLink pathname="/pos" compact={Boolean(topbarHost)} />
       {exitHref ? (
         <a href={exitHref} className="btn-secondary min-h-11 shrink-0 px-3 text-xs" aria-label="กลับ">
           ←<span className="hidden sm:inline"> กลับ</span>

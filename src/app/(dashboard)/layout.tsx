@@ -3,6 +3,7 @@ import { Suspense, type CSSProperties, type ReactNode } from "react";
 import { canUseMemberPrivileges } from "@/modules/members/access";
 import { isOpsManagerRole } from "@/modules/operations/access";
 import { ConnectionBadge } from "@/shared/components/ConnectionBadge";
+import { TopbarGuideLink } from "@/shared/components/TopbarGuideLink";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import type { PermissionKey } from "@/modules/tenants/types";
@@ -267,6 +268,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
             </span>
           )}
           <ConnectionBadge className="hidden sm:inline-flex" />
+          <TopbarGuideLink />
           {/* มือถือ: เมนูล่างยาวต้องเลื่อนหา — มีคำขอค้างจึงบอกไว้บนหัว */}
           {pendingApprovals > 0 && (
             <Link href="/approvals" className="flex min-h-11 items-center gap-1.5 whitespace-nowrap text-xs font-bold text-[var(--ink)] md:hidden">

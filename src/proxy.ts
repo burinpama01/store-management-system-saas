@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/server/integrations/supabase/middleware";
 import { hostOf, isPrimaryHost, rewritePathForStoreDomain, publicFloorPlanSlugFromPath } from "@/modules/store-website/domains";
+import { isGuidePath } from "@/modules/guide/routes";
 
 /**
  * โดเมนของร้านเอง (S4): host → slug ผ่าน RPC website_slug_for_domain (anon)
@@ -81,6 +82,8 @@ export async function proxy(request: NextRequest) {
   }
   // The handler validates website opt-in and publication every time; no auth cookies needed.
   if (floorStatusSlug) return NextResponse.next();
+  // คู่มือเป็นหน้านิ่งไม่มีข้อมูลร้าน — เปิดได้โดยไม่ล็อกอินและไม่ยิง auth ไป Supabase
+  if (isGuidePath(request.nextUrl.pathname)) return NextResponse.next();
   return updateSession(request);
 }
 
@@ -88,6 +91,6 @@ export const config = {
   matcher: [
     // "s/" = เว็บไซต์ร้านสาธารณะ (/s/<slug>) — ไม่ต้องรีเฟรช session ทุกครั้งที่ลูกค้าเปิด
     // (ไม่งั้นทุกการเปิดหน้าเว็บร้าน = 1 invocation + 1 auth call ไป Supabase)
-    "/((?!_next/static|_next/image|favicon.ico|s/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|zip|mp3)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|s/|.*\\.(?:mp4|svg|png|jpg|jpeg|gif|webp|zip|mp3)$).*)",
   ],
 };
