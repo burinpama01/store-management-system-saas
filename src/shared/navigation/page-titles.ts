@@ -19,6 +19,7 @@ export const PAGE_TITLES = {
   "/delivery": "เดลิเวอรี",
   "/music-requests": "ขอเพลง",
   "/accounting": "บัญชี",
+  "/partners": "หุ้นส่วน",
   "/reports": "รายงาน",
   "/reports/insights": "รายงานเชิงลึก",
   "/reports/prepaid-passes": "รายงานแพ็กซื้อล่วงหน้า",

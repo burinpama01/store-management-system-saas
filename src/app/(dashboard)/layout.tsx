@@ -37,6 +37,7 @@ import { SubmitButton } from "@/shared/components/ui";
 import { CommandPalette } from "@/shared/components/CommandPalette";
 import type { CommandItem } from "@/modules/assistant/command-index";
 import { decideCostingAccess } from "@/modules/costing/access-policy";
+import { hasPartnerBook } from "@/modules/partners/repository";
 import { isConsignmentNavVisible } from "@/modules/consignment/access-policy";
 import { isOnlineOrderingEnabled } from "@/modules/online-orders/repository";
 import { countPendingApprovals } from "@/modules/approvals/load";
@@ -130,6 +131,9 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     hasAdvancedReports: assistantBilling ? canUseFeature(assistantBilling, "advancedReports") : false,
     businessMode: setupProfile?.businessMode ?? null,
   }).allowed;
+  // สมุดหุ้นส่วน: โชว์เมื่อร้านเพิ่มหุ้นส่วนแล้ว และคนนี้ดูได้ (RLS) — ร้านที่ไม่มีหุ้นส่วนเมนูไม่รก เจ้าของเข้าได้จากหน้าบัญชี
+  const partnersVisible =
+    !!assistantBilling && canUseFeature(assistantBilling, "advancedReports") && (await hasPartnerBook(storeContext.storeId));
   // สินค้าซื้อขาด/ฝากขาย (C0): Enterprise + manager ขึ้นไป — เห็นแม้ยังไม่เปิดสวิตช์ เพื่อเข้าไปเปิด
   const consignmentVisible = isConsignmentNavVisible({
     hasConsignment: assistantBilling ? canUseFeature(assistantBilling, "consignment") : false,
@@ -160,6 +164,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
     ...(onlineOrdersVisible ? [{ href: "/website/orders", label: "สั่งออนไลน์" }] : []),
     ...(musicRequestsVisible ? [{ href: "/music-requests", label: "ขอเพลง" }] : []),
     ...(can("cashflow.view") ? [{ href: "/accounting", label: "บัญชี" }] : []),
+    ...(partnersVisible ? [{ href: "/partners", label: "หุ้นส่วน" }] : []),
     ...(can("reports.view") ? [{ href: "/reports", label: "รายงาน" }] : []),
     ...(costingVisible ? [{ href: "/costing", label: "ต้นทุน" }] : []),
     ...(consignmentVisible ? [{ href: "/consignment", label: "ฝากขาย" }] : []),
