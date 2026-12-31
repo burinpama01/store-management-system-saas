@@ -36,6 +36,13 @@ export function getStepCopy(step: ReadinessStepId, mode: BusinessMode | null): S
         desc: `สร้างหมวดหมู่ ${noun} ตัวเลือก และราคาเพื่อเริ่มขาย`,
         nudge: `ยังไม่มี${noun}ในระบบ — เพิ่มรายการแรกที่ StoreOS > เมนูสินค้า แล้วเริ่มขายได้เลย`,
       };
+    case "promptpay":
+      return {
+        href: "/settings/receipt",
+        title: "ใส่เลขพร้อมเพย์ของร้าน",
+        desc: "กด “แก้ไขตั้งค่าใบเสร็จ” แล้วกรอกช่อง “หมายเลข PromptPay” — POS จะแสดง QR ตามยอดบิลให้ลูกค้าสแกน",
+        nudge: "ยังไม่ได้ใส่เลขพร้อมเพย์ POS จึงยังแสดง QR รับเงินไม่ได้ — ใส่ที่ StoreOS > ตั้งค่า > เครื่องพิมพ์ > แก้ไขตั้งค่าใบเสร็จ (รับเงินสดอย่างเดียว เปลี่ยนคำตอบได้ที่หน้า ตั้งค่าเริ่มต้น)",
+      };
     case "table":
       return {
         href: "/settings/tables",
@@ -60,7 +67,7 @@ export function getStepCopy(step: ReadinessStepId, mode: BusinessMode | null): S
   }
 }
 
-/** ค่าแนะนำเริ่มต้นของ 2 คำถามที่เหลือ เมื่อผู้ใช้เลือกประเภทร้าน */
+/** ค่าแนะนำเริ่มต้นของข้อโต๊ะกับข้อพิมพ์ เมื่อผู้ใช้เลือกประเภทร้าน (ข้อพร้อมเพย์กับพนักงานไม่ขึ้นกับประเภทร้าน) */
 export function recommendedAnswers(mode: BusinessMode): { usesTables: boolean; needsPrinting: boolean } {
   if (mode === "restaurant") return { usesTables: true, needsPrinting: true };
   if (mode === "retail") return { usesTables: false, needsPrinting: true };

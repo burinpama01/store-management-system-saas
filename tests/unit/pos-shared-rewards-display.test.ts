@@ -23,7 +23,7 @@ describe("normal POS shared coupon loyalty and display", () => {
     expect(terminal).toContain('href="/pos/display"');
     expect(terminal).toContain("onShowPromptPayOnCustomerDisplay");
     expect(terminal).toContain("แสดง QR บนจอลูกค้า");
-    expect(terminal).toContain("PromptPay จาก ตั้งค่า › ใบเสร็จ");
+    expect(terminal).toContain("PromptPay จาก ตั้งค่า › เครื่องพิมพ์");
     expect(terminal).toContain("ค้นชื่อลูกค้าหรือเบอร์โทร");
     expect(terminal).toContain("ใช้คูปอง");
     expect(terminal).toContain("selectedCustomer?.id");

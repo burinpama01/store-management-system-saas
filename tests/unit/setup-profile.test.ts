@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseSetupProfile } from "@/modules/onboarding/setup-profile";
+import { parseSetupProfile, parseSetupProfileOrNull } from "@/modules/onboarding/setup-profile";
 
 describe("setup profile parser (allowlist contract)", () => {
   it("accepts a valid profile and returns exactly the allowlisted keys", () => {
@@ -31,5 +31,23 @@ describe("setup profile parser (allowlist contract)", () => {
   it("rejects invalid businessMode", () => {
     expect(() => parseSetupProfile({ businessMode: "cafe", usesTables: true, needsPrinting: true })).toThrow("invalid_mode");
     expect(() => parseSetupProfile({ usesTables: true, needsPrinting: true })).toThrow("invalid_mode");
+  });
+
+  it("keeps the 3-answer profiles saved before the promptpay/staff questions readable", () => {
+    const saved = { businessMode: "retail", usesTables: false, needsPrinting: true };
+    expect(parseSetupProfileOrNull(saved)).toEqual(saved);
+    expect(parseSetupProfile(saved)).not.toHaveProperty("takesPromptPay");
+    expect(parseSetupProfile(saved)).not.toHaveProperty("hasStaff");
+  });
+
+  it("stores the promptpay and staff answers, including false", () => {
+    const answers = { businessMode: "retail", usesTables: false, needsPrinting: true, takesPromptPay: false, hasStaff: true };
+    expect(parseSetupProfile(answers)).toEqual(answers);
+  });
+
+  it("rejects non-boolean promptpay/staff answers", () => {
+    const base = { businessMode: "retail", usesTables: false, needsPrinting: true };
+    expect(() => parseSetupProfile({ ...base, takesPromptPay: "no" })).toThrow("invalid_options");
+    expect(() => parseSetupProfile({ ...base, hasStaff: null })).toThrow("invalid_options");
   });
 });

@@ -3648,7 +3648,7 @@ function PaymentPanel({
               <>
                 <QrCode value={promptPayPayload} size={200} />
                 <p className="text-sm font-semibold text-gray-700">ให้ลูกค้าสแกนเพื่อชำระ {priceStr(cart.total)}</p>
-                <p className="text-xs text-gray-400">PromptPay จาก ตั้งค่า › ใบเสร็จ: {promptpayId}</p>
+                <p className="text-xs text-gray-400">PromptPay จาก ตั้งค่า › เครื่องพิมพ์: {promptpayId}</p>
                 <button
                   type="button"
                   onClick={() => {
@@ -3688,7 +3688,7 @@ function PaymentPanel({
               </>
             ) : (
               <div className="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-4 text-center text-xs text-amber-700">
-                ยังไม่ได้ตั้งค่าเลข PromptPay ของร้าน — ไปที่ ตั้งค่า › ใบเสร็จ เพื่อเพิ่มเลขพร้อมเพย์
+                ยังไม่ได้ตั้งค่าเลข PromptPay ของร้าน — ไปที่ ตั้งค่า › เครื่องพิมพ์ เพื่อเพิ่มเลขพร้อมเพย์
               </div>
             )}
           </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { isRoleLockedPermission } from "@/modules/auth/permission-resolver";
@@ -66,6 +67,8 @@ interface Props {
   members: MemberWithEmail[];
   currentUserId: string;
   canManageUsers: boolean;
+  /** เพิ่มคนใหม่ทำที่หน้า /staff ซึ่งต้องมีสิทธิ์จัดการการเข้างานด้วย */
+  canAddStaff?: boolean;
   canManagePermissions: boolean;
   /** Set when the user holds permissions.manage but the plan lacks advancedPermissions. */
   permissionsLockedMessage?: string | null;
@@ -76,6 +79,7 @@ export function TeamSettings({
   members,
   currentUserId,
   canManageUsers,
+  canAddStaff = false,
   canManagePermissions,
   permissionsLockedMessage = null,
   canManagePlatform,
@@ -163,6 +167,15 @@ export function TeamSettings({
         <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
           {permissionsLockedMessage} — อัปเกรดเป็นแพ็กเกจ Premium ขึ้นไปเพื่อกำหนดสิทธิ์รายบุคคล
         </p>
+      )}
+
+      {canAddStaff && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white px-4 py-3">
+          <p className="text-sm text-gray-600">หน้านี้ใช้เปลี่ยนบทบาทและสิทธิ์ เพิ่มคนใหม่ทำที่หน้าพนักงาน</p>
+          <Link href="/staff" className="btn-primary inline-flex min-h-11 items-center px-3">
+            เพิ่มพนักงานใหม่
+          </Link>
+        </div>
       )}
 
       <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">

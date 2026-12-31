@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
-import { getReadinessSnapshot } from "@/modules/onboarding/repository";
+import { getReadinessSnapshot, getStaffSetupSnapshot } from "@/modules/onboarding/repository";
 import { getStoreReadiness } from "@/modules/onboarding/readiness";
+import { getStaffSetup } from "@/modules/onboarding/staff-setup";
 import { getStepCopy } from "@/modules/onboarding/step-copy";
 import { getStore } from "@/modules/stores/repository";
 import { LineAddDialog } from "./LineAddDialog";
 import { MenuTemplatePicker } from "./MenuTemplatePicker";
 import { SetupProfileForm } from "./SetupProfileForm";
+import { StaffSetupSection } from "./StaffSetupSection";
 import { pageMetadata } from "@/shared/navigation/page-titles";
 
 export const metadata = pageMetadata("/onboarding");
@@ -47,6 +49,10 @@ export default async function OnboardingPage({
 
   const snapshotRes = await getReadinessSnapshot(ctx.storeId, ctx.organizationId);
   const readiness = snapshotRes.data ? getStoreReadiness(snapshotRes.data, readinessProfile) : null;
+  // ร้านที่ตอบว่ามีพนักงาน: ขั้นของพนักงานแยกส่วน ไม่ขวางการขายบิลแรก — เฉพาะคนที่เพิ่มพนักงานได้
+  const canAddStaff = resolved.can("users.manage") && resolved.can("attendance.manage");
+  const staffRes =
+    profile?.hasStaff && canAddStaff ? await getStaffSetupSnapshot(ctx.storeId, ctx.organizationId) : null;
   const membersCount = snapshotRes.data?.members ?? null;
   const setupForm = (
     <SetupProfileForm
@@ -55,6 +61,8 @@ export default async function OnboardingPage({
         businessMode: profile?.businessMode ?? "",
         usesTables: profile?.usesTables ?? true,
         needsPrinting: profile?.needsPrinting ?? true,
+        takesPromptPay: profile?.takesPromptPay ?? true,
+        hasStaff: profile?.hasStaff ?? false,
         hasProfile: profile !== null,
       }}
     />
@@ -147,11 +155,15 @@ export default async function OnboardingPage({
               );
             })}
             <p className="text-xs text-[var(--muted)]">
-              เชิญทีมงานและเลือกแพ็กเกจทำภายหลังได้ — ทำเองคนเดียวก็เริ่มขายได้:{" "}
-              <Link href="/settings/team" className="font-bold underline">
-                ทีมงาน
-              </Link>{" "}
-              ·{" "}
+              เพิ่มพนักงานและเลือกแพ็กเกจทำภายหลังได้ — ทำเองคนเดียวก็เริ่มขายได้:{" "}
+              {canAddStaff ? (
+                <>
+                  <Link href="/staff" className="font-bold underline">
+                    พนักงาน
+                  </Link>{" "}
+                  ·{" "}
+                </>
+              ) : null}
               <Link href="/settings/billing" className="font-bold underline">
                 แพ็กเกจ
               </Link>
@@ -159,9 +171,11 @@ export default async function OnboardingPage({
           </div>
         ) : null}
 
+        {staffRes ? <StaffSetupSection setup={staffRes.data ? getStaffSetup(staffRes.data) : null} /> : null}
+
         {profile !== null ? (
           <details className="mt-8">
-            <summary className="flex min-h-11 cursor-pointer items-center font-bold text-[var(--ink-2)]">เปลี่ยนคำตอบ 3 ข้อของร้าน</summary>
+            <summary className="flex min-h-11 cursor-pointer items-center font-bold text-[var(--ink-2)]">เปลี่ยนคำตอบ 5 ข้อของร้าน</summary>
             <div className="mt-2">{setupForm}</div>
           </details>
         ) : null}
