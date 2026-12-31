@@ -1,6 +1,6 @@
 # Store OS — Public REST API v1
 
-Read-only REST API for Enterprise organizations. Manage keys at **ตั้งค่า → API**
+Read-only REST API for organizations on the Enterprise plan, or on Business with API Integration selected. Manage keys at **ตั้งค่า → API**
 (`/settings/integrations`). The key is shown in full once at creation — store it
 securely; only a hash is kept server-side.
 
@@ -15,7 +15,7 @@ Authorization: Bearer sk_live_xxxxxxxxxxxxxxxx
 (`x-api-key: sk_live_...` is also accepted.)
 
 - `401` — missing or invalid/revoked key
-- `403` — the organization's plan no longer includes API access (Enterprise only)
+- `403` — the organization's plan does not include API access (Enterprise, or Business with API Integration)
 
 ## Pagination
 

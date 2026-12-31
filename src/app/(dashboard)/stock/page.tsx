@@ -42,7 +42,7 @@ export default async function StockPage() {
             สต็อกถูกจำกัดในแพ็กเกจ {PLAN_LABELS[billingState.plan]}
           </p>
           <p className="mt-2 text-sm text-amber-800">
-            ใช้งานฟีเจอร์พื้นฐานได้ฟรี ส่วนการแจ้งเตือนสต็อกต่ำต้องใช้แพ็กเกจ Standard ขึ้นไป
+            ระบบสต็อกใช้ได้ตั้งแต่แพ็กเกจ Standard ขึ้นไป หรือ Business ที่เลือกฟีเจอร์จัดการสต็อก
           </p>
         </div>
       </section>

@@ -106,7 +106,7 @@ export function buildTenantAlertCopy(alert: SubscriptionAlert): { title: string;
   if (alert.stage === "expired") {
     return {
       title: `${what}หมดอายุแล้ว`,
-      message: `${what}ของ ${alert.organizationName} หมดอายุแล้ว ระบบจะจำกัดฟีเจอร์จนกว่าจะต่ออายุ — ต่อได้ที่ ตั้งค่า > แพ็กเกจ`,
+      message: `${what}ของ ${alert.organizationName} หมดอายุแล้ว ร้านจะใช้งานระบบไม่ได้จนกว่าจะต่ออายุ — ต่อได้ที่ ตั้งค่า > แพ็กเกจ`,
     };
   }
   return {

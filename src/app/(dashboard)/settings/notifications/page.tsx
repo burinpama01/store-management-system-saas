@@ -154,7 +154,7 @@ export default async function NotificationSettingsPage() {
 
       {!features.lineNotify && (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
-          LINE/Telegram notifications ถูกจำกัดในแพ็กเกจ {PLAN_LABELS[billingState.plan]}
+          แจ้งเตือนผ่าน LINE, Telegram และมือถือ ยังไม่รวมในแพ็กเกจ {PLAN_LABELS[billingState.plan]} (เริ่มที่ Premium หรือเลือกเพิ่มใน Business) ส่วนเสียงพูดและอีเมลสรุปยอดด้านบนใช้ได้ตามปกติ
         </div>
       )}
 

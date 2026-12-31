@@ -55,13 +55,14 @@ describe("รายการตรวจ QR พร้อมใช้ (SIM-07)", 
 });
 
 describe("หน้าสมัครบอกข้อเสนอตามแคมเปญจริง (FLOW-08)", () => {
-  it("เปิด = บอกวันทดลอง, ปิด = Free", async () => {
+  it("เปิด = บอกวันทดลอง, ปิด = บอกว่าต้องเลือกแพ็กเกจ (Free เข้าใช้ระบบไม่ได้)", async () => {
     const { RegisterForm } = await import("@/app/(auth)/register/RegisterForm");
     const { container, rerender } = render(<RegisterForm trialDays={30} />);
     expect(container.textContent).toContain("ทดลอง Enterprise ฟรี 30 วัน");
     expect(container.textContent).not.toContain("แพ็กเกจ Free");
     rerender(<RegisterForm trialDays={null} />);
-    expect(container.textContent).toContain("แพ็กเกจ Free");
+    expect(container.textContent).toContain("เลือกแพ็กเกจเพื่อเริ่มใช้งาน");
+    expect(container.textContent).not.toContain("แพ็กเกจ Free");
     expect(container.textContent).not.toContain("30 วัน");
   });
   it("หน้าสมัครอ่านแคมเปญเดียวกับหน้าแรก และหน้าเข้าสู่ระบบไม่เขียนข้อเสนอตายตัว", () => {

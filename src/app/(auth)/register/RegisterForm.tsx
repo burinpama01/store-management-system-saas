@@ -47,7 +47,7 @@ export function RegisterForm({ trialDays }: { trialDays: number | null }) {
                 สมัครแล้วได้<strong>ทดลอง Enterprise ฟรี {trialDays} วัน</strong>ทันที แล้วค่อยเลือกแพ็กเกจที่เหมาะกับร้าน
               </p>
             ) : (
-              <p className="page-kicker">เริ่มต้นด้วยแพ็กเกจ Free อัปเกรดได้ทุกเมื่อ</p>
+              <p className="page-kicker">สมัครแล้วเลือกแพ็กเกจเพื่อเริ่มใช้งาน</p>
             )}
           </div>
 

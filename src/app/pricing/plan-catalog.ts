@@ -1,4 +1,4 @@
-import { getPlanDefinition, type FeatureKey } from "@/modules/billing/types";
+import { BUSINESS_SELECTABLE_FEATURES, getPlanDefinition, type FeatureKey } from "@/modules/billing/types";
 import type { PlanTier } from "@/modules/billing/pricing-repository";
 
 // Only describe implemented customer-facing capabilities; entitlement definitions
@@ -14,15 +14,15 @@ export const COMPARISON_FEATURES: { key: Exclude<FeatureKey, "maxStores" | "maxM
   { key: "loyaltyPoints", label: "สะสมแต้ม" },
   { key: "attendanceGps", label: "ลงเวลาด้วย GPS" },
   { key: "offlinePos", label: "ขายเงินสดออฟไลน์ใน POS ร้านชำ" },
-  { key: "lineNotify", label: "แจ้งเตือนผ่าน LINE" },
+  { key: "lineNotify", label: "แจ้งเตือนผ่าน LINE, Telegram และมือถือ" },
   { key: "advancedPermissions", label: "กำหนดสิทธิ์ขั้นสูง" },
   { key: "customerDisplay", label: "จอแสดงผลลูกค้า" },
   { key: "multiBranchReporting", label: "เพิ่มสาขาและรายงานหลายสาขา" },
-  { key: "musicRequest", label: "ขอเพลงและเครื่องเล่นเพลง" },
+  { key: "musicRequest", label: "ขอเพลงและเครื่องเล่นเพลง (ต้องผ่านการอนุมัติใบอนุญาตเพลง)" },
   { key: "apiIntegration", label: "เชื่อมต่อเดลิเวอรีและ API" },
-  { key: "byoPaymentGateway", label: "Payment Gateway (TrueMoney)" },
-  { key: "aiVision", label: "AI สแกนเมนูจากรูปภาพ" },
-  { key: "aiAssistant", label: "ผู้ช่วย AI ช่วยแก้ปัญหาอุปกรณ์" },
+  { key: "byoPaymentGateway", label: "เชื่อมบัญชีรับเงินของร้าน: Beam (พร้อมเพย์ยืนยันยอดเอง) และ TrueMoney" },
+  { key: "aiVision", label: "AI สแกนเมนูจากรูปภาพ (มีโควตาต่อเดือน)" },
+  { key: "aiAssistant", label: "ผู้ช่วย AI ช่วยแก้ปัญหาอุปกรณ์ (มีโควตาต่อเดือน)" },
   { key: "adSelfServe", label: "รับลงโฆษณาผ่าน QR: ลูกค้าสแกนลงวิดีโอบนจอร้านเอง จ่ายเข้าร้านโดยตรง (ต้องมีจอลูกค้า)" },
   { key: "advancedPayroll", label: "เงินเดือนขั้นสูง: ค่าทักษะ อายุงาน โบนัสยอดขาย ปิดงวดอัตโนมัติ สลิปให้พนักงานดูเอง" },
   // ไม่ใส่ aiForecast: มีแค่ราคา component ของ Business ยังไม่มีฟีเจอร์ให้ผู้ใช้จริง
@@ -34,13 +34,14 @@ export const ALWAYS_INCLUDED: { title: string; detail: string }[] = [
   { title: "สั่งงานด้วยเสียงในหน้าขาย", detail: "พูดสั่งเมนู แก้ตัวเลือกในตะกร้า และเปิดหน้าจอในระบบ ร้านเปิดใช้เองได้ในตั้งค่า" },
   { title: "ขายหน้าร้านและออกใบเสร็จ", detail: "รับออเดอร์ ชำระเงิน พิมพ์ใบเสร็จ และพิมพ์ซ้ำจากประวัติบิล" },
   { title: "พิมพ์ผ่านคอมพิวเตอร์ร้าน", detail: "StoreOS Print Hub และ Launcher บน Windows ให้แท็บเล็ตส่งงานเข้าเครื่องพิมพ์ตัวเดียวกัน" },
-  { title: "แอปมือถือ Android", detail: "รับแจ้งเตือนออเดอร์และงานในร้านบนมือถือ" },
+  { title: "แอปขายหน้าร้านบน Android", detail: "ขาย ดูโต๊ะ เปิดกะเงินสด และลงเวลาในแอปเดียว ส่วนแจ้งเตือนเข้ามือถือเริ่มที่ Premium" },
   { title: "ลงเวลาและคำนวณเงินเดือน", detail: "ตอกบัตร กะ วันหยุด ปฏิทินทีม และสลิปเงินเดือน" },
   { title: "รายรับ-รายจ่ายและรอบเงินสด", detail: "บันทึกรายการ ปิดรอบ และตรวจส่วนต่างในลิ้นชัก" },
 ];
 
 export function featureAvailability(tier: PlanTier, key: FeatureKey): string {
-  if (tier === "business") return "เลือกเพิ่ม";
+  // ฟีเจอร์ที่ปิดขายใน Business (เช่น AI) ต้องไม่ขึ้นว่าเลือกเพิ่มได้
+  if (tier === "business") return (BUSINESS_SELECTABLE_FEATURES as readonly FeatureKey[]).includes(key) ? "เลือกเพิ่ม" : "ไม่รวม";
   return getPlanDefinition(tier)[key] ? "รวมแล้ว" : "ไม่รวม";
 }
 

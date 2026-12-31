@@ -40,6 +40,10 @@ describe("public pricing reflects current prices and entitlements", () => {
     for (const label of ["AI สแกนเมนูจากรูปภาพ", "ผู้ช่วย AI ช่วยแก้ปัญหาอุปกรณ์", "เชื่อมต่อเดลิเวอรีและ API"]) {
       expect(screen.getByRole("row", { name: new RegExp(label) })).toBeTruthy();
     }
+    // AI ปิดขายใน Business (BUSINESS_UNAVAILABLE_FEATURES) ห้ามขึ้นว่าเลือกเพิ่มได้
+    const aiRow = within(screen.getByRole("row", { name: /AI สแกนเมนูจากรูปภาพ/ }));
+    expect(aiRow.queryByText("เลือกเพิ่ม")).toBeNull();
+    expect(aiRow.getAllByText("รวมแล้ว")).toHaveLength(1);
     // aiForecast ยังไม่มีฟีเจอร์ให้ผู้ใช้จริง ห้ามโฆษณา
     expect(screen.queryByText(/พยากรณ์/)).toBeNull();
     // ความสามารถที่ไม่มี feature gate ต้องบอกว่าได้ทุกแพ็กเกจ ไม่ใช่ปล่อยหาย

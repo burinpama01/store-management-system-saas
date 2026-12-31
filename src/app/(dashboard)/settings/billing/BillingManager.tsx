@@ -17,6 +17,7 @@ import {
   type BillingDuration,
   type PaidTier,
 } from "@/modules/billing/pricing";
+import { BUSINESS_FEATURE_NOTES, planCardCopy } from "@/modules/billing/plan-card-copy";
 import { describeSubscriptionDisplay, subscriptionStatusLabel } from "@/modules/billing/status-display";
 import type { SubscriptionQr } from "@/modules/billing/promptpay-provider";
 import { ModalDialog, ProgressBar, QrCode } from "@/shared/components/ui";
@@ -34,11 +35,12 @@ function formatDate(iso: string | null): string {
     : d.toLocaleDateString("th-TH", { year: "numeric", month: "short", day: "numeric" });
 }
 
+// จำนวนสาขา/สมาชิกอ่านจากสิทธิ์จริงใน plan-card-copy ห้ามพิมพ์เลขเองที่นี่
 const TIER_DESC: Record<PaidTier | "business" | "enterprise", string> = {
   enterprise: "ต่ออายุตามข้อตกลงที่ผู้ดูแลแพลตฟอร์มกำหนดให้บัญชีนี้",
-  starter: "1 สาขา / 3 สมาชิก · Basic POS, catalog, receipt",
-  standard: "3 สาขา / 10 สมาชิก · + buffet, stock, advanced printing, advanced reports",
-  premium: "5 สาขา / 50 สมาชิก · + QR Ordering, LINE Notify, GPS attendance, advanced permissions",
+  starter: planCardCopy("starter"),
+  standard: planCardCopy("standard"),
+  premium: planCardCopy("premium"),
   business: "เลือกจำนวนที่นั่ง/สาขา และเปิดเฉพาะฟีเจอร์ที่ใช้ · จ่ายตามที่เลือกจริง",
 };
 
@@ -410,7 +412,7 @@ export function BillingManager({
             {freeTrialEndsAt ? ` · รับสิทธิ์ได้ถึง ${formatDate(freeTrialEndsAt)}` : ""}
           </p>
           <p className="mt-1 text-xs text-[var(--muted)]">
-            ครบ 30 วันแล้วระบบจะกลับไปเป็นแพ็กเกจฟรี เลือกซื้อแพ็กเกจด้านล่างเพื่อใช้งานต่อได้ตลอด
+            ครบ 30 วันแล้วต้องเลือกซื้อแพ็กเกจด้านล่างจึงจะใช้งานต่อได้
           </p>
           <button
             type="button"
@@ -527,7 +529,12 @@ export function BillingManager({
                         disabled={busy}
                         onChange={() => toggleBusinessFeature(key)}
                       />
-                      {FEATURE_LABELS[key]}
+                      <span>
+                        {FEATURE_LABELS[key]}
+                        {BUSINESS_FEATURE_NOTES[key] && (
+                          <small className="block text-xs text-[var(--muted)]">{BUSINESS_FEATURE_NOTES[key]}</small>
+                        )}
+                      </span>
                     </span>
                     <span className="text-xs tabular-nums text-[var(--muted)]">
                       +{businessPrices[key][duration].toLocaleString()}
@@ -537,8 +544,8 @@ export function BillingManager({
               </div>
               {stores > 1 && !businessFeatures.includes("multiBranchReporting") && (
                 <p className="mt-3 rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                  เลือกมากกว่า 1 สาขา แนะนำให้เปิดฟีเจอร์ &quot;รายงานหลายสาขา&quot; ด้วย
-                  ไม่เช่นนั้นจะเพิ่ม/จัดการสาขาใหม่จากหน้าตั้งค่าไม่ได้
+                  เลือกมากกว่า 1 สาขา ต้องเลือกฟีเจอร์ &quot;เพิ่มสาขาและรายงานหลายสาขา&quot; ด้วย
+                  ไม่เช่นนั้นจะจ่ายค่าสาขาแต่เพิ่มสาขาใหม่ไม่ได้
                 </p>
               )}
               <p className="mt-3 text-right text-sm font-bold text-[var(--tenant-primary-strong)]">

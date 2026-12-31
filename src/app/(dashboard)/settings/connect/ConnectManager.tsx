@@ -238,7 +238,7 @@ export function ConnectManager({
 
       {!featureEnabled && (
         <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-          ฟีเจอร์นี้ต้องใช้แพ็กเกจ Enterprise (API Integration) — การ sync/ส่งข้อมูลจะถูกปฏิเสธจนกว่าจะอัปเกรด
+          ฟีเจอร์นี้ต้องใช้แพ็กเกจ Enterprise หรือ Business ที่เลือกฟีเจอร์ API Integration — การ sync/ส่งข้อมูลจะถูกปฏิเสธจนกว่าจะอัปเกรด
         </div>
       )}
       {!jdcConfigured && (

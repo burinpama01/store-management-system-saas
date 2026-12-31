@@ -33,8 +33,8 @@ export type ProviderOtpVerifier = (phone: string, code: string) => Promise<boole
 export const OTP_RESEND_COOLDOWN_SECONDS = 60;
 const OTP_RESEND_COOLDOWN_MESSAGE = `กรุณารอ ${OTP_RESEND_COOLDOWN_SECONDS} วินาทีก่อนขอรหัส OTP ใหม่`;
 
-const ENTERPRISE_MEMBER_PORTAL_LOCK_MESSAGE =
-  "ระบบสมัครสมาชิก สะสมแต้ม และคูปองอยู่ในแพ็กเกจ Enterprise เท่านั้น";
+const MEMBER_PORTAL_LOCK_MESSAGE =
+  "แพ็กเกจของร้านนี้ยังไม่รองรับระบบสมาชิกและสะสมแต้ม";
 const MEMBER_PORTAL_LOOKUP_ERROR_MESSAGE = "ไม่สามารถตรวจสอบ QR ได้ กรุณาลองใหม่หรือแจ้งร้านค้า";
 const MEMBER_OTP_SEND_ERROR_MESSAGE = "ส่ง OTP ไม่สำเร็จ กรุณาลองใหม่หรือแจ้งร้านค้า";
 
@@ -174,7 +174,7 @@ async function resolvePortalLink(storeSlug: string, portalCode: string) {
       memberPrivileges: false,
       passGrace: false,
       passesOnly: false,
-      error: ENTERPRISE_MEMBER_PORTAL_LOCK_MESSAGE,
+      error: MEMBER_PORTAL_LOCK_MESSAGE,
     };
   }
 
@@ -523,7 +523,7 @@ export async function requestMemberOtp(
   if (!portal.store || !portal.link) return { data: null, error: portal.error ?? "ต้องเปิดจาก QR ของร้าน" };
   // โหมดแพ็กค้าง (O1): ให้เฉพาะสมาชิกเดิมเข้าดู/ใช้แพ็ก — ไม่รับสมัครใหม่ (ไม่เสียค่า SMS เปล่า)
   if (portal.passesOnly && input.mode === "register") {
-    return { data: null, error: ENTERPRISE_MEMBER_PORTAL_LOCK_MESSAGE };
+    return { data: null, error: MEMBER_PORTAL_LOCK_MESSAGE };
   }
 
   let customerId: string | null = null;

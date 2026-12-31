@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
-import { DEFAULT_BILLING_STATE } from "@/modules/billing/types";
+import { canUseFeature, DEFAULT_BILLING_STATE } from "@/modules/billing/types";
 import { getPlatformSettings } from "@/modules/billing/platform-settings";
 import { hasBillingAccess } from "@/modules/billing/pricing";
 import { isExpiringState } from "@/modules/billing/types";
@@ -110,6 +110,7 @@ export default async function BillingSettingsPage() {
           canManageBilling={resolved.can("billing.manage")}
           paymentConfigured={Boolean(settings.promptpayId || settings.promptpayStaticPayload)}
           recipientName={settings.promptpayName}
+          aiIncluded={canUseFeature(billingState, "aiAssistant") || canUseFeature(billingState, "aiVision")}
         />
       </div>
     </>

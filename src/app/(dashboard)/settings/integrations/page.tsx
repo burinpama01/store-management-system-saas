@@ -22,7 +22,7 @@ export default async function IntegrationsSettingsPage() {
       <div className="panel p-4">
         <p className="text-sm font-bold text-[var(--color-text-primary)]">API Integration</p>
         <p className="mt-1 text-sm text-[var(--color-text-muted)]">
-          การเชื่อมต่อ API ใช้ได้เฉพาะแพ็กเกจ Enterprise — ติดต่อทีมงานเพื่ออัปเกรด
+          การเชื่อมต่อ API ใช้ได้ในแพ็กเกจ Enterprise หรือ Business ที่เลือกฟีเจอร์ API Integration
         </p>
       </div>
     );

@@ -38,6 +38,7 @@ export function AiUsagePanel({
   canManageBilling,
   paymentConfigured,
   recipientName,
+  aiIncluded,
 }: {
   initialSummary: AiUsageSummary;
   initialPacks: CreditPack[];
@@ -45,6 +46,8 @@ export function AiUsagePanel({
   canManageBilling: boolean;
   paymentConfigured: boolean;
   recipientName: string | null;
+  /** แพ็กเกจปัจจุบันเปิดฟีเจอร์ AI ไหม — ไม่เปิด = โควตา/เครดิตมีอยู่แต่ยังเรียก AI ไม่ได้ */
+  aiIncluded: boolean;
 }) {
   const [summary, setSummary] = useState(initialSummary);
   const [packs, setPacks] = useState(initialPacks);
@@ -143,6 +146,12 @@ export function AiUsagePanel({
           </button>
         ) : null}
       </div>
+
+      {!aiIncluded ? (
+        <p className="mb-3 rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800" role="note">
+          แพ็กเกจปัจจุบันยังไม่มีฟีเจอร์ AI โควตาและเครดิตด้านล่างจะใช้ได้เมื่อร้านเป็นแพ็กเกจ Enterprise เท่านั้น ยังไม่ต้องเติมเงินตอนนี้
+        </p>
+      ) : null}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-3">

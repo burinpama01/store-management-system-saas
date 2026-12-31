@@ -98,7 +98,9 @@ describe("customer member rewards", () => {
     expect(repository).toContain("mapStore(data)");
     expect(repository).toContain("getOrganizationBillingState");
     expect(repository).toContain("canUseFeature");
-    expect(repository).toContain("แพ็กเกจ Enterprise");
+    // ด่านจริงคือ loyaltyPoints (Premium ขึ้นไป) — ห้ามบอกลูกค้าว่าต้องเป็น Enterprise เท่านั้น
+    expect(repository).toContain("แพ็กเกจของร้านนี้ยังไม่รองรับระบบสมาชิกและสะสมแต้ม");
+    expect(repository).not.toContain("Enterprise เท่านั้น");
     expect(repository).toContain("getCustomerPortalData");
     expect(repository).toContain("createOrFindMemberCustomer");
     expect(repository).toContain("findCustomerByEmail");

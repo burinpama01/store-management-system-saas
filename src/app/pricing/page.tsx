@@ -25,7 +25,7 @@ export default async function PricingPage() {
       <section className="pricing-hero">
         <span className="pricing-eyebrow">แพ็กเกจและราคา · STOREOS</span>
         <h1>ร้านมีจังหวะของตัวเอง<br/><em>แพ็กเกจก็เลือกได้</em></h1>
-        <p>เริ่มจากงานขายที่ต้องใช้วันนี้ แล้วเลือกเครื่องมือที่ช่วยให้ร้านไปต่อ<br/>ดูราคา จำนวนสาขา และฟีเจอร์ในที่เดียว</p>
+        <p>เริ่มจากงานขายที่ต้องใช้วันนี้ แล้วเลือกเครื่องมือที่ช่วยให้ร้านไปต่อ<br/>ดูราคาและฟีเจอร์ของทุกแพ็กเกจในที่เดียว</p>
       </section>
 
       <PricingPlans plans={plans} freeTrialOpen={freeTrialOpen} />
