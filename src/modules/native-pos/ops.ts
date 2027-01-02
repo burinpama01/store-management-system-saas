@@ -1,14 +1,17 @@
 import { z } from 'zod';
 import { answerChecklistItemAction, submitChecklistRunAction, uploadChecklistPhotoAction } from '@/app/(dashboard)/ops/actions';
+import { submitBuyListAction, uploadPurchaseImageAction } from '@/app/(dashboard)/costing/purchase-actions';
 import { getStoreLocalDate } from '@/modules/attendance/date';
+import type { BuySheet } from '@/modules/inventory/buy-list';
+import { NO_PHOTO_LIMIT } from '@/modules/purchasing/types';
 import { formatShiftDate, formatStoreTime, getStoreLocalTime } from '@/modules/operations/format';
 import { createEvidenceSignedUrls, getChecklistRun, isOperationsEnabled, listChecklistRuns, listChecklistTemplates, startChecklistRun } from '@/modules/operations/repository';
 import { computeAreaReadiness, isChecklistOverdue, templateAppliesOn } from '@/modules/operations/rules';
 import { CHECKLIST_PHASE_LABELS, READINESS_LABELS } from '@/modules/operations/types';
 import { getStore } from '@/modules/stores/repository';
 import { logSystemEvent } from '@/modules/system/event-log';
-import type { NativeOpsBadge, NativeOpsRun, NativeOpsToday } from './ops-contracts';
-import { canOpenStock, counterNames } from './stock';
+import type { NativeBuyList, NativeBuySaved, NativeOpsBadge, NativeOpsRun, NativeOpsToday } from './ops-contracts';
+import { canOpenStock, counterNames, rpc } from './stock';
 
 /**
  * งานหน้าร้าน (เช็กลิสต์) ในแอป POS — รอบ/คำตอบ/สิทธิ์ชุดเดียวกับหน้า /ops บนเว็บ
@@ -20,8 +23,8 @@ type Result = { status: number; body: unknown };
 const ok = (body: unknown): Result => ({ status: 200, body });
 const fail = (error: string, status = 400): Result => ({ status, body: { error } });
 
-export const OPS_ROUTES = { ops: 'GET', 'ops-badge': 'GET', 'ops-start': 'POST', 'ops-run': 'POST', 'ops-answer': 'POST', 'ops-photo': 'POST', 'ops-submit': 'POST' } as const;
-export const OPS_PHOTO_OPERATION = 'ops-photo';
+export const OPS_ROUTES = { ops: 'GET', 'ops-badge': 'GET', 'ops-start': 'POST', 'ops-run': 'POST', 'ops-answer': 'POST', 'ops-photo': 'POST', 'ops-submit': 'POST', 'ops-buy': 'GET', 'ops-buy-photo': 'POST', 'ops-buy-submit': 'POST' } as const;
+export const OPS_IMAGE_OPERATIONS = new Set(['ops-photo', 'ops-buy-photo']);
 /** รูปส่งเป็น base64 ใน JSON (ใต้เพดาน 4.5MB ของ Vercel) */
 export const MAX_OPS_IMAGE_BASE64 = 4_000_000;
 
@@ -38,7 +41,17 @@ const answerSchema = z.object({
   value: z.number().finite().gt(-1e8).lt(1e8).nullable(),
   note: z.string().trim().max(1000),
 }).strict();
-const photoSchema = z.object({ runId: uuid, itemId: uuid, imageBase64: z.string().min(1).max(MAX_OPS_IMAGE_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/) }).strict();
+const image = z.string().min(1).max(MAX_OPS_IMAGE_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+const photoSchema = z.object({ runId: uuid, itemId: uuid, imageBase64: image }).strict();
+const buySchema = z.object({
+  requestId: uuid,
+  pay: z.enum(['cash', 'transfer', 'unpaid']),
+  handwritten: z.boolean(),
+  shop: z.string().trim().max(120),
+  imageIds: z.array(uuid).max(10),
+  lines: z.array(z.object({ itemId: uuid, qty: z.number().finite().positive().max(9_999_999), unit: z.enum(['purchase', 'usage']), amountSatang: z.number().int().positive().max(999_999_900) }).strict()).min(1).max(30),
+  confirmedWarnings: z.array(z.string().max(500)).max(50),
+}).strict();
 
 const LOAD_FAILED = 'โหลดเช็กลิสต์ไม่สำเร็จ ลองใหม่อีกครั้ง';
 
@@ -97,9 +110,29 @@ async function today(scope: NativeOpsScope): Promise<Result> {
 }
 
 async function badge(scope: NativeOpsScope): Promise<Result> {
-  const result = await today(scope);
+  const [result, buy] = await Promise.all([today(scope), buyList(scope)]);
   if (result.status !== 200) return result;
-  return ok({ due: (result.body as NativeOpsToday).tasks.filter((task) => task.mine && !task.run?.submitted).length } satisfies NativeOpsBadge);
+  const mine = (result.body as NativeOpsToday).tasks.filter((task) => task.mine);
+  const toBuy = buy.status === 200 ? (buy.body as NativeBuyList).items : [];
+  // ส่งเช็กลิสต์แล้วแต่ของยังไม่ได้ซื้อ จุดแดงยังอยู่ · ชุดที่ค้างทั้งสองอย่างนับครั้งเดียว
+  return ok({ due: mine.filter((task) => !task.run?.submitted || toBuy.some((item) => item.templateId === task.templateId)).length } satisfies NativeOpsBadge);
+}
+
+const BUY_OFF: NativeBuyList = { enabled: false, photoOverSatang: NO_PHOTO_LIMIT * 100, items: [], bought: [] };
+/** รายการออกไปซื้อ · แพ็กเกจไม่มีสต็อกหรือยังไม่เปิด = ไม่มีรายการ ไม่ใช่ข้อผิดพลาด */
+async function buyList(scope: NativeOpsScope): Promise<Result> {
+  const sheet = await rpc<BuySheet>('ingredient_buy_sheet', { p_store_id: scope.storeId });
+  if (sheet.error !== null) return sheet.error.includes('count_plan_locked') ? ok(BUY_OFF) : fail('โหลดรายการออกไปซื้อไม่สำเร็จ ลองใหม่อีกครั้ง', 502);
+  if (!sheet.data.enabled) return ok(BUY_OFF);
+  const names = await counterNames(scope, [...new Set(sheet.data.bought.map((item) => item.boughtBy))]);
+  return ok({
+    ...BUY_OFF,
+    enabled: true,
+    items: sheet.data.items.map(({ itemId, name, side, kind, templateId, qty, note, waitingDays, returned, purchaseUnit, usageUnit, usagePerPurchase }) => ({ itemId, name, side, kind, templateId, qty, note, waitingDays, returned, purchaseUnit, usageUnit, usagePerPurchase })),
+    bought: sheet.data.bought.map(({ itemId, name, side, templateId, qty, approved, boughtBy, purchaseUnit, usageUnit, usagePerPurchase }) => ({
+      itemId, name, side, templateId, qty, approved, purchaseUnit, usageUnit, usagePerPurchase, boughtByName: boughtBy === scope.userId ? 'คุณ' : (names.get(boughtBy) ?? 'พนักงาน'),
+    })),
+  } satisfies NativeBuyList);
 }
 
 /** อ่านภายใต้ RLS ของผู้ใช้ + กรองสาขาที่เลือก: รอบของร้าน/สาขาอื่นเปิดไม่ได้ */
@@ -115,6 +148,7 @@ async function runDetail(scope: NativeOpsScope, runId: string): Promise<Result> 
   const nameOf = (userId: string | null) => (!userId ? null : userId === scope.userId ? 'คุณ' : (names.get(userId) ?? 'พนักงาน'));
   return ok({
     id: run.id,
+    templateId: run.templateId,
     name: run.templateName,
     area: run.area.trim() || 'ทั่วไป',
     phaseLabel: CHECKLIST_PHASE_LABELS[run.phase],
@@ -150,6 +184,24 @@ export async function nativeOps(operation: string, body: unknown, scope: NativeO
       return today(scope);
     case 'ops-badge':
       return badge(scope);
+    case 'ops-buy':
+      return buyList(scope);
+    case 'ops-buy-photo': {
+      const parsed = z.object({ imageBase64: image }).strict().safeParse(body);
+      if (!parsed.success) return fail('รูปไม่ถูกต้องหรือใหญ่เกินไป');
+      const form = new FormData();
+      form.set('file', new File([Buffer.from(parsed.data.imageBase64, 'base64')], 'bill.jpg', { type: 'image/jpeg' }));
+      const saved = await uploadPurchaseImageAction(form);
+      return saved.error || !saved.imageId ? fail(saved.error ?? 'อัปโหลดรูปไม่สำเร็จ', 409) : ok({ imageId: saved.imageId });
+    }
+    case 'ops-buy-submit': {
+      const parsed = buySchema.safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลของที่ซื้อไม่ถูกต้อง');
+      // ตรวจรายการ บิล เงินสดในลิ้นชัก และ log อยู่ใน action เดียวกับเว็บ
+      const saved = await submitBuyListAction({ ...parsed.data, lines: parsed.data.lines.map(({ amountSatang, ...line }) => ({ ...line, baht: amountSatang / 100 })) });
+      if (saved.error) return fail(saved.error, 409);
+      return ok({ status: saved.warnings ? null : (saved.status ?? 'pending'), warnings: saved.warnings ?? [] } satisfies NativeBuySaved);
+    }
     case 'ops-run': {
       const parsed = runSchema.safeParse(body);
       return parsed.success ? runDetail(scope, parsed.data.runId) : fail('รอบเช็กลิสต์ไม่ถูกต้อง');

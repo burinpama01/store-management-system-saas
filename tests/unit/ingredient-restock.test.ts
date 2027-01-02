@@ -167,10 +167,11 @@ describe("ใครได้รับ", () => {
 });
 
 describe("ตรวจข้อมูลก่อนบันทึก", () => {
-  const config = { buySource: null, leadDays: 7, orderLotQty: 1000, restockTargetQty: null, backupNearby: true, backupLotQty: 50, backupNote: " แปะสติกเกอร์ " };
+  const config = { buySource: null, leadDays: 7, orderLotQty: 1000, restockTargetQty: null, backupNearby: true, backupLotQty: 50, backupNote: " แปะสติกเกอร์ ", buySide: null };
   it("วิธีสั่ง", () => {
     expect(validateRestockConfig(config)).toEqual({ value: { ...config, backupNote: "แปะสติกเกอร์" } });
-    for (const bad of [{ leadDays: 1.5 }, { leadDays: 181 }, { leadDays: Number.NaN }, { orderLotQty: 0 }, { restockTargetQty: -1 }, { backupLotQty: Number.NaN }]) {
+    expect(validateRestockConfig({ ...config, buySide: undefined as never })).toMatchObject({ value: { buySide: null } });
+    for (const bad of [{ leadDays: 1.5 }, { leadDays: 181 }, { leadDays: Number.NaN }, { orderLotQty: 0 }, { restockTargetQty: -1 }, { backupLotQty: Number.NaN }, { buySide: "all" as never }]) {
       expect(validateRestockConfig({ ...config, ...bad })).toHaveProperty("error");
     }
   });

@@ -138,7 +138,7 @@ describe("v5 migration contracts", () => {
 describe("v5 wiring", () => {
   const actions = read("src/app/(dashboard)/costing/purchase-actions.ts");
   it("submit + upload use the staff gate; manager actions use the inventory gate", () => {
-    expect((actions.match(/await getPurchaseSubmitAccess\(\)/g) ?? []).length).toBe(3);
+    expect((actions.match(/await getPurchaseSubmitAccess\(\)/g) ?? []).length).toBe(4); // +1 ติ๊กซื้อแล้วจากเช็กลิสต์ (submitBuyListAction)
     expect((actions.match(/await editor\(\)/g) ?? []).length).toBe(7);
     expect(actions).toContain('source: "purchasing"');
   });

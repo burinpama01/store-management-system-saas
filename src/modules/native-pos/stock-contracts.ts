@@ -74,3 +74,32 @@ export interface NativeOwnUse { enabled: boolean; people: NativeOwnUsePerson[]; 
 export type NativeOwnUseItem = { productId: string; variantId: string | null; optionIds: string[]; quantity: number } | { ingredientId: string; quantity: number };
 /** noRecipe = ชื่อเมนูที่ยังไม่มีสูตร จดไว้แล้วแต่ไม่ได้ตัดวัตถุดิบ */
 export interface NativeOwnUseSaved { repeated: boolean; noRecipe: string[] }
+
+/** แท็บ "ต้องสั่ง" ของผู้จัดการขึ้นไป — ชุดเดียวกับหน้าต้องสั่งบนเว็บ · จำนวนเป็นหน่วยใช้ ไม่มีราคา */
+export interface NativeRestockUnits { purchaseUnit: string; usageUnit: string; usagePerPurchase: number }
+export interface NativeRestockItem extends NativeRestockUnits {
+  ingredientId: string;
+  name: string;
+  source: 'supplier' | 'nearby';
+  supplierName: string | null;
+  leadDays: number;
+  level: number;
+  out: boolean;
+  minQty: number | null;
+  incomingQty: number;
+  buyQty: number;
+  /** yyyy-mm-dd ที่ของน่าจะถึงถ้าสั่งวันนี้ */
+  expectedOn: string;
+}
+export interface NativeRestockShort extends NativeRestockUnits { ingredientId: string; name: string; expectedOn: string; days: number; qty: number; backup: boolean; note: string | null }
+export interface NativeRestockOrder extends NativeRestockUnits {
+  orderId: string;
+  name: string;
+  from: string;
+  qty: number;
+  receivedQty: number;
+  expectedOn: string;
+  overdueDays: number;
+  note: string | null;
+}
+export interface NativeRestock { canEdit: boolean; today: string; buy: NativeRestockItem[]; short: NativeRestockShort[]; count: string[]; orders: NativeRestockOrder[] }

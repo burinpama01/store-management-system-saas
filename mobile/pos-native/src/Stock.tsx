@@ -1,23 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import type { NativeCountFrequency, NativeCountReason, NativeCountSide, NativePendingCount, NativeStock, NativeStockItem } from '../../../src/modules/native-pos/stock-contracts';
+import type { NativeRestock, NativeCountFrequency, NativeCountReason, NativeCountSide, NativePendingCount, NativeStock, NativeStockItem } from '../../../src/modules/native-pos/stock-contracts';
 import { Badge } from './Badge';
 import { OwnUseStock } from './OwnUse';
 import { Btn, ui } from './ParityUi';
+import { Restock } from './Restock';
+import { restockCount } from './domain/restock';
 import { COUNT_REASONS, reasonText } from './domain/own-use';
 import { FREQUENCIES, SIDE_LABEL, STOCK_POLL_MS, approvable, canConfirmSame, countTasks, countedQty, diffText, dueCount, hasSides, lowItems, lowText, movedText, movedUp, parseQty, qtyText, singleUnit, taskStatus, type CountTask } from './domain/stock';
 import { theme } from './theme';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
 type Props = { request: Request; busy: boolean; perform: (work: () => Promise<void>) => Promise<void>; onChanged: () => void; ownUse?: boolean };
-type Tab = NativeCountFrequency | 'level' | 'own' | 'pending' | 'setup';
+type Tab = NativeCountFrequency | 'level' | 'own' | 'restock' | 'pending' | 'setup';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'ทำรายการไม่สำเร็จ');
 
 /** สต็อกวัตถุดิบ — นับตามรอบ ดูยอด อนุมัติผลนับ จัดรอบนับ (เซิร์ฟเวอร์ตรวจสิทธิ์ทุกครั้ง กรอกยอดไม่เปลี่ยนคลังจนกว่าจะอนุมัติ) */
 export function Stock({ request, busy, perform, onChanged, ownUse = false }: Props) {
   const alive = useRef(true); const version = useRef(0);
-  const [data, setData] = useState<NativeStock | null>(null);
+  const [data, setData] = useState<NativeStock | null>(null); const [restock, setRestock] = useState<NativeRestock | null>(null);
   const [tab, setTab] = useState<Tab>('daily'); const [side, setSide] = useState<NativeCountSide | null>(null); const [query, setQuery] = useState('');
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
 
@@ -55,6 +57,7 @@ export function Stock({ request, busy, perform, onChanged, ownUse = false }: Pro
     ...(data.enabled ? FREQUENCIES.map(({ id, label }) => ({ id, label, count: dueCount(data.items, id) })) : []),
     ...(data.enabled ? [{ id: 'level' as const, label: 'ยอดคงเหลือ', count: 0 }] : []),
     ...(data.enabled && ownUse ? [{ id: 'own' as const, label: 'ใช้เอง', count: 0 }] : []),
+    ...(data.enabled && data.canManage ? [{ id: 'restock' as const, label: 'ต้องสั่ง', count: restockCount(restock) }] : []),
     ...(data.enabled && data.canManage ? [{ id: 'pending' as const, label: 'รออนุมัติ', count: data.pending.length }] : []),
     ...(data.canManage ? [{ id: 'setup' as const, label: 'จัดรอบนับ', count: 0 }] : []),
   ];
@@ -64,8 +67,8 @@ export function Stock({ request, busy, perform, onChanged, ownUse = false }: Pro
     {head}{notice}
     {!data.enabled && <Text style={ui.notice}>ยังไม่เปิดคลังวัตถุดิบของสาขานี้ — จัดรอบนับและขั้นต่ำไว้ก่อนได้ พนักงานจะเริ่มนับได้เมื่อเจ้าของหรือแอดมินเปิดคลังบนเว็บ</Text>}
     {data.enabled && low.length > 0 && <View accessibilityRole="alert" style={st.low}><Text style={st.lowTitle}>ใกล้หมด {low.length} รายการ</Text>{low.slice(0, 5).map(item => <Text key={item.ingredientId} style={st.lowText}>{item.name}: {lowText(item)}</Text>)}{low.length > 5 && <Text style={st.lowText}>ดูที่เหลือในแท็บยอดคงเหลือ</Text>}</View>}
-    <View accessibilityRole="tablist" style={ui.actions}>{tabs.map(value => <Pressable key={value.id} accessibilityRole="tab" accessibilityState={{ selected: current === value.id }} onPress={() => { setTab(value.id); setMessage(null); }} style={[st.chip, current === value.id && st.chipOn]}><Text style={[st.chipText, current === value.id && { color: '#fff' }]}>{value.label}</Text><Badge count={value.count} label={value.id === 'pending' ? 'รออนุมัติ' : 'ยังไม่นับ'} /></Pressable>)}</View>
-    {current !== 'pending' && current !== 'own' && <TextInput accessibilityLabel="ค้นหาวัตถุดิบ" placeholder="ค้นหาวัตถุดิบ…" placeholderTextColor={theme.muted} value={query} onChangeText={setQuery} style={ui.input} />}
+    <View accessibilityRole="tablist" style={ui.actions}>{tabs.map(value => <Pressable key={value.id} accessibilityRole="tab" accessibilityState={{ selected: current === value.id }} onPress={() => { setTab(value.id); setMessage(null); }} style={[st.chip, current === value.id && st.chipOn]}><Text style={[st.chipText, current === value.id && { color: '#fff' }]}>{value.label}</Text><Badge count={value.count} label={value.id === 'pending' ? 'รออนุมัติ' : value.id === 'restock' ? 'ต้องสั่งหรือเลยกำหนด' : 'ยังไม่นับ'} /></Pressable>)}</View>
+    {current !== 'pending' && current !== 'own' && current !== 'restock' && <TextInput accessibilityLabel="ค้นหาวัตถุดิบ" placeholder="ค้นหาวัตถุดิบ…" placeholderTextColor={theme.muted} value={query} onChangeText={setQuery} style={ui.input} />}
     {frequency && <>
       {hasSides(data.items) && <View style={ui.actions}>{([null, 'bar', 'kitchen'] as const).map(value => <Pressable key={String(value)} accessibilityRole="radio" accessibilityState={{ checked: side === value }} onPress={() => setSide(value)} style={[st.side, side === value && st.sideOn]}><Text style={{ color: theme.primary, fontWeight: '600' }}>{value ? SIDE_LABEL[value] : 'ทุกฝั่ง'}</Text></Pressable>)}</View>}
       {movedUp(data.items, frequency.id) > 0 && <Text style={ui.small}>{movedUp(data.items, frequency.id)} รายการใกล้หมดหรือหมดเร็ว ขึ้นไปอยู่แท็บรายวันแล้ว</Text>}
@@ -75,6 +78,7 @@ export function Stock({ request, busy, perform, onChanged, ownUse = false }: Pro
       })} />
     </>}
     {current === 'own' && <OwnUseStock request={request} busy={busy} perform={perform} items={data.items} onChanged={async () => { await load(); onChanged(); }} />}
+    {current === 'restock' && <Restock request={request} busy={busy} perform={perform} onLoaded={setRestock} />}
     {current === 'level' && <Levels items={data.items.filter(match)} />}
     {current === 'pending' && <Pending list={data.pending} busy={busy} decide={(counts, decision) => void act(async () => {
       const result = await request<{ done: number; failed: Array<{ error: string }> }>('stock-decide', { decision, note: '', counts: counts.map(count => ({ countId: count.countId, expectedQty: count.countedQty })) });

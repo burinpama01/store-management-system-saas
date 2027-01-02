@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getStoreLocalDate } from "@/modules/attendance/date";
 import { formatShiftDate, formatStoreDateTime } from "@/modules/operations/format";
 import { createEvidenceSignedUrls, getChecklistRun } from "@/modules/operations/repository";
 import { CHECKLIST_PHASE_LABELS } from "@/modules/operations/types";
-import { loadMemberNames, loadOpsPageContext } from "../../shared";
+import { BuyList } from "../../BuyList";
+import { loadBuyList, loadMemberNames, loadOpsPageContext } from "../../shared";
 import { ChecklistRunForm } from "./ChecklistRunForm";
 import { pageMetadata } from "@/shared/navigation/page-titles";
 
@@ -25,10 +27,14 @@ export default async function ChecklistRunPage({ params }: { params: Promise<{ r
   const run = runRes.data;
   if (!run) notFound();
 
-  const [photoUrls, names] = await Promise.all([
+  const [photoUrls, names, buy] = await Promise.all([
     createEvidenceSignedUrls(run.items.map((item) => item.photoPath ?? "").filter(Boolean)),
     isManager ? loadMemberNames(ctx.organizationId, ctx.storeId) : Promise.resolve(new Map<string, string>()),
+    // รอบเก่าที่เปิดดูย้อนหลังไม่ต้องมีรายการซื้อของวันนี้
+    enabled && run.shiftDate === getStoreLocalDate(ctx.storeTimezone) ? loadBuyList(ctx, user.id) : null,
   ]);
+  const buyItems = buy?.items.filter((item) => item.templateId === run.templateId) ?? [];
+  const buyBought = buy?.bought.filter((item) => item.templateId === run.templateId) ?? [];
   const nameOf = (userId: string | null) => {
     if (!userId) return "-";
     if (userId === user.id) return "คุณ";
@@ -53,6 +59,12 @@ export default async function ChecklistRunPage({ params }: { params: Promise<{ r
       </div>
 
       {!enabled && <p className="alert-danger" role="alert">สาขานี้ปิดระบบงานหน้าร้านอยู่ — แก้ไขคำตอบไม่ได้</p>}
+
+      {buyItems.length + buyBought.length > 0 && (
+        <div className="mb-3">
+          <BuyList items={buyItems} bought={buyBought} />
+        </div>
+      )}
 
       <ChecklistRunForm
         run={run}

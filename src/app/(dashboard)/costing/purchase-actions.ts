@@ -17,7 +17,10 @@ import { billCostFactor, isPriceJump, newPurchasePrices } from "@/modules/purcha
 import { buildBillMemory } from "@/modules/purchasing/bill-match";
 import { BILL_SCAN_MAX_OUTPUT_TOKENS, buildScannedDraft, type ScannedBillDraft } from "@/modules/purchasing/bill-scan";
 import { extractBillFromImage } from "@/modules/purchasing/bill-scan-ai";
+import { getStoreLocalDate } from "@/modules/attendance/date";
 import { getInventoryAccess } from "@/modules/inventory/access";
+import { buildBuyBill, type BuySubmit } from "@/modules/inventory/buy-list";
+import { loadBuySheet, submitBuyBill } from "@/modules/inventory/buy-repository";
 import { evidenceJpeg } from "@/modules/purchasing/evidence-image";
 import { getPurchaseSubmitAccess, purchaseDenyMessage } from "@/modules/purchasing/access";
 import { BILLING_UNREADABLE, EXPENSE_BILLS_UNREADABLE } from "@/modules/purchasing/access-policy";
@@ -165,15 +168,20 @@ async function reviewBill(storeId: string, bill: PurchaseBillInput): Promise<{ e
   return { warnings: [...duplicates.data, ...jumps] };
 }
 
-/** มีข้อควรตรวจและยังไม่ยืนยัน → คืน warnings โดยไม่บันทึกอะไร */
-export async function postPurchaseBillAction(
+type Submitter = Awaited<ReturnType<typeof getPurchaseSubmitAccess>>;
+type PostResult = ActionResult & { negativeResets?: number; status?: "pending" | "posted"; warnings?: string[] };
+type Posted = { data: { billId: string; status: "pending" | "posted"; negativeResets: number }; error: null } | { data: null; error: string };
+
+/** ทางเดียวของการบันทึกบิล: ตรวจ → เงินสดในลิ้นชัก → ข้อควรตรวจ → บันทึก → log */
+async function postBill(
+  { user, ctx }: Submitter,
+  expenseMode: boolean,
   input: PurchaseBillInput,
-  confirmedWarnings: string[] = [],
-): Promise<ActionResult & { negativeResets?: number; status?: "pending" | "posted"; warnings?: string[] }> {
-  const access = await getPurchaseSubmitAccess();
-  if (!access.decision.allowed) return { error: access.decision.message };
-  const { user, ctx } = access;
-  const validated = validateBill(input, { expenseMode: access.decision.expenseMode });
+  confirmedWarnings: string[],
+  post: (bill: PurchaseBillInput) => Promise<Posted>,
+  context: Record<string, unknown> = {},
+): Promise<PostResult> {
+  const validated = validateBill(input, { expenseMode });
   if ("error" in validated) return { error: validated.error };
   const bill = validated.value;
   if (bill.paymentStatus === "paid" && bill.paymentMethod === "cash") {
@@ -183,7 +191,7 @@ export async function postPurchaseBillAction(
   const review = await reviewBill(ctx.storeId, bill);
   if ("error" in review) return { error: review.error };
   if (review.warnings.some((w) => !confirmedWarnings.includes(w))) return { error: null, warnings: review.warnings };
-  const result = await postPurchaseBill(ctx.storeId, bill);
+  const result = await post(bill);
   await log({
     action: "postPurchaseBill",
     ok: !result.error,
@@ -204,11 +212,45 @@ export async function postPurchaseBillAction(
       source: bill.source,
       negativeResets: result.data?.negativeResets ?? null,
       confirmedWarnings: review.warnings,
+      ...context,
     },
   });
   if (result.error) return { error: result.error };
   revalidateAll();
   return { error: null, negativeResets: result.data?.negativeResets, status: result.data?.status };
+}
+
+/** มีข้อควรตรวจและยังไม่ยืนยัน → คืน warnings โดยไม่บันทึกอะไร */
+export async function postPurchaseBillAction(input: PurchaseBillInput, confirmedWarnings: string[] = []): Promise<PostResult> {
+  const access = await getPurchaseSubmitAccess();
+  if (!access.decision.allowed) return { error: access.decision.message };
+  const { storeId } = access.ctx;
+  return postBill(access, access.decision.expenseMode, input, confirmedWarnings, (bill) => postPurchaseBill(storeId, bill));
+}
+
+/**
+ * ติ๊กว่าซื้อแล้วจากเช็กลิสต์ (เว็บและแอป): หลายอย่างในครั้งเดียว = บิลซื้อใบเดียว
+ * ของพนักงานรออนุมัติเหมือนบิลอื่น ยอดสต็อกเพิ่มตอนอนุมัติ
+ */
+export async function submitBuyListAction(input: BuySubmit): Promise<PostResult> {
+  const access = await getPurchaseSubmitAccess();
+  if (!access.decision.allowed) return { error: access.decision.message };
+  const { ctx } = access;
+  const sheet = await loadBuySheet(ctx.storeId);
+  if (sheet.error !== null) return { error: sheet.error };
+  const built = buildBuyBill(sheet.data, input, getStoreLocalDate(ctx.storeTimezone));
+  if ("error" in built) return { error: built.error };
+  const itemIds = input.lines.map((line) => line.itemId);
+  const post = (bill: PurchaseBillInput) => submitBuyBill(ctx.storeId, bill, itemIds, input.requestId);
+  if (built.settled) {
+    // กดซ้ำหลังเน็ตหลุดได้คำตอบของบิลเดิม · ถ้าเป็นของที่คนอื่นซื้อไปแล้ว ฐานข้อมูลปฏิเสธเอง ไม่มีบิลใหม่ทั้งสองทาง
+    const again = await post(built.bill);
+    return again.error !== null ? { error: again.error } : { error: null, status: again.data.status };
+  }
+  const confirmed = Array.isArray(input.confirmedWarnings) ? input.confirmedWarnings : [];
+  const result = await postBill(access, access.decision.expenseMode, built.bill, confirmed, post, { buyList: itemIds });
+  if (!result.error && !result.warnings) revalidatePath("/ops");
+  return result;
 }
 
 const MAX_BULK_APPROVE = 50;

@@ -58,7 +58,8 @@ import { clockInAction, clockOutAction, decideBackdateRequestAction, selfBackdat
 import { decideApprovalAction, getAdvanceCapAction, getLeaveImageAction } from '@/app/(dashboard)/approvals/actions';
 import { cancelLeaveAction, requestLeaveAction } from '@/app/(dashboard)/my-leave/actions';
 import { FINANCE_IMAGE_OPERATIONS, FINANCE_ROUTES, MAX_FINANCE_IMAGE_BASE64, nativeFinance } from './finance';
-import { nativeOps, OPS_PHOTO_OPERATION, OPS_ROUTES, MAX_OPS_IMAGE_BASE64, opsAvailable } from './ops';
+import { nativeOps, OPS_IMAGE_OPERATIONS, OPS_ROUTES, MAX_OPS_IMAGE_BASE64, opsAvailable } from './ops';
+import { nativeRestock, RESTOCK_ROUTES } from './restock';
 import { nativeOwnUse, OWN_USE_ROUTES, ownUseAvailable } from './own-use';
 import { canOpenStock, nativeStock, STOCK_ROUTES } from './stock';
 import { isInventoryEnabled } from '@/modules/inventory/repository';
@@ -208,6 +209,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   ...FINANCE_ROUTES,
   ...STOCK_ROUTES,
   ...OWN_USE_ROUTES,
+  ...RESTOCK_ROUTES,
   ...OPS_ROUTES,
   'customer-display': 'GET',
   'customer-display-event': 'POST',
@@ -220,7 +222,7 @@ export const parityOperations = new Set(Object.keys(ROUTES));
 /** รูปแนบคำขอลาส่งมาเป็น base64 ใน JSON (ใต้เพดาน 4.5MB ของ Vercel) — คำสั่งอื่นยังจำกัด 64KB เท่าเดิม */
 const MAX_LEAVE_IMAGE_BASE64 = 4_000_000;
 export const parityBodyLimit = (operation: string): number =>
-  operation === 'leave-request' ? MAX_LEAVE_IMAGE_BASE64 + 4_000 : FINANCE_IMAGE_OPERATIONS.has(operation) ? MAX_FINANCE_IMAGE_BASE64 + 4_000 : operation === OPS_PHOTO_OPERATION ? MAX_OPS_IMAGE_BASE64 + 4_000 : 64_000;
+  operation === 'leave-request' ? MAX_LEAVE_IMAGE_BASE64 + 4_000 : FINANCE_IMAGE_OPERATIONS.has(operation) ? MAX_FINANCE_IMAGE_BASE64 + 4_000 : OPS_IMAGE_OPERATIONS.has(operation) ? MAX_OPS_IMAGE_BASE64 + 4_000 : 64_000;
 
 async function qrImage(payload: string): Promise<string> {
   if (payload.length > 2000) throw new Error('ข้อมูล QR ใหญ่เกินขอบเขต');
@@ -623,6 +625,7 @@ export async function nativeParity(operation: string, method: string, url: URL, 
   if (operation in FINANCE_ROUTES) return nativeFinance(operation, body, scope);
   if (operation in STOCK_ROUTES) return nativeStock(operation, body, scope);
   if (operation in OWN_USE_ROUTES) return nativeOwnUse(operation, body, scope);
+  if (operation in RESTOCK_ROUTES) return nativeRestock(operation, body, scope);
   if (operation in OPS_ROUTES) return nativeOps(operation, body, scope);
   if (ATTENDANCE_OPERATIONS.has(operation)) {
     if (!scope.can('attendance.clock')) return fail('ไม่มีสิทธิ์ลงเวลา', 403);

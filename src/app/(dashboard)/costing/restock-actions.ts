@@ -2,6 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { getInventoryAccess } from "@/modules/inventory/access";
+import { validateBuySettings, type BuySettings } from "@/modules/inventory/buy-list";
+import { saveBuySettings } from "@/modules/inventory/buy-repository";
 import {
   changeRestockOrder,
   createRestockOrder,
@@ -58,6 +60,17 @@ export async function saveRestockSettingsAction(input: RestockSettings): Promise
   const checked = validateRestockSettings(input);
   if ("error" in checked) return checked;
   return run("saveSettings", "ตั้งค่าการเตือนวัตถุดิบ", { ...checked.value }, "toggle", (storeId) => saveRestockSettings(storeId, checked.value));
+}
+
+/** รายการออกไปซื้อในเช็กลิสต์พนักงาน: สวิตช์แยก ปิดไว้ก่อน */
+export async function saveBuySettingsAction(input: BuySettings): Promise<ActionResult> {
+  const checked = validateBuySettings(input);
+  if ("error" in checked) return checked;
+  const result = await run("saveBuySettings", checked.value.enabled ? "เปิดรายการออกไปซื้อ" : "ปิดรายการออกไปซื้อ", { ...checked.value }, "toggle", (storeId) =>
+    saveBuySettings(storeId, checked.value),
+  );
+  if (!result.error) revalidatePath("/ops");
+  return result;
 }
 
 export async function saveRestockConfigAction(ingredientId: string, input: RestockItemConfig): Promise<ActionResult> {

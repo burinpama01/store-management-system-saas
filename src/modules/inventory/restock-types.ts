@@ -3,6 +3,9 @@
 export type BuySource = "supplier" | "nearby";
 export const BUY_SOURCE_LABELS: Record<BuySource, string> = { supplier: "สั่งร้านส่ง", nearby: "ซื้อใกล้ร้าน" };
 
+export type BuySide = "bar" | "kitchen";
+export const BUY_SIDE_LABELS: Record<BuySide, string> = { bar: "บาร์", kitchen: "ครัว" };
+
 export interface RestockUnits {
   purchaseUnit: string;
   usageUnit: string;
@@ -84,6 +87,8 @@ export interface RestockItemConfig {
   backupNearby: boolean;
   backupLotQty: number | null;
   backupNote: string | null;
+  /** ใครเป็นคนออกไปซื้อ · null = ดูจากสูตรว่าใช้ที่บาร์หรือครัว */
+  buySide: BuySide | null;
 }
 
 /** แก้วสุดท้าย: เมนูที่เพิ่งขายแล้วของไม่พอทำซ้ำ · others = แบบอื่นของเมนูเดียวกันที่ยังทำได้ */

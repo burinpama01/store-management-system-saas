@@ -2,20 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   enabled: vi.fn(), templates: vi.fn(), runs: vi.fn(), run: vi.fn(), start: vi.fn(), urls: vi.fn(), names: vi.fn(), log: vi.fn(), store: vi.fn(),
-  answer: vi.fn(), photo: vi.fn(), submit: vi.fn(),
+  answer: vi.fn(), photo: vi.fn(), submit: vi.fn(), rpc: vi.fn(), buy: vi.fn(), billPhoto: vi.fn(),
 }));
 vi.mock('@/app/(dashboard)/ops/actions', () => ({ answerChecklistItemAction: m.answer, uploadChecklistPhotoAction: m.photo, submitChecklistRunAction: m.submit }));
+vi.mock('@/app/(dashboard)/costing/purchase-actions', () => ({ submitBuyListAction: m.buy, uploadPurchaseImageAction: m.billPhoto }));
 vi.mock('@/modules/operations/repository', () => ({
   isOperationsEnabled: m.enabled, listChecklistTemplates: m.templates, listChecklistRuns: m.runs, getChecklistRun: m.run, startChecklistRun: m.start, createEvidenceSignedUrls: m.urls,
 }));
 vi.mock('@/modules/stores/repository', () => ({ getStore: m.store }));
 vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log }));
 vi.mock('@/server/integrations/supabase/server', () => ({
-  createSupabaseServerClient: async () => ({}),
+  createSupabaseServerClient: async () => ({ rpc: m.rpc }),
   createSupabaseServiceClient: async () => { const query = { select: () => query, eq: () => query, in: (_: string, ids: string[]) => m.names(ids) }; return { from: () => query }; },
 }));
 import { MAX_OPS_IMAGE_BASE64, nativeOps, OPS_ROUTES, opsAvailable } from '@/modules/native-pos/ops';
-import type { NativeOpsRun, NativeOpsToday } from '@/modules/native-pos/ops-contracts';
+import type { NativeBuyList, NativeOpsRun, NativeOpsToday } from '@/modules/native-pos/ops-contracts';
 
 const id = (n: number) => `${n}0000000-0000-4000-8000-000000000000`;
 const scope = (can: string[] = ['attendance.clock'], userId = 'me') => ({ storeId: id(1), organizationId: 'org', userId, can: (p: string) => can.includes(p) });
@@ -28,6 +29,7 @@ beforeEach(() => {
   m.enabled.mockResolvedValue(true); m.store.mockResolvedValue(okData({ timezone: 'Asia/Bangkok' })); m.log.mockResolvedValue(undefined); m.urls.mockResolvedValue(new Map());
   m.names.mockResolvedValue({ data: [{ user_id: 'mew', display_name: 'มิ้ว' }, { user_id: 'mind', display_name: 'มายด์' }] });
   m.templates.mockResolvedValue(okData([template({ id: id(3), name: 'ปิดครัว', area: 'ครัว', phase: 'close', dueTime: null, assigneeUserIds: ['mew'], sortOrder: 0 }), template({ sortOrder: 1 })]));
+  m.rpc.mockResolvedValue(okData({ enabled: false, items: [], bought: [] }));
   m.runs.mockResolvedValue(okData([run()])); m.run.mockResolvedValue(okData(run()));
 });
 
@@ -107,4 +109,41 @@ describe('งานหน้าร้านในแอป POS', () => {
     expect(m.start).not.toHaveBeenCalled();
   });
   it('ไม่รู้จักคำสั่ง = 404', async () => { expect((await nativeOps('ops-x', {}, scope())).status).toBe(404); });
+
+  const buyItem = (over = {}) => ({ itemId: id(1), ingredientId: id(2), name: 'นม', purchaseUnit: 'ลิตร', usageUnit: 'มล.', usagePerPurchase: 1000, kind: 'main', side: 'bar', templateId: id(2), qty: 2000, note: null, waitingDays: 1, returned: false, ...over });
+  const buySheet = (over = {}) => okData({ enabled: true, items: [buyItem()], bought: [{ ...buyItem({ itemId: id(3) }), approved: false, boughtBy: 'mew', boughtAt: '' }], ...over });
+  it('รายการออกไปซื้อ: บอกชื่อคนซื้อ ไม่ส่งรหัสผู้ใช้หรือรหัสวัตถุดิบ · แพ็กเกจไม่มีสต็อก = ไม่มีรายการ ไม่ใช่ error', async () => {
+    m.rpc.mockResolvedValue(buySheet());
+    const body = (await nativeOps('ops-buy', undefined, scope())).body as NativeBuyList;
+    expect(body).toMatchObject({ enabled: true, photoOverSatang: 10_000, items: [{ name: 'นม', waitingDays: 1 }], bought: [{ approved: false, boughtByName: 'มิ้ว' }] });
+    expect(JSON.stringify(body)).not.toMatch(/"mew"|ingredientId|boughtBy"/);
+    m.rpc.mockResolvedValue({ data: null, error: { message: 'count_plan_locked' } }); expect((await nativeOps('ops-buy', undefined, scope())).body).toMatchObject({ enabled: false, items: [] });
+    m.rpc.mockResolvedValue({ data: null, error: { message: 'boom' } }); expect((await nativeOps('ops-buy', undefined, scope())).status).toBe(502);
+  });
+
+  it('จุดแดงยังอยู่เมื่อส่งเช็กลิสต์แล้วแต่ยังไม่ได้ซื้อของ · โหลดรายการซื้อไม่ได้ไม่ทำให้จุดแดงพัง', async () => {
+    m.runs.mockResolvedValue(okData([run({ status: 'submitted', submittedBy: 'me', submittedAt: '2027-01-02T02:30:00Z' })]));
+    expect((await nativeOps('ops-badge', undefined, scope())).body).toEqual({ due: 0 });
+    m.rpc.mockResolvedValue(buySheet()); expect((await nativeOps('ops-badge', undefined, scope())).body).toEqual({ due: 1 });
+    expect((await nativeOps('ops-badge', undefined, scope(['pos.use'], 'owner'))).body).toEqual({ due: 0 });
+    m.rpc.mockResolvedValue({ data: null, error: { message: 'boom' } }); expect((await nativeOps('ops-badge', undefined, scope())).body).toEqual({ due: 0 });
+  });
+
+  it('ติ๊กว่าซื้อแล้ว: แปลงสตางค์เป็นบาท ส่งต่อ action เดียวกับเว็บ และคืนข้อควรตรวจโดยบอกว่ายังไม่บันทึก', async () => {
+    const input = { requestId: id(9), pay: 'cash', handwritten: false, shop: 'ตลาด', imageIds: [id(7)], lines: [{ itemId: id(1), qty: 2, unit: 'purchase', amountSatang: 9050 }], confirmedWarnings: [] };
+    m.buy.mockResolvedValueOnce({ error: null, warnings: ['ราคาต่าง'] }).mockResolvedValueOnce({ error: null, status: 'pending' }).mockResolvedValueOnce({ error: 'เงินสดไม่พอ' });
+    expect((await nativeOps('ops-buy-submit', input, scope())).body).toEqual({ status: null, warnings: ['ราคาต่าง'] });
+    expect((await nativeOps('ops-buy-submit', { ...input, confirmedWarnings: ['ราคาต่าง'] }, scope())).body).toEqual({ status: 'pending', warnings: [] });
+    expect(m.buy).toHaveBeenLastCalledWith({ ...input, confirmedWarnings: ['ราคาต่าง'], lines: [{ itemId: id(1), qty: 2, unit: 'purchase', baht: 90.5 }] });
+    expect(await nativeOps('ops-buy-submit', input, scope())).toEqual({ status: 409, body: { error: 'เงินสดไม่พอ' } });
+    for (const bad of [{ lines: [] }, { lines: [{ ...input.lines[0], amountSatang: 0 }] }, { lines: [{ ...input.lines[0], qty: -1 }] }, { pay: 'credit' }, { price: 1 }]) expect((await nativeOps('ops-buy-submit', { ...input, ...bad }, scope())).status).toBe(400);
+    expect(m.buy).toHaveBeenCalledTimes(3);
+  });
+
+  it('รูปใบเสร็จของรายการซื้อ: ไม่ต้องมีสิทธิ์รายรับรายจ่าย แต่ต้องเป็นรูปในเพดาน', async () => {
+    m.billPhoto.mockResolvedValue({ error: null, imageId: id(7) });
+    expect((await nativeOps('ops-buy-photo', { imageBase64: 'AAAA' }, scope())).body).toEqual({ imageId: id(7) });
+    expect((await nativeOps('ops-buy-photo', { imageBase64: 'x y' }, scope())).status).toBe(400); expect((await nativeOps('ops-buy-photo', { imageBase64: 'A'.repeat(MAX_OPS_IMAGE_BASE64 + 4) }, scope())).status).toBe(400);
+    m.billPhoto.mockResolvedValue({ error: 'อัปโหลดไม่ได้' }); expect((await nativeOps('ops-buy-photo', { imageBase64: 'AAAA' }, scope())).status).toBe(409);
+  });
 });

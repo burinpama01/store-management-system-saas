@@ -18,13 +18,17 @@ const ERRORS: Array<[string, string]> = [
   ["restock_order_not_found", "ไม่พบรายการที่สั่งนี้ในสาขา"],
   ["restock_order_done", "รายการนี้จบไปแล้ว โหลดหน้าใหม่เพื่อดูล่าสุด"],
   ["restock_invalid", "ข้อมูลที่ส่งไม่ถูกต้อง"],
+  ["buy_ops_disabled", "เปิดระบบงานหน้าร้าน (เช็กลิสต์) ของสาขานี้ก่อน"],
+  ["buy_list_off", "สาขานี้ยังไม่ได้เปิดรายการออกไปซื้อ"],
+  ["buy_taken", "มีคนบันทึกของบางรายการไปแล้ว หรือไม่ต้องซื้อแล้ว โหลดใหม่เพื่อดูล่าสุด"],
+  ["buy_invalid", "ข้อมูลที่ส่งไม่ถูกต้อง"],
 ];
 /** ไม่ส่งข้อความ SQL ดิบขึ้นจอ */
 export function restockErrorMessage(raw: string | null | undefined): string {
   return ERRORS.find(([code]) => (raw ?? "").includes(code))?.[1] ?? "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง";
 }
 
-async function call<T>(name: string, args: Record<string, unknown>): Promise<Result<T>> {
+export async function call<T>(name: string, args: Record<string, unknown>): Promise<Result<T>> {
   const db: LooseClient = await createSupabaseServerClient();
   const { data, error } = await db.rpc(name, args);
   return error ? { data: null, error: restockErrorMessage(error.message) } : { data: data as T, error: null };
@@ -81,7 +85,7 @@ export async function listRestockConfigs(storeId: string): Promise<Result<Record
   const db: LooseClient = await createSupabaseServerClient();
   const { data, error } = await db
     .from("ingredients")
-    .select("id, buy_source, lead_days, order_lot_qty, restock_target_qty, backup_nearby, backup_lot_qty, backup_note")
+    .select("id, buy_source, lead_days, order_lot_qty, restock_target_qty, backup_nearby, backup_lot_qty, backup_note, buy_side")
     .eq("store_id", storeId)
     .limit(1000);
   if (error) return { data: null, error: restockErrorMessage(error.message) };
@@ -97,6 +101,7 @@ export async function listRestockConfigs(storeId: string): Promise<Result<Record
           backupNearby: row.backup_nearby === true,
           backupLotQty: numOrNull(row.backup_lot_qty),
           backupNote: row.backup_note ?? null,
+          buySide: row.buy_side ?? null,
         },
       ]),
     ),
@@ -118,6 +123,7 @@ export async function saveRestockConfig(storeId: string, ingredientId: string, i
       backup_nearby: input.backupNearby,
       backup_lot_qty: input.backupLotQty,
       backup_note: input.backupNote,
+      buy_side: input.buySide,
       updated_at: new Date().toISOString(),
     })
     .eq("id", ingredientId)

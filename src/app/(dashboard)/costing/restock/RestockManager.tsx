@@ -3,9 +3,12 @@
 import Link from "next/link";
 import { useState, useTransition, type ReactNode } from "react";
 import { toPurchaseUnits, toUsageUnits } from "@/modules/inventory/math";
+import type { BuySettings, BuySettingsSheet } from "@/modules/inventory/buy-list";
 import { shortDate, stockQty } from "@/modules/inventory/restock-message";
 import {
+  BUY_SIDE_LABELS,
   BUY_SOURCE_LABELS,
+  type BuySide,
   type BuySource,
   type RestockItem,
   type RestockItemConfig,
@@ -18,6 +21,7 @@ import {
   changeRestockOrderAction,
   createRestockOrderAction,
   receiveRestockOrderAction,
+  saveBuySettingsAction,
   saveRestockConfigAction,
   saveRestockSettingsAction,
   applySuggestedMinimumsAction,
@@ -30,7 +34,7 @@ type Editor =
   | { mode: "order"; item: RestockItem; qty: string; expectedOn: string; source: BuySource; note: string; requestId: string }
   | { mode: "receive"; order: RestockOrder; qty: string; requestId: string }
   | { mode: "reschedule"; order: RestockOrder; expectedOn: string }
-  | { mode: "config"; item: RestockItem; buySource: BuySource | ""; leadDays: string; lot: string; target: string; backup: boolean; backupLot: string; backupNote: string };
+  | { mode: "config"; item: RestockItem; buySource: BuySource | ""; leadDays: string; lot: string; target: string; backup: boolean; backupLot: string; backupNote: string; buySide: BuySide | "" };
 
 const EMPTY_CONFIG: RestockItemConfig = {
   buySource: null,
@@ -40,6 +44,7 @@ const EMPTY_CONFIG: RestockItemConfig = {
   backupNearby: false,
   backupLotQty: null,
   backupNote: null,
+  buySide: null,
 };
 
 const isoDay = (offset: number) => {
@@ -60,10 +65,12 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export function RestockManager({
   sheet,
   configs,
+  buy,
   canEdit,
 }: {
   sheet: RestockSheet;
   configs: Record<string, RestockItemConfig>;
+  buy: BuySettingsSheet;
   canEdit: boolean;
 }) {
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -118,6 +125,7 @@ export function RestockManager({
       backup: config.backupNearby,
       backupLot: text(config.backupLotQty),
       backupNote: config.backupNote ?? "",
+      buySide: config.buySide ?? "",
     });
   }
 
@@ -265,6 +273,15 @@ export function RestockManager({
                 <input type="checkbox" className="h-5 w-5" checked={editor.backup} onChange={(e) => setEditor({ ...editor, backup: e.target.checked })} />
                 ของหลักมาไม่ทัน ซื้อใกล้ร้านมาใช้แทนได้
               </label>
+              {((editor.buySource || sheet.settings.defaultSource) === "nearby" || editor.backup) && (
+                <Field label="ใครออกไปซื้อ">
+                  <select className={inputClass} value={editor.buySide} onChange={(e) => setEditor({ ...editor, buySide: e.target.value as BuySide | "" })}>
+                    <option value="">ดูจากสูตร (ใช้ทั้งสองฝั่ง = {BUY_SIDE_LABELS[buy.sharedSide]})</option>
+                    <option value="bar">{BUY_SIDE_LABELS.bar}</option>
+                    <option value="kitchen">{BUY_SIDE_LABELS.kitchen}</option>
+                  </select>
+                </Field>
+              )}
               {editor.backup && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label={`ซื้อใกล้ร้านครั้งละ (${editor.item.purchaseUnit})`}>
@@ -316,6 +333,7 @@ export function RestockManager({
                         backupNearby: editor.backup,
                         backupLotQty: usage(editor.backupLot, editor.item),
                         backupNote: editor.backupNote,
+                        buySide: editor.buySide || null,
                       }),
                     { text: `บันทึกวิธีสั่ง ${editor.item.name} แล้ว` },
                   );
@@ -451,6 +469,8 @@ export function RestockManager({
         )}
       </section>
 
+      <BuyListSettings buy={buy} canConfigure={sheet.canConfigure} disabled={isPending} onSave={(next) => submit(() => saveBuySettingsAction(next), { text: next.enabled ? "เปิดรายการออกไปซื้อแล้ว" : "บันทึกแล้ว รายการออกไปซื้อปิดอยู่" })} />
+
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-[var(--ink)]">วิธีสั่งและขั้นต่ำของแต่ละอย่าง</h2>
@@ -506,5 +526,73 @@ export function RestockManager({
         </ul>
       </section>
     </div>
+  );
+}
+
+/** ให้ของที่ซื้อใกล้ร้านไปขึ้นในเช็กลิสต์เปิดร้านของพนักงาน */
+function BuyListSettings({ buy, canConfigure, disabled, onSave }: { buy: BuySettingsSheet; canConfigure: boolean; disabled: boolean; onSave: (next: BuySettings) => void }) {
+  const [draft, setDraft] = useState<BuySettings>({ enabled: buy.enabled, sharedSide: buy.sharedSide, barTemplateId: buy.barTemplateId, kitchenTemplateId: buy.kitchenTemplateId });
+  const nameOf = (id: string | null) => buy.templates.find((template) => template.id === id)?.name;
+  const template = (side: BuySide) => {
+    const key = side === "bar" ? "barTemplateId" : "kitchenTemplateId";
+    const auto = nameOf(side === "bar" ? buy.autoBarTemplateId : buy.autoKitchenTemplateId);
+    return (
+      <Field label={`รายการของฝั่ง${BUY_SIDE_LABELS[side]} ขึ้นในเช็กลิสต์`}>
+        <select className={inputClass} value={draft[key] ?? ""} onChange={(e) => setDraft({ ...draft, [key]: e.target.value || null })}>
+          <option value="">เลือกให้เอง{draft[key] === null && auto ? ` (${auto})` : ""}</option>
+          {buy.templates.map((option) => (
+            <option key={option.id} value={option.id}>
+              {option.name}
+              {option.area && ` · ${option.area}`}
+            </option>
+          ))}
+        </select>
+      </Field>
+    );
+  };
+  return (
+    <section className={`space-y-3 p-4 ${cardClass}`}>
+      <h2 className="text-base font-semibold text-[var(--ink)]">รายการออกไปซื้อของพนักงาน</h2>
+      <p className="text-xs text-[var(--muted)]">
+        ของที่ซื้อใกล้ร้านขึ้นในเช็กลิสต์เปิดร้าน พนักงานติ๊กพร้อมจำนวนและราคาจริง แล้วเป็นบิลซื้อรออนุมัติ · ยังไม่ซื้อก็ยกไปวันถัดไป
+      </p>
+      {!canConfigure ? (
+        <p className="text-sm text-[var(--ink)]">{buy.enabled ? "เปิดอยู่" : "ปิดอยู่"} · เจ้าของหรือแอดมินเปลี่ยนได้</p>
+      ) : (
+        <>
+          {!buy.opsEnabled && (
+            <p className="text-sm text-amber-900">
+              ต้องเปิดระบบงานหน้าร้านก่อน{" "}
+              <Link href="/ops/templates" className="font-semibold underline">
+                ตั้งค่าเช็กลิสต์
+              </Link>
+            </p>
+          )}
+          <label className="flex min-h-11 items-center gap-2 text-sm text-[var(--ink)]">
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              checked={draft.enabled}
+              disabled={!buy.opsEnabled && !draft.enabled}
+              onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
+            />
+            เปิดรายการออกไปซื้อของสาขานี้
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {template("bar")}
+            {template("kitchen")}
+            <Field label="ของที่ใช้ทั้งสองฝั่ง ให้ใครซื้อ">
+              <select className={inputClass} value={draft.sharedSide} onChange={(e) => setDraft({ ...draft, sharedSide: e.target.value as BuySide })}>
+                <option value="bar">{BUY_SIDE_LABELS.bar}</option>
+                <option value="kitchen">{BUY_SIDE_LABELS.kitchen}</option>
+              </select>
+            </Field>
+          </div>
+          <button type="button" className="btn-primary min-h-11" disabled={disabled} onClick={() => onSave(draft)}>
+            บันทึกรายการออกไปซื้อ
+          </button>
+        </>
+      )}
+    </section>
   );
 }

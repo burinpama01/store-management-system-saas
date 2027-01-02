@@ -8,11 +8,13 @@ const actions = vi.hoisted(() => ({
   changeRestockOrderAction: vi.fn(),
   saveRestockConfigAction: vi.fn(),
   saveRestockSettingsAction: vi.fn(),
+  saveBuySettingsAction: vi.fn(),
   applySuggestedMinimumsAction: vi.fn(),
 }));
 vi.mock("@/app/(dashboard)/costing/restock-actions", () => actions);
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/costing/restock" }));
 import { RestockManager } from "@/app/(dashboard)/costing/restock/RestockManager";
+import type { BuySettingsSheet } from "@/modules/inventory/buy-list";
 import type { RestockItem, RestockSheet } from "@/modules/inventory/restock-types";
 
 const CUP = "11111111-1111-4111-8111-111111111111";
@@ -53,7 +55,23 @@ const sheet = (over: Partial<RestockSheet> = {}): RestockSheet => ({
   ],
   ...over,
 });
-const view = (over: Partial<RestockSheet> = {}, canEdit = true) => render(<RestockManager sheet={sheet(over)} configs={{}} canEdit={canEdit} />);
+const BAR = "44444444-4444-4444-8444-444444444444";
+const KITCHEN = "55555555-5555-4555-8555-555555555555";
+const buySheet = (over: Partial<BuySettingsSheet> = {}): BuySettingsSheet => ({
+  enabled: false,
+  sharedSide: "bar",
+  barTemplateId: null,
+  kitchenTemplateId: null,
+  autoBarTemplateId: BAR,
+  autoKitchenTemplateId: null,
+  opsEnabled: true,
+  templates: [
+    { id: BAR, name: "เปิดบาร์", area: "บาร์น้ำ" },
+    { id: KITCHEN, name: "เปิดครัว", area: "" },
+  ],
+  ...over,
+});
+const view = (over: Partial<RestockSheet> = {}, canEdit = true, buy = buySheet()) => render(<RestockManager sheet={sheet(over)} configs={{}} buy={buy} canEdit={canEdit} />);
 const click = (name: string, index = 0) => fireEvent.click(screen.getAllByRole("button", { name })[index]);
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
@@ -119,6 +137,7 @@ describe("หน้าต้องสั่ง", () => {
         backupNearby: false,
         backupLotQty: null,
         backupNote: "",
+        buySide: null,
       }),
     );
   });
@@ -126,7 +145,7 @@ describe("หน้าต้องสั่ง", () => {
   it("ผู้จัดการเห็นสถานะแต่เปิดการเตือนเองไม่ได้ · คลังปิดอยู่ไม่มีปุ่มสั่ง", () => {
     view({ canConfigure: false, inventoryEnabled: false });
     expect(screen.queryByLabelText("เปิดการแจ้งเตือนของสาขานี้")).toBeNull();
-    expect(screen.getByText(/เจ้าของหรือแอดมินเปลี่ยนได้/)).toBeTruthy();
+    expect(screen.getAllByText(/เจ้าของหรือแอดมินเปลี่ยนได้/)).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "สั่งแล้ว" })).toBeNull();
     expect(screen.queryByRole("button", { name: "รับแล้ว" })).toBeNull();
     expect(screen.getByText(/ยังไม่ได้เปิดคลังวัตถุดิบ/)).toBeTruthy();
@@ -147,5 +166,31 @@ describe("หน้าต้องสั่ง", () => {
     fireEvent.click(within(row).getByRole("button", { name: "ซื้อเสริม" }));
     expect(screen.getByLabelText<HTMLSelectElement>("ได้ของจาก").value).toBe("nearby");
     expect(screen.getByLabelText<HTMLInputElement>("จำนวน (แถว)").value).toBe("2");
+  });
+
+  it("ใครออกไปซื้อ: ถามเฉพาะของที่ซื้อใกล้ร้านหรือมีทางสำรอง", async () => {
+    view();
+    click("วิธีสั่ง", 0);
+    expect(screen.queryByLabelText("ใครออกไปซื้อ")).toBeNull();
+    type("ทางหลัก", "nearby");
+    type("ใครออกไปซื้อ", "kitchen");
+    click("บันทึก");
+    await waitFor(() => expect(actions.saveRestockConfigAction.mock.calls[0][1]).toMatchObject({ buySource: "nearby", buySide: "kitchen" }));
+  });
+
+  it("รายการออกไปซื้อ: เปิดเอง เลือกเช็กลิสต์ได้ · ยังไม่เปิดระบบงานหน้าร้านเปิดไม่ได้", async () => {
+    view();
+    expect(screen.getByLabelText<HTMLSelectElement>(/ฝั่งบาร์ ขึ้นในเช็กลิสต์/).options[0].text).toBe("เลือกให้เอง (เปิดบาร์)");
+    fireEvent.click(screen.getByLabelText("เปิดรายการออกไปซื้อของสาขานี้"));
+    type(/ฝั่งครัว ขึ้นในเช็กลิสต์/, KITCHEN);
+    click("บันทึกรายการออกไปซื้อ");
+    await waitFor(() => expect(actions.saveBuySettingsAction).toHaveBeenCalledWith({ enabled: true, sharedSide: "bar", barTemplateId: null, kitchenTemplateId: KITCHEN }));
+    await screen.findByText("เปิดรายการออกไปซื้อแล้ว");
+    cleanup();
+    view({}, true, buySheet({ opsEnabled: false }));
+    expect(screen.getByLabelText<HTMLInputElement>("เปิดรายการออกไปซื้อของสาขานี้").disabled).toBe(true);
+    cleanup();
+    view({ canConfigure: false });
+    expect(screen.queryByLabelText("เปิดรายการออกไปซื้อของสาขานี้")).toBeNull();
   });
 });

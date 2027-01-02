@@ -153,8 +153,11 @@ describe("v6 ทางเข้าเดียว + การต่อสาย"
     expect(accounting.indexOf("await isPurchaseBillTransaction(id)")).toBeLessThan(accounting.indexOf("await deleteTransaction(id"));
   });
   it("ตรวจบิลซ้ำ/ราคากระโดดก่อนบันทึก และข้อความไม่เปิดเผยราคาเดิม", () => {
-    const post = actions.slice(actions.indexOf("export async function postPurchaseBillAction"));
-    expect(post.indexOf("await reviewBill(")).toBeLessThan(post.indexOf("await postPurchaseBill("));
+    // ทั้งบิลที่กรอกเองและบิลจากรายการออกไปซื้อผ่าน postBill ทางเดียว
+    const post = actions.slice(actions.indexOf("async function postBill("), actions.indexOf("const MAX_BULK_APPROVE"));
+    expect(post.indexOf("await reviewBill(")).toBeGreaterThan(-1);
+    expect(post.indexOf("await reviewBill(")).toBeLessThan(post.indexOf("await post(bill)"));
+    expect(post.match(/return postBill\(|await postBill\(/g)).toHaveLength(2);
     expect(actions).not.toMatch(/ต่างจากเดิมเกิน 30%[^`]*\$\{/);
   });
   it("migration: ปิดเป็นค่าเริ่มต้น สต็อกขึ้นกับสวิตช์เดิม และ void ไม่แตะสต็อกของบิลที่ไม่ได้รับเข้า", () => {
