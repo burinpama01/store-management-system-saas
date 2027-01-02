@@ -217,12 +217,20 @@ export function PurchaseDialog({ partners, categories, today, onClose, onSaved }
         </select>
       </Field>
       {side === "expense" ? (
+        <>
         <Field label="หมวดรายจ่าย">
           <select className="form-input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
             <option value="">เลือกหมวด</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
+        {/* ร้านเปิดใหม่ยังไม่มีหมวด ถ้าไม่บอกทางจะบันทึกไม่ได้โดยไม่รู้สาเหตุ */}
+        {categories.length === 0 && (
+          <p className="text-xs text-amber-800">
+            ร้านยังไม่มีหมวดรายจ่าย <a href="/accounting" className="font-bold underline">เพิ่มหมวดหมู่ที่หน้าบัญชี</a> ก่อน แล้วกลับมาลงรายการนี้
+          </p>
+        )}
+        </>
       ) : (
         <Field label="ใช้ได้กี่เดือน (ไม่บังคับ)"><input type="number" inputMode="numeric" min="1" max="600" step="1" className="form-input" value={life} onChange={(e) => setLife(e.target.value)} /></Field>
       )}

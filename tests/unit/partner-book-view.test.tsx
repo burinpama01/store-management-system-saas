@@ -101,6 +101,13 @@ describe("หน้าสมุดหุ้นส่วน", () => {
     });
   });
 
+  it("ร้านใหม่ที่ยังไม่มีหมวดรายจ่าย: บอกทางไปเพิ่มหมวดที่หน้าบัญชี", async () => {
+    const user = userEvent.setup();
+    view({ categories: [] });
+    await user.click(button("หุ้นส่วนจ่ายให้ร้าน"));
+    expect(screen.getByRole("link", { name: /เพิ่มหมวดหมู่/ }).getAttribute("href")).toBe("/accounting");
+  });
+
   it("บันทึกไม่ผ่านแล้วกดซ้ำ ใช้รหัสคำขอเดิม (ไม่ลงสองครั้ง)", async () => {
     const user = userEvent.setup();
     m.money.mockRejectedValueOnce(new Error("network"));
