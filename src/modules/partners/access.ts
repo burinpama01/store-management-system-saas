@@ -1,6 +1,6 @@
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
-import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock } from "@/modules/billing/types";
+import { canUseFeature, DEFAULT_BILLING_STATE } from "@/modules/billing/types";
 import { decidePartnerAccess } from "./access-policy";
 import { isLinkedPartner } from "./repository";
 
@@ -12,12 +12,10 @@ export async function getPartnerAccess() {
     isLinkedPartner(ctx.storeId, user.id),
   ]);
   const state = billing ?? DEFAULT_BILLING_STATE;
-  const hasAdvancedReports = canUseFeature(state, "advancedReports");
   const decision = decidePartnerAccess({
     role: ctx.role,
     isLinkedPartner: linked,
-    hasAdvancedReports,
-    planLockMessage: hasAdvancedReports ? null : explainFeatureLock(state, "advancedReports"),
+    hasPartnerLedger: canUseFeature(state, "partnerLedger"),
   });
   return { user, ctx, decision };
 }

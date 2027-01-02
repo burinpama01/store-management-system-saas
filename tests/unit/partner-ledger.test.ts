@@ -1,4 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { COMPARISON_FEATURES, featureAvailability } from "@/app/pricing/plan-catalog";
+import { BUSINESS_DEFAULT_PRICES, computeBusinessPrice, normalizeBusinessConfig } from "@/modules/billing/business-plan";
+import { canUseFeature, DEFAULT_BILLING_STATE, type BillingState, type FeatureKey } from "@/modules/billing/types";
 import { decidePartnerAccess } from "@/modules/partners/access-policy";
 import { addMonths, checkShares, checkSplit, partnerErrorMessage, shareMonthOptions, shareSetForMonth, summarizePartners, validAmount } from "@/modules/partners/ledger";
 import type { Partner, PartnerTotals, ShareSet } from "@/modules/partners/types";
@@ -80,7 +85,7 @@ describe("ยอดต่อคน", () => {
 });
 
 describe("ใครเห็นสมุดหุ้นส่วน", () => {
-  const decide = (role: string, isLinkedPartner = false, hasAdvancedReports = true) => decidePartnerAccess({ role, isLinkedPartner, hasAdvancedReports });
+  const decide = (role: string, isLinkedPartner = false, hasPartnerLedger = true) => decidePartnerAccess({ role, isLinkedPartner, hasPartnerLedger });
   it("เจ้าของแก้ได้ หุ้นส่วนที่ผูกบัญชีดูได้อย่างเดียว", () => {
     expect(decide("owner")).toEqual({ allowed: true, canEdit: true });
     for (const role of ["admin", "manager", "cashier", "staff"]) {
@@ -88,8 +93,51 @@ describe("ใครเห็นสมุดหุ้นส่วน", () => {
       expect(decide(role)).toMatchObject({ allowed: false, reason: "role" });
     }
   });
-  it("แพ็กที่ไม่มีรายงานขั้นสูงใช้ไม่ได้", () => {
-    expect(decide("owner", false, false)).toMatchObject({ allowed: false, reason: "plan" });
+  it("แพ็กเกจไม่ถึง ทั้งเจ้าของและหุ้นส่วนใช้ไม่ได้ และบอกว่าต้องใช้แพ็กเกจไหน", () => {
+    for (const d of [decide("owner", false, false), decide("staff", true, false)]) {
+      expect(d).toMatchObject({ allowed: false, reason: "plan", message: expect.stringContaining("Premium") });
+    }
+  });
+});
+
+describe("สมุดหุ้นส่วนเริ่มที่แพ็กเกจ Premium", () => {
+  const state = (plan: BillingState["plan"], extra: Partial<BillingState> = {}): BillingState => ({
+    ...DEFAULT_BILLING_STATE, plan, currentPeriodEnd: "2099-12-31T00:00:00Z", ...extra,
+  });
+  const business = (features: FeatureKey[]) => state("business", { business: { seats: 3, stores: 1, features } });
+
+  it("Free, Starter, Standard ใช้ไม่ได้ · Premium, Enterprise ใช้ได้", () => {
+    const allowed = (["free", "starter", "standard", "premium", "enterprise"] as const).filter((plan) => canUseFeature(state(plan), "partnerLedger"));
+    expect(allowed).toEqual(["premium", "enterprise"]);
+  });
+  it("Standard ยังได้รายงานขั้นสูงเหมือนเดิม", () => {
+    expect(canUseFeature(state("standard"), "advancedReports")).toBe(true);
+  });
+  it("Premium หมดอายุหรือถูกระงับ ใช้ไม่ได้", () => {
+    expect(canUseFeature(state("premium", { currentPeriodEnd: "2020-01-01T00:00:00Z" }), "partnerLedger")).toBe(false);
+    expect(canUseFeature(state("premium", { status: "unpaid" }), "partnerLedger")).toBe(false);
+  });
+  it("Business ต้องเลือกสมุดหุ้นส่วนเอง รายงานขั้นสูงอย่างเดียวไม่พอ และคิดราคาเพิ่ม", () => {
+    expect(canUseFeature(business(["advancedReports"]), "partnerLedger")).toBe(false);
+    expect(canUseFeature(business(["partnerLedger"]), "partnerLedger")).toBe(true);
+    expect(canUseFeature(business(["partnerLedger"]), "advancedReports")).toBe(false);
+    const config = normalizeBusinessConfig({ seats: 3, stores: 1, features: ["partnerLedger"] })!;
+    expect(config.features).toEqual(["partnerLedger"]);
+    for (const d of ["30d", "1y"] as const) {
+      expect(computeBusinessPrice(config, BUSINESS_DEFAULT_PRICES, d) - computeBusinessPrice({ ...config, features: [] }, BUSINESS_DEFAULT_PRICES, d)).toBe(d === "30d" ? 150 : 1500);
+    }
+  });
+  it("หน้าราคาบอกตรงกับสิทธิ์จริง", () => {
+    expect((["starter", "standard", "premium", "business", "enterprise"] as const).map((tier) => featureAvailability(tier, "partnerLedger")))
+      .toEqual(["ไม่รวม", "ไม่รวม", "รวมแล้ว", "เลือกเพิ่ม", "รวมแล้ว"]);
+    expect(COMPARISON_FEATURES.map((f) => f.key)).toContain("partnerLedger");
+  });
+  it("หน้า แอ็กชัน และเมนูใช้ด่าน partnerLedger ไม่ใช่รายงานขั้นสูง", () => {
+    const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
+    const access = read("src/modules/partners/access.ts");
+    expect(access).toContain('canUseFeature(state, "partnerLedger")');
+    expect(access).not.toContain("advancedReports");
+    expect(read("src/app/(dashboard)/layout.tsx")).toContain('canUseFeature(assistantBilling, "partnerLedger") && (await hasPartnerBook(');
   });
 });
 

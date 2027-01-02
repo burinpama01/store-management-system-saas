@@ -133,7 +133,7 @@ export default async function DashboardLayout({ children }: { children: ReactNod
   }).allowed;
   // สมุดหุ้นส่วน: โชว์เมื่อร้านเพิ่มหุ้นส่วนแล้ว และคนนี้ดูได้ (RLS) — ร้านที่ไม่มีหุ้นส่วนเมนูไม่รก เจ้าของเข้าได้จากหน้าบัญชี
   const partnersVisible =
-    !!assistantBilling && canUseFeature(assistantBilling, "advancedReports") && (await hasPartnerBook(storeContext.storeId));
+    !!assistantBilling && canUseFeature(assistantBilling, "partnerLedger") && (await hasPartnerBook(storeContext.storeId));
   // สินค้าซื้อขาด/ฝากขาย (C0): Enterprise + manager ขึ้นไป — เห็นแม้ยังไม่เปิดสวิตช์ เพื่อเข้าไปเปิด
   const consignmentVisible = isConsignmentNavVisible({
     hasConsignment: assistantBilling ? canUseFeature(assistantBilling, "consignment") : false,
