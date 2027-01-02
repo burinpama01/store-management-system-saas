@@ -110,6 +110,29 @@ grant execute on function public.report_order_line_net(uuid, timestamptz, timest
 -- ---------------------------------------------------------------- 3) รายงานแยกฝั่ง
 -- กติกา: ฝั่งที่จดในบิล → ฝั่งของสถานีในบิล → สถานีปัจจุบันของเมนู (นับเป็น "ประมาณ") → ไม่ระบุ · ส่วนที่ไม่ใช่เมนูแยกเป็น extra
 -- security definer: คนดูรายงานบางคนไม่มีสิทธิ์อ่านตารางสถานี จึงตรวจสิทธิ์เองที่นี่ และไม่ส่งต้นทุนให้คนที่ต่ำกว่าผู้จัดการ
+-- แพ็กเกจ Premium ขึ้นไป (เจ้าของเลือก 3 ม.ค. 2027) · กติกาหมดอายุตรงกับ getPlanFeatures ฝั่งเว็บ · Business ยังไม่เปิดขาย
+create or replace function public.organization_has_side_sales_report(p_organization_id uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1 from public.subscriptions s
+    where s.organization_id = p_organization_id
+      and s.status in ('active', 'trialing', 'past_due')
+      and (
+        (s.plan = 'premium' and s.current_period_end > now())
+        or (s.plan = 'enterprise' and (
+          (coalesce(s.enterprise_limited, false) = false and nullif(btrim(s.promo_trial_code), '') is null)
+          or s.current_period_end > now()))
+      )
+  );
+$$;
+revoke all on function public.organization_has_side_sales_report(uuid) from public, anon, authenticated;
+grant execute on function public.organization_has_side_sales_report(uuid) to service_role;
+
 create or replace function public.get_side_sales(p_store_id uuid, p_date_from date, p_date_to date)
 returns jsonb
 language plpgsql
@@ -144,6 +167,9 @@ begin
     from stores s where s.id = p_store_id;
   if v_org is null or not auth_user_has_permission(v_org, p_store_id, 'reports.view') then
     raise exception 'ไม่มีสิทธิ์ดูรายงานของสาขานี้' using errcode = '42501';
+  end if;
+  if not organization_has_side_sales_report(v_org) then
+    raise exception 'รายงานแยกบาร์กับครัวใช้ได้ตั้งแต่แพ็กเกจ Premium ขึ้นไป' using errcode = '42501';
   end if;
   v_cost := auth_user_role_in_store(v_org, p_store_id, 'manager');
 
@@ -622,6 +648,6 @@ create trigger orders_discount_giver
 --   drop trigger orders_discount_giver on orders; drop trigger zz_orders_cancel_log on orders;
 --   drop trigger zz_pos_saved_tickets_delete_log on pos_saved_tickets; drop trigger set_order_item_station_side_before_insert on order_items;
 --   drop function set_order_discount_giver(), log_cancelled_order(), log_deleted_saved_ticket(), set_order_item_station_side(),
---     delete_pos_saved_ticket(uuid,uuid,text,boolean), finish_pos_saved_ticket(uuid,uuid,uuid), get_side_sales(uuid,date,date);
+--     delete_pos_saved_ticket(uuid,uuid,text,boolean), finish_pos_saved_ticket(uuid,uuid,uuid), get_side_sales(uuid,date,date), organization_has_side_sales_report(uuid);
 --   รันนิยาม get_sales_insights เดิมจาก 20261231120000 แล้ว drop function report_order_line_net(uuid,timestamptz,timestamptz);
 --   ตาราง pos_cancel_events และคอลัมน์ใหม่เก็บไว้ได้ (มีประวัติจริงของร้าน) — ไม่กระทบเว็บรุ่นเดิม

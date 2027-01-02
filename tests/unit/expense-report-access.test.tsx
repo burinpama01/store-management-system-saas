@@ -5,6 +5,8 @@ import "../setup/react";
 
 const m = vi.hoisted(() => ({
   role: "owner",
+  sidePlan: true,
+  sideCalls: 0,
   denied: [] as string[],
   tables: [] as string[],
   calls: [] as [string, string, unknown][],
@@ -21,10 +23,10 @@ vi.mock("@/modules/auth/guards", () => ({
   }),
 }));
 vi.mock("@/modules/billing/billing-service", () => ({ getOrganizationBillingState: async () => ({}) }));
-vi.mock("@/modules/billing/types", () => ({ canUseFeature: () => true, DEFAULT_BILLING_STATE: {}, explainFeatureLock: () => null }));
+vi.mock("@/modules/billing/types", () => ({ canUseFeature: (_state: unknown, feature: string) => feature !== "sideSalesReport" || m.sidePlan, DEFAULT_BILLING_STATE: {}, explainFeatureLock: () => null }));
 vi.mock("@/modules/system/event-log", () => ({ logSystemEvent: m.log }));
 vi.mock("@/modules/reports/insights-repository", () => ({ getSalesInsights: async () => ({ data: null, error: "ยอดขายล่ม" }) }));
-vi.mock("@/modules/reports/side-sales-repository", () => ({ getSideSales: async () => ({ data: null, error: "แยกฝั่งล่ม" }) }));
+vi.mock("@/modules/reports/side-sales-repository", () => ({ getSideSales: async () => { m.sideCalls += 1; return { data: null, error: "แยกฝั่งล่ม" }; } }));
 vi.mock("@/modules/costing/break-even-repository", async (original) => ({
   ...(await original<typeof import("@/modules/costing/break-even-repository")>()), loadBreakEvenBasis: async () => null,
 }));
@@ -55,7 +57,7 @@ const open = async () => render(await SalesInsightsPage({ searchParams: Promise.
 const scope = { organizationId: "o1", storeId: "s1", userId: "u1" };
 
 beforeEach(() => {
-  m.role = "owner"; m.denied = []; m.tables = []; m.calls = []; m.log.mockClear();
+  m.sidePlan = true; m.sideCalls = 0; m.role = "owner"; m.denied = []; m.tables = []; m.calls = []; m.log.mockClear();
   m.rows = {
     transactions: { data: [row("t1", "150.50", "หมู กระเทียม"), row("t2", "40", null)], error: null },
     accounting_categories: { data: [{ id: "c1", name: "วัตถุดิบ", cost_type: null }], error: null },
@@ -93,6 +95,18 @@ describe("หน้ารายงานเชิงลึก — ส่วน�
     await open();
     expect(screen.getByRole("alert").textContent).toContain("โหลดรายจ่ายไม่สำเร็จ");
     expect(screen.queryByText("รายจ่ายรวม")).toBeNull();
+  });
+});
+
+describe("หน้ารายงานเชิงลึก — ด่านแพ็กเกจของรายงานแยกบาร์กับครัว", () => {
+  it("Premium ขึ้นไปอ่านข้อมูล · ต่ำกว่านั้นเซิร์ฟเวอร์ไม่อ่านเลย แต่ส่วนอื่นของหน้ายังเปิดได้", async () => {
+    await open();
+    expect(m.sideCalls).toBe(1);
+    document.body.innerHTML = "";
+    m.sidePlan = false; m.sideCalls = 0;
+    await open();
+    expect(m.sideCalls).toBe(0);
+    expect(screen.getByText("฿7,190.50")).toBeTruthy();
   });
 });
 

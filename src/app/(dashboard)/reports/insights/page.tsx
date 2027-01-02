@@ -49,9 +49,11 @@ export default async function SalesInsightsPage({ searchParams }: { searchParams
   const today = storeBusinessDate(ctx.storeTimezone, new Date(), ctx.reportDayStartHour);
   const range = resolveInsightsRange({ range: params.range, from: params.from, to: params.to }, today);
   const scope = { organizationId: ctx.organizationId, storeId: ctx.storeId, userId: user.id };
+  const sideSalesAllowed = canUseFeature(billingState, "sideSalesReport");
   const [result, sides, breakEven, expenses] = await Promise.all([
     getSalesInsights(scope, range.from, range.to),
-    getSideSales(scope, range.from, range.to),
+    // แพ็กเกจต่ำกว่า Premium: ไม่อ่านเลย (ฐานข้อมูลตรวจแพ็กเกจซ้ำอีกชั้น)
+    sideSalesAllowed ? getSideSales(scope, range.from, range.to) : { data: null, error: null, locked: true },
     loadBreakEvenBasis(ctx.storeId, canViewRent(ctx.role)),
     // คนที่ไม่ใช่เจ้าของ/แอดมิน: ไม่อ่านและไม่ส่งข้อมูลไปเบราว์เซอร์เลย
     canViewExpenseReport(ctx.role, resolved.can) ? getExpenseReport(scope, range.from, range.to) : null,

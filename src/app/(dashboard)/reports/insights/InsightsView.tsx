@@ -43,7 +43,7 @@ interface Props {
   data: InsightsRaw | null;
   error: string | null;
   /** ยอดแยกบาร์กับครัว */
-  sides: { data: SideSales | null; error: string | null };
+  sides: { data: SideSales | null; error: string | null; locked?: boolean };
   breakEven?: BreakEvenBasis | null;
   /** null = ผู้ใช้ไม่มีสิทธิ์ดูรายจ่าย */
   expenses?: { data: ExpenseReport | null; error: string | null } | null;
@@ -176,7 +176,7 @@ function InsightsBody({ data, sides, pending, breakEven }: { data: InsightsRaw; 
             <TopMenus rows={rows} />
           </div>
 
-          <SideSalesSection data={sides.data} error={sides.error} />
+          <SideSalesSection data={sides.data} error={sides.error} locked={sides.locked} />
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <Section title="ช่วงเวลาขายดี" subtitle="ยอดขายตามวันและชั่วโมงบนนาฬิกาจริง (เวลาร้าน)">

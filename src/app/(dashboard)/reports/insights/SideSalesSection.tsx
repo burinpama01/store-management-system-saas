@@ -86,17 +86,22 @@ function SideCard({ data, side }: { data: SideSales; side: "bar" | "kitchen" }) 
 }
 
 /** ยอดขายและกำไรขั้นต้นแยกบาร์กับครัว — ทุกบรรทัดรวมกันเท่ายอดขายทั้งร้าน */
-export function SideSalesSection({ data, error }: { data: SideSales | null; error: string | null }) {
+export function SideSalesSection({ data, error, locked = false }: { data: SideSales | null; error: string | null; locked?: boolean }) {
   const other = data?.sides.filter((side) => (side.side === "none" || side.side === "extra") && side.revenue > 0) ?? [];
   return (
     <section className="panel overflow-hidden" aria-labelledby="side-sales-title">
       <div className="panel-header">
         <h2 id="side-sales-title" className="panel-title">แยกบาร์กับครัว</h2>
         <p className="text-xs text-[var(--color-text-muted)]">
-          หลังหักส่วนลดท้ายบิลแล้ว{data ? ` · เทียบ ${data.range.prevFrom} – ${data.range.prevTo}` : ""}
+          {locked ? "ยอดขาย ต้นทุน และกำไรของแต่ละฝั่ง" : "หลังหักส่วนลดท้ายบิลแล้ว"}{data ? ` · เทียบ ${data.range.prevFrom} – ${data.range.prevTo}` : ""}
         </p>
       </div>
-      {!data ? (
+      {locked ? (
+        <p className="p-4 text-sm text-[var(--color-text-secondary)]">
+          รายงานแยกบาร์กับครัวใช้ได้ตั้งแต่แพ็กเกจ Premium ขึ้นไป{" "}
+          <Link href="/pricing" className="font-bold text-[var(--color-brand)]">ดูแพ็กเกจ →</Link>
+        </p>
+      ) : !data ? (
         <p className="p-6 text-center text-sm text-[var(--color-danger)]">{error ?? "โหลดไม่สำเร็จ"}</p>
       ) : !hasSideData(data) ? (
         <p className="p-4 text-sm text-[var(--color-text-secondary)]">

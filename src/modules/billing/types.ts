@@ -72,6 +72,8 @@ export interface PlanFeatures {
   adSelfServe: boolean;
   /** สมุดบัญชีกลางของหุ้นส่วน (Premium ขึ้นไป) แยกจาก advancedReports ที่เริ่มตั้งแต่ Standard */
   partnerLedger: boolean;
+  /** รายงานแยกบาร์กับครัว (Premium ขึ้นไป — เจ้าของเลือก 3 ม.ค. 2027) · Business ยังเลือกซื้อไม่ได้ ต้องให้เจ้าของเลือกราคาก่อน */
+  sideSalesReport: boolean;
 }
 
 export type FeatureKey = keyof PlanFeatures;
@@ -111,6 +113,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   consignment: "สินค้าซื้อขาด/ฝากขาย",
   adSelfServe: "รับลงโฆษณาผ่าน QR",
   partnerLedger: "สมุดหุ้นส่วน",
+  sideSalesReport: "รายงานแยกบาร์กับครัว",
 };
 
 export const PLAN_LABELS: Record<BillingPlan, string> = {
@@ -230,6 +233,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     consignment: false,
     adSelfServe: false,
     partnerLedger: false,
+    sideSalesReport: false,
   },
   starter: {
     maxStores: 1,
@@ -258,6 +262,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     consignment: false,
     adSelfServe: false,
     partnerLedger: false,
+    sideSalesReport: false,
   },
   standard: {
     maxStores: 3,
@@ -286,6 +291,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     consignment: false,
     adSelfServe: false,
     partnerLedger: false,
+    sideSalesReport: false,
   },
   premium: {
     maxStores: 5,
@@ -314,6 +320,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     consignment: false,
     adSelfServe: false,
     partnerLedger: true,
+    sideSalesReport: true,
   },
   enterprise: {
     maxStores: Infinity,
@@ -342,6 +349,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     consignment: true,
     adSelfServe: true,
     partnerLedger: true,
+    sideSalesReport: true,
   },
 };
 

@@ -22,6 +22,8 @@ select u::uuid, o::uuid, s::uuid, r, now() from (values
   ('99990000-0000-0000-0000-000000000605', '99990000-0000-0000-0000-0000000006a0', '99990000-0000-0000-0000-0000000006b0', 'staff'),
   ('99990000-0000-0000-0000-000000000606', '99990000-0000-0000-0000-0000000006a9', null, 'owner'),
   ('99990000-0000-0000-0000-000000000607', '99990000-0000-0000-0000-0000000006a0', '99990000-0000-0000-0000-0000000006b0', 'cashier')) v(u, o, s, r);
+insert into subscriptions(organization_id, plan, status, current_period_end) values ('99990000-0000-0000-0000-0000000006a0', 'premium', 'active', now() + interval '30 days')
+  on conflict (organization_id) do update set plan = excluded.plan, status = excluded.status, current_period_end = excluded.current_period_end;
 insert into membership_permission_overrides(membership_id, organization_id, store_id, permission_key, granted, granted_by_user_id)
 select id, organization_id, store_id, 'reports.view', true, '99990000-0000-0000-0000-000000000601' from memberships where user_id = '99990000-0000-0000-0000-000000000607';
 -- สถานี: c1 บาร์ · c2 ครัว · c3 ยังไม่ตั้งฝั่ง
@@ -250,6 +252,28 @@ begin
   perform pg_temp.act(5); perform pg_temp.fails(format('select delete_pos_saved_ticket(%L, %L, %L)', s, '99990000-0000-0000-0000-0000000006f5', 'กดผิด'), '42501', 'พนักงานทั่วไปลบไม่ได้');
   perform pg_temp.act(6); perform pg_temp.fails(format('select delete_pos_saved_ticket(%L, %L, %L)', s, '99990000-0000-0000-0000-0000000006f5', 'กดผิด'), '42501', 'ร้านอื่นลบไม่ได้');
   perform pg_temp.fails(format('select finish_pos_saved_ticket(%L, %L, %L)', s, '99990000-0000-0000-0000-0000000006f5', v_id), '42501', 'ร้านอื่นปิดตั๋วไม่ได้');
+end $$;
+
+-- ---------------- ด่านแพ็กเกจของรายงานแยกฝั่ง: Premium ขึ้นไป
+do $$
+declare
+  s uuid := '99990000-0000-0000-0000-0000000006b0'; o uuid := '99990000-0000-0000-0000-0000000006a0'; c record; v_ok boolean;
+begin
+  for c in select * from (values
+    ('free', 'active', 30, false, null, false), ('starter', 'active', 30, false, null, false), ('standard', 'active', 30, false, null, false),
+    ('premium', 'active', 30, false, null, true), ('premium', 'past_due', 30, false, null, true), ('premium', 'canceled', 30, false, null, false), ('premium', 'active', -1, false, null, false),
+    ('enterprise', 'active', -1, false, null, true), ('enterprise', 'active', -1, true, null, false), ('enterprise', 'active', 30, true, null, true),
+    ('enterprise', 'active', -1, false, 'PROMO', false), ('business', 'active', 30, false, null, false)) v(plan, status, days, limited, promo, want) loop
+    perform pg_temp.act(0);
+    update subscriptions set plan = c.plan, status = c.status, current_period_end = now() + make_interval(days => c.days), enterprise_limited = c.limited,
+      promo_trial_code = c.promo, business_features = '["advancedReports","sideSalesReport"]' where organization_id = o;
+    perform pg_temp.act(1);
+    begin perform get_side_sales(s, current_date, current_date); v_ok := true;
+    exception when insufficient_privilege then v_ok := false; end;
+    perform pg_temp.ok(v_ok = c.want, format('แพ็กเกจ %s %s %s วัน limited=%s promo=%s ต้องได้ %s', c.plan, c.status, c.days, c.limited, c.promo, c.want));
+  end loop;
+  perform pg_temp.act(0); delete from subscriptions where organization_id = o;
+  perform pg_temp.act(1); perform pg_temp.fails(format('select get_side_sales(%L, current_date, current_date)', s), '42501', 'ไม่มีข้อมูลแพ็กเกจ = เหมือน Free');
 end $$;
 
 -- ---------------- RLS จริงในบทบาทผู้ใช้

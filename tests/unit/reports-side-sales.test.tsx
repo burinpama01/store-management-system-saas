@@ -11,6 +11,9 @@ vi.mock("@/modules/system/event-log", () => ({ logSystemEvent: m.log }));
 import { hasSideData, parseSideSales, sidesMatchTotal } from "@/modules/reports/side-sales";
 import { getSideSales } from "@/modules/reports/side-sales-repository";
 import { SideSalesSection } from "@/app/(dashboard)/reports/insights/SideSalesSection";
+import { BUSINESS_SELECTABLE_FEATURES, canUseFeature, type BillingState } from "@/modules/billing/types";
+import { featureAvailability } from "@/app/pricing/plan-catalog";
+import { LANDING_NEW_FEATURES, landingPlanLabel } from "@/shared/components/marketing/landing-new-features";
 import { grossProfit, parseInsights } from "@/modules/reports/insights";
 
 const raw = (over: Record<string, unknown> = {}) => ({
@@ -118,5 +121,35 @@ describe("กำไรขั้นต้นของรายงานเชิ�
   });
   it("ฐานข้อมูลรุ่นเดิมที่ยังไม่ส่งยอดสุทธิ ใช้ยอดเดิมไปก่อน", () => {
     expect(grossProfit(parseInsights({ products: [product] }).products)?.profit).toBe(60);
+  });
+});
+
+describe("แพ็กเกจของรายงานแยกบาร์กับครัว (เจ้าของเลือก Premium ขึ้นไป 3 ม.ค. 2027)", () => {
+  const state = (plan: BillingState["plan"], over: Partial<BillingState> = {}): BillingState => ({
+    plan, status: "active", currentPeriodEnd: "2099-01-01T00:00:00Z", cancelAtPeriodEnd: false, trialEnd: null, ...over,
+  });
+  it.each([["free", false], ["starter", false], ["standard", false], ["premium", true], ["enterprise", true]] as const)("%s → %s", (plan, want) => {
+    expect(canUseFeature(state(plan), "sideSalesReport")).toBe(want);
+  });
+  it("Premium หมดอายุหรือยกเลิกแล้วใช้ไม่ได้ · Business ใส่คีย์มาเองก็ไม่ได้", () => {
+    expect(canUseFeature(state("premium", { currentPeriodEnd: "2020-01-01T00:00:00Z" }), "sideSalesReport")).toBe(false);
+    expect(canUseFeature(state("premium", { status: "canceled" }), "sideSalesReport")).toBe(false);
+    const business = { seats: 1, stores: 1, features: ["advancedReports", "sideSalesReport"] } as unknown as BillingState["business"];
+    expect(canUseFeature(state("business", { business }), "sideSalesReport")).toBe(false);
+    expect(BUSINESS_SELECTABLE_FEATURES as readonly string[]).not.toContain("sideSalesReport");
+  });
+  it("หน้าราคาและหน้าแรกบอกตรงกับสิทธิ์จริง", () => {
+    expect(featureAvailability("standard", "sideSalesReport")).toBe("ไม่รวม");
+    expect(featureAvailability("premium", "sideSalesReport")).toBe("รวมแล้ว");
+    expect(featureAvailability("business", "sideSalesReport")).toBe("ไม่รวม");
+    const item = LANDING_NEW_FEATURES.flatMap((group) => group.items).find((entry) => entry.title === "ยอดขายและกำไรแยกบาร์กับครัว");
+    expect(landingPlanLabel(item?.requires)).toBe("Premium ขึ้นไป");
+    expect(item?.detail).toContain("ต้องตั้งก่อนว่าสถานีไหนเป็นบาร์หรือครัว");
+  });
+  it("แพ็กเกจไม่ถึง: บอกว่าเริ่มที่ Premium ไม่แสดงเป็นข้อผิดพลาดและไม่มีตัวเลข", () => {
+    const { container } = render(<SideSalesSection data={null} error={null} locked />);
+    expect(container.textContent).toContain("ตั้งแต่แพ็กเกจ Premium ขึ้นไป");
+    expect(container.textContent).not.toMatch(/฿|โหลดไม่สำเร็จ/);
+    expect(screen.getByRole("link", { name: /ดูแพ็กเกจ/ }).getAttribute("href")).toBe("/pricing");
   });
 });
