@@ -2,15 +2,15 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { moreSections } from '../src/domain/more-menu';
 
-const all = { approvals: true, attendance: true, leave: true, advance: true, finance: true, stock: true, music: true, tables: true, kitchen: true, online: true, rider: true };
+const all = { approvals: true, attendance: true, leave: true, advance: true, finance: true, stock: true, ops: true, music: true, tables: true, kitchen: true, online: true, rider: true };
 const ids = (sections: ReturnType<typeof moreSections>) => sections.flatMap(section => section.items.map(item => item.id));
 describe('หน้าเพิ่มเติมแยกหมวด', () => {
   it('เมนูเดิมอยู่ครบ ไม่ซ้ำ และอยู่ถูกหมวด', () => {
     const sections = moreSections(all, { demo: false, ai: true });
-    expect(ids(sections).sort()).toEqual(['advance', 'ai', 'approvals', 'attendance', 'cash', 'display', 'finance', 'home', 'kitchen', 'leave', 'music', 'online', 'printers', 'rider', 'settings', 'stock', 'tables', 'tickets']);
+    expect(ids(sections).sort()).toEqual(['advance', 'ai', 'approvals', 'attendance', 'cash', 'display', 'finance', 'home', 'kitchen', 'leave', 'music', 'online', 'ops', 'printers', 'rider', 'settings', 'stock', 'tables', 'tickets']);
     expect(Object.fromEntries(sections.map(s => [s.title, s.items.map(i => i.id)]))).toEqual({
       'ขายและออเดอร์': ['tables', 'online', 'kitchen', 'tickets', 'rider', 'ai'], 'เงิน': ['cash', 'finance'],
-      'พนักงาน': ['approvals', 'attendance', 'leave', 'advance'], 'ร้านและเครื่อง': ['stock', 'music', 'printers', 'display', 'home', 'settings'],
+      'พนักงาน': ['ops', 'approvals', 'attendance', 'leave', 'advance'], 'ร้านและเครื่อง': ['stock', 'music', 'printers', 'display', 'home', 'settings'],
     });
   });
   it('ไม่มีสิทธิ์เห็นแค่เมนูพื้นฐาน และหมวดที่ว่างไม่ขึ้น', () => {

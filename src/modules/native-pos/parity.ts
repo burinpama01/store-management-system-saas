@@ -58,6 +58,7 @@ import { clockInAction, clockOutAction, decideBackdateRequestAction, selfBackdat
 import { decideApprovalAction, getAdvanceCapAction, getLeaveImageAction } from '@/app/(dashboard)/approvals/actions';
 import { cancelLeaveAction, requestLeaveAction } from '@/app/(dashboard)/my-leave/actions';
 import { FINANCE_IMAGE_OPERATIONS, FINANCE_ROUTES, MAX_FINANCE_IMAGE_BASE64, nativeFinance } from './finance';
+import { nativeOps, OPS_PHOTO_OPERATION, OPS_ROUTES, MAX_OPS_IMAGE_BASE64, opsAvailable } from './ops';
 import { canOpenStock, nativeStock, STOCK_ROUTES } from './stock';
 import { isInventoryEnabled } from '@/modules/inventory/repository';
 import { cancelSalaryAdvanceAction, requestSalaryAdvanceAction } from '@/app/(dashboard)/my-advance/actions';
@@ -205,6 +206,7 @@ const ROUTES: Record<string, 'GET' | 'POST'> = {
   'sales-target': 'GET',
   ...FINANCE_ROUTES,
   ...STOCK_ROUTES,
+  ...OPS_ROUTES,
   'customer-display': 'GET',
   'customer-display-event': 'POST',
   'display-pair': 'POST',
@@ -216,7 +218,7 @@ export const parityOperations = new Set(Object.keys(ROUTES));
 /** รูปแนบคำขอลาส่งมาเป็น base64 ใน JSON (ใต้เพดาน 4.5MB ของ Vercel) — คำสั่งอื่นยังจำกัด 64KB เท่าเดิม */
 const MAX_LEAVE_IMAGE_BASE64 = 4_000_000;
 export const parityBodyLimit = (operation: string): number =>
-  operation === 'leave-request' ? MAX_LEAVE_IMAGE_BASE64 + 4_000 : FINANCE_IMAGE_OPERATIONS.has(operation) ? MAX_FINANCE_IMAGE_BASE64 + 4_000 : 64_000;
+  operation === 'leave-request' ? MAX_LEAVE_IMAGE_BASE64 + 4_000 : FINANCE_IMAGE_OPERATIONS.has(operation) ? MAX_FINANCE_IMAGE_BASE64 + 4_000 : operation === OPS_PHOTO_OPERATION ? MAX_OPS_IMAGE_BASE64 + 4_000 : 64_000;
 
 async function qrImage(payload: string): Promise<string> {
   if (payload.length > 2000) throw new Error('ข้อมูล QR ใหญ่เกินขอบเขต');
@@ -244,7 +246,7 @@ async function stockAvailable(scope: ParityScope, hasFeature: boolean): Promise<
 
 async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
   const billing = (await getOrganizationBillingState(scope.organizationId)) ?? DEFAULT_BILLING_STATE;
-  const [promptpay, tables, settings, stations, memberSwitch, deliveryApps, advance, music, stock] = await Promise.all([
+  const [promptpay, tables, settings, stations, memberSwitch, deliveryApps, advance, music, stock, ops] = await Promise.all([
     storePromptPayId(scope.storeId, scope.organizationId).catch(() => null),
     listStoreTables(scope.storeId),
     getReceiptSettings(scope.storeId),
@@ -254,6 +256,7 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     scope.can('attendance.clock') ? advancesEnabled(scope).catch(() => false) : Promise.resolve(false),
     isNativeMusicAllowed(scope, billing).catch(() => false),
     stockAvailable(scope, canUseFeature(billing, 'stockManagement')).catch(() => false),
+    opsAvailable(scope).catch(() => false),
   ]);
   const passAccess = memberSwitch ? await resolveMemberPassAccess(scope.organizationId, billing) : { privileges: false, grace: false };
   const loyalty = canUseFeature(billing, 'loyaltyPoints');
@@ -283,6 +286,7 @@ async function parityConfig(scope: ParityScope): Promise<NativeParityConfig> {
     finance: scope.can('cashflow.record') || scope.can('cashflow.view'),
     music,
     stock,
+    ops,
     approvals: scope.can('attendance.manage'),
     billingNotice: nativeBillingNotice(billing),
     canManageBilling: scope.can('billing.manage'),
@@ -614,6 +618,7 @@ export async function nativeParity(operation: string, method: string, url: URL, 
   if (operation.startsWith('music-')) return nativeMusic(operation, body, scope);
   if (operation in FINANCE_ROUTES) return nativeFinance(operation, body, scope);
   if (operation in STOCK_ROUTES) return nativeStock(operation, body, scope);
+  if (operation in OPS_ROUTES) return nativeOps(operation, body, scope);
   if (ATTENDANCE_OPERATIONS.has(operation)) {
     if (!scope.can('attendance.clock')) return fail('ไม่มีสิทธิ์ลงเวลา', 403);
   } else if (APPROVAL_OPERATIONS.has(operation)) {

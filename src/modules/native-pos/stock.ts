@@ -77,7 +77,7 @@ type RawSheet = Omit<NativeStock, 'items' | 'pending'> & {
 };
 
 /** ชื่อพนักงานที่นับ — อ่านไม่ได้ก็ยังนับต่อได้ */
-async function counterNames(scope: NativeStockScope, userIds: string[]): Promise<Map<string, string>> {
+export async function counterNames(scope: Pick<NativeStockScope, 'storeId' | 'organizationId'>, userIds: string[]): Promise<Map<string, string>> {
   if (!userIds.length) return new Map();
   try {
     const db: LooseClient = await createSupabaseServiceClient();

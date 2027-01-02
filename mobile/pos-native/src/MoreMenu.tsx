@@ -5,7 +5,7 @@ import type { MoreId, MoreSection } from './domain/more-menu';
 import { theme } from './theme';
 
 /** หน้า "เพิ่มเติม": การ์ดละหมวด จอกว้างวางสองหมวดต่อแถว จอแคบเรียงลงมา */
-export function MoreMenu({ sections, busy, aiDisabled, pendingApprovals, stockDue = 0, onOpen }: { sections: MoreSection[]; busy: boolean; aiDisabled: boolean; pendingApprovals: number; stockDue?: number; onOpen: (id: MoreId) => void }) {
+export function MoreMenu({ sections, busy, aiDisabled, pendingApprovals, stockDue = 0, opsDue = 0, onOpen }: { sections: MoreSection[]; busy: boolean; aiDisabled: boolean; pendingApprovals: number; stockDue?: number; opsDue?: number; onOpen: (id: MoreId) => void }) {
   return <View style={st.grid}>{sections.map(section => <View key={section.title} style={st.card}>
     <Text accessibilityRole="header" style={st.title}>{section.title}</Text>
     <View style={st.items}>{section.items.map(item => {
@@ -14,6 +14,7 @@ export function MoreMenu({ sections, busy, aiDisabled, pendingApprovals, stockDu
         <Text maxFontSizeMultiplier={1.2} style={st.icon}>{item.icon}</Text><Text style={st.label}>{item.label}</Text>
         {item.id === 'approvals' && <Badge corner count={pendingApprovals} />}
         {item.id === 'stock' && <Badge corner count={stockDue} label="สต็อกรอทำ" />}
+        {item.id === 'ops' && <Badge corner count={opsDue} label="เช็กลิสต์ที่ยังไม่ส่ง" />}
       </Pressable>;
     })}</View>
   </View>)}</View>;

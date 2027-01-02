@@ -23,7 +23,7 @@ import { Btn, ui } from './ParityUi';
 import { theme } from './theme';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
-type Props = { request: Request; busy: boolean; perform: (work: () => Promise<void>) => Promise<void>; onOpenCash?: () => void };
+type Props = { request: Request; busy: boolean; perform: (work: () => Promise<void>) => Promise<void>; onOpenCash?: () => void; onOpenOps?: () => void };
 type ClockFix = { lat: number; lng: number; accuracy: number | null; at: number };
 type GpsState = { fix: ClockFix | null; status: 'idle' | 'locating' | 'denied' | 'failed' };
 
@@ -39,7 +39,7 @@ async function currentFix(): Promise<{ fix: ClockFix | null; denied: boolean }> 
 }
 
 /** ลงเวลาเข้า-ออกงานของตัวเอง — กติกาเดียวกับหน้า /attendance บนเว็บ (เซิร์ฟเวอร์ตรวจทุกข้อ) */
-export function Attendance({ request, busy, perform, onOpenCash }: Props) {
+export function Attendance({ request, busy, perform, onOpenCash, onOpenOps }: Props) {
   const alive = useRef(true); const version = useRef(0);
   const [view, setView] = useState<NativeAttendanceView | null>(null);
   const [gps, setGps] = useState<GpsState>({ fix: null, status: 'idle' });
@@ -67,7 +67,8 @@ export function Attendance({ request, busy, perform, onOpenCash }: Props) {
       const text = error instanceof Error ? error.message : 'ทำรายการไม่สำเร็จ';
       // ออกงานไม่ได้เพราะยังไม่ปิดกะ/เช็กลิสต์: เด้ง dialog พร้อมทางไปทำต่อ แทนข้อความแดงที่มองข้ามง่าย
       const dialog = clockOutBlockDialog((error as { code?: unknown } | null)?.code, text);
-      if (dialog && alive.current) Alert.alert(dialog.title, dialog.body, dialog.openCash && onOpenCash ? [{ text: 'ไว้ทีหลัง', style: 'cancel' }, { text: 'ไปปิดกะเงินสด', onPress: onOpenCash }] : [{ text: 'ตกลง' }]);
+      const next = dialog?.openCash && onOpenCash ? { text: 'ไปปิดกะเงินสด', onPress: onOpenCash } : dialog?.openOps && onOpenOps ? { text: 'ไปทำเช็กลิสต์', onPress: onOpenOps } : null;
+      if (dialog && alive.current) Alert.alert(dialog.title, dialog.body, next ? [{ text: 'ไว้ทีหลัง', style: 'cancel' }, next] : [{ text: 'ตกลง' }]);
       // dialog อธิบายแล้ว ไม่ต้องซ้ำด้วยข้อความแดงที่ค้างหลังปิด dialog
       else if (alive.current) setMessage({ text, error: true });
     }

@@ -58,7 +58,7 @@ describe('clockOutBlockDialog', () => {
   it('maps server block codes to dialogs and ignores other errors', async () => {
     const { clockOutBlockDialog } = await import('../src/domain/attendance');
     expect(clockOutBlockDialog('cash_session_open', 'x')).toMatchObject({ title: 'ยังไม่ได้ปิดกะเงินสด', openCash: true });
-    expect(clockOutBlockDialog('checklist_pending', 'ทำเช็กลิสต์ A')).toEqual({ title: 'ยังทำเช็กลิสต์ไม่ครบ', body: 'ทำเช็กลิสต์ A', openCash: false });
+    expect(clockOutBlockDialog('checklist_pending', 'ทำเช็กลิสต์ A')).toEqual({ title: 'ยังทำเช็กลิสต์ไม่ครบ', body: 'ทำเช็กลิสต์ A', openCash: false, openOps: true });
     expect(clockOutBlockDialog(undefined, 'อื่น')).toBeNull();
   });
 });

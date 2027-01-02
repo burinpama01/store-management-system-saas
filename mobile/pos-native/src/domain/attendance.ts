@@ -114,9 +114,9 @@ export function pickableBackdateDates(view: Pick<NativeAttendanceView, 'today' |
 }
 
 /** Dialog the app shows when the server refuses a clock-out (codes from clock-out-block.ts). */
-export interface ClockOutBlockDialog { title: string; body: string; openCash: boolean }
+export interface ClockOutBlockDialog { title: string; body: string; openCash: boolean; openOps: boolean }
 export function clockOutBlockDialog(code: unknown, message: string): ClockOutBlockDialog | null {
-  if (code === 'cash_session_open') return { title: 'ยังไม่ได้ปิดกะเงินสด', body: 'คุณเป็นคนสุดท้ายที่ลงเวลาอยู่ในร้าน ต้องนับเงินและปิดกะเงินสดก่อนจึงลงชื่อออกงานได้', openCash: true };
-  if (code === 'checklist_pending') return { title: 'ยังทำเช็กลิสต์ไม่ครบ', body: message, openCash: false };
+  if (code === 'cash_session_open') return { title: 'ยังไม่ได้ปิดกะเงินสด', body: 'คุณเป็นคนสุดท้ายที่ลงเวลาอยู่ในร้าน ต้องนับเงินและปิดกะเงินสดก่อนจึงลงชื่อออกงานได้', openCash: true, openOps: false };
+  if (code === 'checklist_pending') return { title: 'ยังทำเช็กลิสต์ไม่ครบ', body: message, openCash: false, openOps: true };
   return null;
 }
