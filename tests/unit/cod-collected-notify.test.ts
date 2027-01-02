@@ -49,7 +49,7 @@ describe("แจ้งเตือนไรเดอร์รับเงิน�
     expect(read("src/app/(dashboard)/settings/notifications/page.tsx")).toContain('  cod_collected: "');
     expect(read("src/app/(dashboard)/notifications/NotificationCenter.tsx")).toContain("  cod_collected: { label:");
     const sql = read("supabase/migrations/20261225120000_cod_collected_notification.sql");
-    for (const type of NOTIFICATION_TYPES) expect(sql.split(`'${type}'`).length - 1).toBe(2);
+    for (const type of NOTIFICATION_TYPES.filter((t) => t !== "ingredient_stock")) expect(sql.split(`'${type}'`).length - 1).toBe(2);
     expect(sql.split("'kitchen_order'").length - 1).toBe(2);
   });
 

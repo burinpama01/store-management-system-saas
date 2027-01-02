@@ -105,6 +105,7 @@ export async function updateSession(request: NextRequest) {
     // สรุปยอดจากเวลาปิดร้าน: Supabase pg_cron เรียก (auth ด้วยกุญแจใน Vault ตรวจใน handler)
     request.nextUrl.pathname === "/api/attendance/cron/closing-summary" ||
     request.nextUrl.pathname === "/api/operations/cron/checklist-due" ||
+    request.nextUrl.pathname === "/api/operations/cron/ingredient-alerts" ||
     // เงินเดือนขั้นสูง: Supabase pg_cron เรียก (auth ด้วยกุญแจใน Vault ตรวจใน handler)
     request.nextUrl.pathname === "/api/hr/cron/payroll" ||
     // SMS ภารกิจสะสม: Supabase pg_cron เรียก (auth ด้วยกุญแจใน Vault ตรวจใน handler)

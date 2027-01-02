@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import type { NotificationPayload } from "./types";
-import { NOTIFICATION_CHANNELS, NOTIFICATION_TYPES } from "./types";
+import { isChannelOnByDefault, NOTIFICATION_CHANNELS, NOTIFICATION_TYPES } from "./types";
 import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { DEFAULT_BILLING_STATE, getPlanFeatures } from "@/modules/billing/types";
 import {
@@ -217,7 +217,7 @@ export async function resolveTelegramNotificationTarget(input: NotificationPaylo
   if (setting.error) {
     return { chatId: null, message: setting.error.userMessage };
   }
-  if (setting.data && !setting.data.enabled) {
+  if (!(setting.data?.enabled ?? isChannelOnByDefault(input.type, "telegram"))) {
     return { chatId: null, message: "การแจ้งเตือนนี้ถูกปิดอยู่" };
   }
 
@@ -246,7 +246,7 @@ export async function resolveLineNotificationTarget(input: NotificationPayload) 
   if (setting.error) {
     return { targetId: null, targetType: null, message: setting.error.userMessage };
   }
-  if (setting.data && !setting.data.enabled) {
+  if (!(setting.data?.enabled ?? isChannelOnByDefault(input.type, "line"))) {
     return { targetId: null, targetType: null, message: "การแจ้งเตือนนี้ถูกปิดอยู่" };
   }
 
@@ -520,7 +520,7 @@ async function runOwnerNotificationDeliveries(input: NotificationPayload): Promi
 
   // เก็บ log ในแอป (ศูนย์แจ้งเตือน) แบบ best-effort — ไม่บล็อกการส่งช่องทาง
   const persistPromise = (async () => {
-    if (input.type === "test" || !input.organizationId) return true;
+    if (input.type === "test" || input.isRetry || !input.organizationId) return true;
     try {
       const rendered = await renderedPromise;
       const result = await insertNotificationLog({

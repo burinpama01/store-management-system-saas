@@ -167,7 +167,7 @@ describe("migration A2–A4", () => {
 
   it("หัวข้อแจ้งเตือน ad_order เปิดทั้ง settings/templates โดยไม่ทำชนิดเดิมหาย", () => {
     // cod_collected เพิ่มทีหลังใน 20261225120000_cod_collected_notification
-    for (const type of NOTIFICATION_TYPES.filter((t) => t !== "cod_collected")) expect(sql.split(`'${type}'`).length - 1).toBe(2);
+    for (const type of NOTIFICATION_TYPES.filter((t) => t !== "cod_collected" && t !== "ingredient_stock")) expect(sql.split(`'${type}'`).length - 1).toBe(2);
     expect(DEFAULT_NOTIFICATION_TEMPLATES.ad_order.title).toBeTruthy();
     expect(NOTIFICATION_TEMPLATE_VARS.ad_order).toContain("store");
     expect(read("src/app/(dashboard)/settings/notifications/page.tsx")).toContain('  ad_order: "');

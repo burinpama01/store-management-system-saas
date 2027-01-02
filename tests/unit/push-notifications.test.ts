@@ -183,11 +183,13 @@ describe("push notification channel", () => {
       "pass_purchase",
       "ad_order",
       "cod_collected",
+      "ingredient_stock",
     ]);
     for (const type of managementOnly) {
       expect(isPushRecipientRole(type, "cashier")).toBe(false);
       expect(isPushRecipientRole(type, "staff")).toBe(false);
-      expect(isPushRecipientRole(type, "manager")).toBe(true);
+      // วัตถุดิบใกล้หมด: เจ้าของกับแอดมินเท่านั้น (เจ้าของสั่ง 2027-01-02)
+      expect(isPushRecipientRole(type, "manager")).toBe(type !== "ingredient_stock");
       expect(isPushRecipientRole(type, "admin")).toBe(true);
       expect(isPushRecipientRole(type, "owner")).toBe(true);
       expect(isPushRecipientRole(type, "super_admin")).toBe(true);

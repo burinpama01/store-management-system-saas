@@ -67,6 +67,7 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: Record<
     title: "ไรเดอร์รับเงินแล้ว {amount}",
     message: "{rider} เก็บปลายทาง {orderNumber} · {method}",
   },
+  ingredient_stock: { title: "วัตถุดิบใกล้หมด", message: "{items}" },
   test: { title: "ข้อความทดสอบ", message: "[TEST] notification พร้อมใช้งาน" },
 };
 
@@ -98,6 +99,7 @@ export const NOTIFICATION_TEMPLATE_VARS: Record<NotificationType, string[]> = {
   pass_purchase: ["store", "planName", "amount", "credits"],
   ad_order: ["store", "advertiser", "packageName", "amount", "statusText"],
   cod_collected: ["store", "rider", "orderNumber", "amount", "method"],
+  ingredient_stock: ["store", "items"],
   test: ["store"],
 };
 

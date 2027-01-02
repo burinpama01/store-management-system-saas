@@ -39,6 +39,7 @@ const TYPE_META: Record<string, { label: string; emoji: string; tone: string }> 
   pass_purchase: { label: "ซื้อแพ็กล่วงหน้า", emoji: "🎟️", tone: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   ad_order: { label: "ลงโฆษณา", emoji: "📺", tone: "bg-sky-50 text-sky-700 border-sky-200" },
   cod_collected: { label: "ไรเดอร์รับเงิน", emoji: "💵", tone: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  ingredient_stock: { label: "วัตถุดิบ", emoji: "🥛", tone: "bg-yellow-50 text-yellow-800 border-yellow-200" },
   test: { label: "ทดสอบ", emoji: "🧪", tone: "bg-slate-50 text-slate-600 border-slate-200" },
 };
 

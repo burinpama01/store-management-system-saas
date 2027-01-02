@@ -8,6 +8,7 @@ import {
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
 import { getStore } from "@/modules/stores/repository";
 import {
+  isChannelOnByDefault,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_TYPES,
   type NotificationChannel,
@@ -64,6 +65,7 @@ const TYPE_LABELS: Record<NotificationType, string> = {
   pass_purchase: "ลูกค้าซื้อแพ็กล่วงหน้าออนไลน์",
   ad_order: "มีคนลงโฆษณาบนจอร้าน (จ่ายแล้ว)",
   cod_collected: "ไรเดอร์รับเงินเก็บปลายทางแล้ว",
+  ingredient_stock: "วัตถุดิบใกล้หมด / สรุปของที่ต้องซื้อ (เจ้าของและแอดมิน)",
   test: "ข้อความทดสอบ",
 };
 
@@ -244,7 +246,7 @@ export default async function NotificationSettingsPage() {
                 </td>
                 {NOTIFICATION_CHANNELS.map((channel) => {
                   const setting = settingsByKey.get(`${type}:${channel}`);
-                  const configured = settingsLoadFailed ? false : setting?.enabled ?? true;
+                  const configured = settingsLoadFailed ? false : setting?.enabled ?? isChannelOnByDefault(type, channel);
                   const enabled = features.lineNotify && providerReady[channel] && configured;
                   return (
                     <td key={channel} className="px-4 py-3">
