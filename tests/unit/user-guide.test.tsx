@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GUIDE_CHAPTERS, guideChapterBySlug, guideTextParts } from "@/modules/guide";
+import { canUseFeature, DEFAULT_BILLING_STATE, type BillingPlan, type FeatureKey } from "@/modules/billing/types";
+import { GUIDE_CHAPTERS, GUIDE_GROUPS, guideChapterBySlug, guideTextParts } from "@/modules/guide";
 import { GUIDE_ROUTES, guideHrefFor, isGuidePath } from "@/modules/guide/routes";
 import { GuideHelpLink } from "@/shared/components/GuideHelpLink";
 import { pageTitleFor } from "@/shared/navigation/page-titles";
@@ -54,6 +55,42 @@ describe("เนื้อหาคู่มือ", () => {
   });
 });
 
+describe("แพ็กเกจที่คู่มือบอก ตรงกับสิทธิ์จริงในระบบ", () => {
+  const LADDER: BillingPlan[] = ["free", "starter", "standard", "premium", "enterprise"];
+  const firstPlanWith = (feature: FeatureKey) =>
+    LADDER.find((plan) => canUseFeature({ ...DEFAULT_BILLING_STATE, plan, status: "active", currentPeriodEnd: "2999-01-01T00:00:00Z" }, feature));
+  const claims = (slug: string) => {
+    const chapter = guideChapterBySlug(slug);
+    if (!chapter) throw new Error(`ไม่มีบท ${slug}`);
+    return [chapter.plan, ...chapter.sections.flatMap(({ title, intro }) => [title, intro ?? ""])].join("\n");
+  };
+
+  it.each<[string, string, FeatureKey, BillingPlan]>([
+    ["team", "Premium", "advancedPermissions", "premium"],
+    ["attendance", "Premium", "attendanceGps", "premium"],
+    ["tables", "Premium", "qrOrdering", "premium"],
+    ["reports", "Standard", "advancedReports", "standard"],
+    ["reports", "Premium", "lineNotify", "premium"],
+    ["payroll", "Enterprise", "advancedPayroll", "enterprise"],
+    ["costing", "Standard", "advancedReports", "standard"],
+    ["stock", "Standard", "stockManagement", "standard"],
+    ["members", "Premium", "loyaltyPoints", "premium"],
+    ["members", "Premium", "couponManagement", "premium"],
+    ["display", "Enterprise", "customerDisplay", "enterprise"],
+    ["display", "Enterprise", "musicRequest", "enterprise"],
+    ["display", "Enterprise", "adSelfServe", "enterprise"],
+    ["special", "ร้านของชำ (Starter", "groceryPos", "starter"],
+    ["special", "บุฟเฟต์ (Standard", "buffetManagement", "standard"],
+    ["special", "ฝากขาย (Enterprise", "consignment", "enterprise"],
+    ["special", "หลายสาขา (Enterprise", "multiBranchReporting", "enterprise"],
+    ["special", "สมุดหุ้นส่วน (Premium", "partnerLedger", "premium"],
+    ["special", "เฉพาะ Enterprise", "aiAssistant", "enterprise"],
+  ])("บท %s บอก %s สำหรับ %s", (slug, claim, feature, plan) => {
+    expect(claims(slug)).toContain(claim);
+    expect(firstPlanWith(feature)).toBe(plan);
+  });
+});
+
 describe("คลิปประกอบ", () => {
   it("ไฟล์คลิปและภาพหน้าปกมีจริง และไม่ใหญ่เกิน 2 MB (ลูกค้าเปิดบนเน็ตมือถือ)", () => {
     for (const { slug, clip } of GUIDE_CHAPTERS) {
@@ -94,6 +131,9 @@ describe("หน้าคู่มือ", () => {
   it("สารบัญลิงก์ครบทุกบท และสร้างหน้าให้ทุกบท", () => {
     const html = renderToStaticMarkup(<GuideIndexPage />);
     for (const { slug } of GUIDE_CHAPTERS) expect(html).toContain(`href="/guide/${slug}"`);
+    for (const { title } of GUIDE_GROUPS) expect(html).toContain(title);
+    const grouped = GUIDE_GROUPS.flatMap(({ from, to }) => GUIDE_CHAPTERS.filter(({ number }) => number >= from && number <= to));
+    expect(grouped).toEqual(GUIDE_CHAPTERS);
     expect(generateStaticParams()).toEqual(GUIDE_CHAPTERS.map(({ slug }) => ({ slug })));
   });
 

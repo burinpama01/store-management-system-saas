@@ -1,7 +1,10 @@
+import { GROW_CHAPTERS } from "./chapters-grow";
+import { MONEY_CHAPTERS } from "./chapters-money";
+import { TEAM_CHAPTERS } from "./chapters-team";
 import type { GuideChapter } from "./types";
 
 /**
- * เนื้อหาคู่มือ — แก้ที่ไฟล์นี้ที่เดียว ทุกหน้าเปลี่ยนตาม
+ * เนื้อหาคู่มือ — บท 1–4 อยู่ไฟล์นี้ บท 5–18 อยู่ chapters-team/money/grow แก้ที่เดียว ทุกหน้าเปลี่ยนตาม
  *
  * กติกา: ชื่อปุ่มใน **...** ต้องตรงกับที่เห็นบนจอจริง (tests/unit/user-guide.test.ts ตรวจกับโค้ดหน้าจอ)
  * แก้ชื่อปุ่มหรือขั้นตอนในหน้าไหน ต้องแก้บทที่เกี่ยวข้องในงานเดียวกัน
@@ -287,4 +290,15 @@ export const GUIDE_CHAPTERS: readonly GuideChapter[] = [
       { problem: "ไม่แน่ใจว่าพิมพ์ไปแล้วหรือยัง", fix: "ดูที่กระดาษก่อนกดซ้ำ ใบเสร็จพิมพ์ซ้ำได้จากประวัติบิล" },
     ],
   },
+  ...TEAM_CHAPTERS,
+  ...MONEY_CHAPTERS,
+  ...GROW_CHAPTERS,
+];
+
+/** กลุ่มในสารบัญ ตามแผนคู่มือ — ทุกบทต้องอยู่ในกลุ่มเดียว เรียงตามเลขบท */
+export const GUIDE_GROUPS: readonly { title: string; from: number; to: number }[] = [
+  { title: "ต้องใช้ตั้งแต่บิลแรก", from: 1, to: 4 },
+  { title: "ก่อนวันเปิด ถ้ามีพนักงานหรือโต๊ะ", from: 5, to: 8 },
+  { title: "เดือนแรก เมื่อเริ่มดูเงิน", from: 9, to: 12 },
+  { title: "เลือกอ่านตามแบบร้าน", from: 13, to: 18 },
 ];

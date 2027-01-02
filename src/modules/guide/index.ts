@@ -1,7 +1,7 @@
 import { GUIDE_CHAPTERS } from "./chapters";
 import type { GuideChapter } from "./types";
 
-export { GUIDE_CHAPTERS } from "./chapters";
+export { GUIDE_CHAPTERS, GUIDE_GROUPS } from "./chapters";
 export type { GuideChapter, GuideClip, GuideSection, GuideSurface, GuideTrouble } from "./types";
 
 export function guideChapterBySlug(slug: string): GuideChapter | null {
