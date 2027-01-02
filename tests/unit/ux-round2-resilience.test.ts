@@ -106,7 +106,7 @@ describe("พาไปลงเวลาก่อน", () => {
     expect(isDocumentRequest("text/x-component")).toBe(false);
     expect(isDocumentRequest(null)).toBe(false);
   });
-  it("หน้าลงเวลา ขอลา และอนุมัติ เปิดได้ก่อนลงเวลา", () => {
-    expect(["/attendance", "/my-leave", "/approvals", "/qr-orders"].map(isOpenBeforeClockIn)).toEqual([true, true, true, false]);
+  it("หน้าลงเวลา ขอลา อนุมัติ และสมุดหุ้นส่วน เปิดได้ก่อนลงเวลา", () => {
+    expect(["/attendance", "/my-leave", "/approvals", "/partners", "/accounting", "/qr-orders"].map(isOpenBeforeClockIn)).toEqual([true, true, true, true, false, false]);
   });
 });

@@ -16,6 +16,7 @@ export const COMPARISON_FEATURES: { key: Exclude<FeatureKey, "maxStores" | "maxM
   { key: "offlinePos", label: "ขายเงินสดออฟไลน์ใน POS ร้านชำ" },
   { key: "lineNotify", label: "แจ้งเตือนผ่าน LINE, Telegram และมือถือ" },
   { key: "advancedPermissions", label: "กำหนดสิทธิ์ขั้นสูง" },
+  { key: "partnerLedger", label: "สมุดหุ้นส่วน: ใครลงเงิน จ่ายแทนร้าน หรือถอนไปเท่าไร" },
   { key: "customerDisplay", label: "จอแสดงผลลูกค้า" },
   { key: "multiBranchReporting", label: "เพิ่มสาขาและรายงานหลายสาขา" },
   { key: "musicRequest", label: "ขอเพลงและเครื่องเล่นเพลง (ต้องผ่านการอนุมัติใบอนุญาตเพลง)" },

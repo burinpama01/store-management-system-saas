@@ -75,6 +75,8 @@ function buildDefaultPrices(): BusinessPriceMap {
     advancedPayroll: 200,
     // รับลงโฆษณาผ่าน QR — ต้องมีจอลูกค้า (customerDisplay) ด้วยถึงจะใช้ได้
     adSelfServe: 200,
+    // สมุดหุ้นส่วน: ราคาตั้งต้นเท่ารายงานขั้นสูง ซูเปอร์แอดมินแก้ได้
+    partnerLedger: 150,
   };
   return Object.fromEntries(
     (Object.entries(monthly) as [BusinessComponent, number][]).map(([key, amount]) => [

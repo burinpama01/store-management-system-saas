@@ -23,6 +23,7 @@ import { canViewRent } from "@/modules/costing/access-policy";
 import { logSystemEvent } from "@/modules/system/event-log";
 import { ingredientExpenseBlock } from "@/modules/purchasing/access";
 import { isPurchaseBillTransaction } from "@/modules/purchasing/repository";
+import { isPartnerLinkedError, partnerErrorMessage } from "@/modules/partners/ledger";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -249,6 +250,8 @@ export async function deleteTransactionAction(id: string): Promise<{ error: stri
     // (เช่น RLS ปฏิเสธ) ยอดเงินสดในลิ้นชักจะถูกหักทิ้งทั้งที่รายการยังอยู่
     const removeImages = await transactionImageCleanup(ctx.storeId, id);
     const result = await deleteTransaction(id, ctx.storeId);
+    // หุ้นส่วนเป็นคนจ่ายรายการนี้: ฐานข้อมูลไม่ให้ลบจนกว่าจะยกเลิกในสมุดหุ้นส่วน
+    if (isPartnerLinkedError(result.error?.message)) return { error: partnerErrorMessage(result.error?.message) };
     if (result.error) return { error: result.error.code==="23503" && result.error.message.includes("finance_backdate_posted_transaction_fk") ? "รายการที่ผ่านอนุมัติย้อนหลังไม่สามารถลบโดยตรง เพื่อรักษาประวัติการอนุมัติและยอดเงินสด" : result.error.userMessage };
     if (!(await removeImages().catch(() => false))) {
       await logSystemEvent({ level: "warn", source: "accounting", action: "deleteTransactionImages", message: "ลบรายการแล้วแต่ลบไฟล์รูปใบเสร็จไม่สำเร็จ", organizationId: ctx.organizationId, storeId: ctx.storeId, actorUserId: user.id, context: { transactionId: id } });

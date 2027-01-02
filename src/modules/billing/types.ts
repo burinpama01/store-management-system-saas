@@ -70,6 +70,8 @@ export interface PlanFeatures {
   consignment: boolean;
   /** ลูกค้าสแกน QR ลงโฆษณาบนจอลูกค้าเอง จ่ายเข้าร้านโดยตรง (ใช้ได้เมื่อมี customerDisplay ด้วย) */
   adSelfServe: boolean;
+  /** สมุดบัญชีกลางของหุ้นส่วน (Premium ขึ้นไป) แยกจาก advancedReports ที่เริ่มตั้งแต่ Standard */
+  partnerLedger: boolean;
 }
 
 export type FeatureKey = keyof PlanFeatures;
@@ -108,6 +110,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   advancedPayroll: "เงินเดือนขั้นสูง",
   consignment: "สินค้าซื้อขาด/ฝากขาย",
   adSelfServe: "รับลงโฆษณาผ่าน QR",
+  partnerLedger: "สมุดหุ้นส่วน",
 };
 
 export const PLAN_LABELS: Record<BillingPlan, string> = {
@@ -149,6 +152,7 @@ export const BUSINESS_FEATURE_COMPONENTS = [
   "aiForecast",
   "advancedPayroll",
   "adSelfServe",
+  "partnerLedger",
 ] as const satisfies readonly Exclude<FeatureKey, "maxStores" | "maxMembers">[];
 
 export type BusinessFeatureKey = (typeof BUSINESS_FEATURE_COMPONENTS)[number];
@@ -225,6 +229,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     advancedPayroll: false,
     consignment: false,
     adSelfServe: false,
+    partnerLedger: false,
   },
   starter: {
     maxStores: 1,
@@ -252,6 +257,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     advancedPayroll: false,
     consignment: false,
     adSelfServe: false,
+    partnerLedger: false,
   },
   standard: {
     maxStores: 3,
@@ -279,6 +285,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     advancedPayroll: false,
     consignment: false,
     adSelfServe: false,
+    partnerLedger: false,
   },
   premium: {
     maxStores: 5,
@@ -306,6 +313,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     advancedPayroll: false,
     consignment: false,
     adSelfServe: false,
+    partnerLedger: true,
   },
   enterprise: {
     maxStores: Infinity,
@@ -333,6 +341,7 @@ const PLAN_FEATURES: Record<Exclude<BillingPlan, "business">, PlanFeatures> = {
     advancedPayroll: true,
     consignment: true,
     adSelfServe: true,
+    partnerLedger: true,
   },
 };
 

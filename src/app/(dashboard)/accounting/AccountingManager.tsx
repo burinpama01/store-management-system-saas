@@ -42,7 +42,7 @@ function TransactionPhotos({ transactionId, count }: { transactionId: string; co
   };
   return (
     <>
-      <button type="button" onClick={() => void show()} className="ml-2 inline-flex min-h-11 items-center text-xs font-medium text-blue-700 underline">
+      <button type="button" onClick={() => void show()} className="inline-flex min-h-11 items-center text-xs font-medium text-blue-700 underline">
         ดูรูป ({count})
       </button>
       {open && (
@@ -78,6 +78,10 @@ interface Props {
   totalCount: number;
   /** จำนวนรูปใบเสร็จต่อรายการ (แนบจากแอป POS) */
   photoCounts?: Record<string, number>;
+  /** ชื่อหุ้นส่วนที่จ่ายแทนร้าน ต่อรายการ (ว่างสำหรับคนที่ดูสมุดหุ้นส่วนไม่ได้) */
+  partnerPayers?: Record<string, string[]>;
+  /** เจ้าของร้านที่ใช้สมุดหุ้นส่วนได้ */
+  canTagPartner?: boolean;
   categories: AccountingCategory[];
   summary: CashflowSummary;
   cashBalance: number;
@@ -98,6 +102,8 @@ export function AccountingManager({
   initialTransactions,
   totalCount,
   photoCounts = {},
+  partnerPayers = {},
+  canTagPartner = false,
   categories,
   summary,
   cashBalance,
@@ -206,6 +212,14 @@ export function AccountingManager({
                       <p className="mt-2 text-sm text-gray-500">ซื้อของมีบิล ให้ลงที่นี่ ระบบลงรายจ่ายให้ ไม่ต้องลงซ้ำ</p>
                     </>
                   )}
+                </div>
+              )}
+
+              {canTagPartner && (
+                <div className="bg-white rounded-lg border border-gray-200 p-4">
+                  <h2 className="font-medium text-gray-800 mb-2">สมุดหุ้นส่วน</h2>
+                  <p className="mb-3 text-sm text-gray-500">หุ้นส่วนออกเงินซื้อของให้ร้าน ให้ลงที่นี่ ระบบลงรายจ่ายให้ ไม่ต้องลงซ้ำ</p>
+                  <Link href="/partners" className="btn-secondary flex min-h-11 w-full items-center justify-center">เปิดสมุดหุ้นส่วน</Link>
                 </div>
               )}
 
@@ -361,9 +375,17 @@ export function AccountingManager({
                         >
                           {tx.paymentMethod === "transfer" ? "โอน" : "เงินสด"}
                         </span>
+                        {partnerPayers[tx.id] ? (
+                          <span className="ml-1.5 inline-block rounded bg-violet-50 px-1 py-0.5 text-[10px] text-violet-700">จ่ายโดย {partnerPayers[tx.id].join(", ")}</span>
+                        ) : (
+                          canTagPartner && tx.type === "expense" && tx.paymentMethod === "transfer" && (
+                            <Link href={`/partners?tag=${tx.id}`} className="ml-1.5 inline-flex min-h-11 items-center text-xs text-blue-700 underline">หุ้นส่วนจ่าย?</Link>
+                          )
+                        )}
                       </td>
-                      <td className="px-3 py-2 text-gray-500 truncate max-w-[160px]">
-                        {tx.note ?? "—"}
+                      <td className="px-3 py-2 text-gray-500 max-w-[160px]">
+                        {/* ตัดเฉพาะข้อความ: ถ้าปุ่มดูรูปอยู่ในกล่องที่ตัดด้วย หมายเหตุยาวจะดันปุ่มหายจนกดไม่ได้ */}
+                        <span className="block truncate">{tx.note ?? "—"}</span>
                         {photoCounts[tx.id] > 0 && <TransactionPhotos transactionId={tx.id} count={photoCounts[tx.id]} />}
                       </td>
                       <td

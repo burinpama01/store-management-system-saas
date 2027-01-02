@@ -15,6 +15,8 @@ import { canViewRent } from "@/modules/costing/access-policy";
 import { countTransactionImages } from "@/modules/accounting/transaction-images";
 import { getStore } from "@/modules/stores/repository";
 import { getPurchaseSubmitAccess } from "@/modules/purchasing/access";
+import { getPartnerAccess } from "@/modules/partners/access";
+import { listPayersByTransaction } from "@/modules/partners/repository";
 import { AccountingManager } from "./AccountingManager";
 import { CashSessionsHistory } from "./CashSessionsHistory";
 import { pageMetadata } from "@/shared/navigation/page-titles";
@@ -65,6 +67,11 @@ export default async function AccountingPage({
 
   const photoCounts = Object.fromEntries((await countTransactionImages((txRes.data ?? []).map((tx) => tx.id))) ?? []);
 
+  // สมุดหุ้นส่วน: เจ้าของร้านเท่านั้นที่ระบุคนจ่ายได้ · ชื่อคนจ่ายเห็นเฉพาะเจ้าของร้านและหุ้นส่วน
+  // ข้อมูลเสริม: อ่านไม่ได้ต้องไม่ทำให้หน้าบัญชีล้ม
+  const partnerDecision = await getPartnerAccess().then((access) => access.decision, () => null);
+  const partnerPayers = partnerDecision?.allowed ? await listPayersByTransaction((txRes.data ?? []).filter((tx) => tx.type === "expense" && tx.paymentMethod === "transfer").map((tx) => tx.id)) : {};
+
   const currency = storeRes.data?.currencyCode ?? "THB";
   const scope = {organizationId:ctx.organizationId,storeId:ctx.storeId,userId:user.id,role:ctx.role,canManage:canManageCashflow};
   const requests = await listFinanceBackdates(scope);
@@ -82,6 +89,8 @@ export default async function AccountingPage({
         initialTransactions={txRes.data ?? []}
         totalCount={txRes.count}
         photoCounts={photoCounts}
+        partnerPayers={partnerPayers}
+        canTagPartner={partnerDecision?.allowed === true && partnerDecision.canEdit}
         canViewRent={showRent}
         categories={(catsRes.data ?? []).filter((c) => showRent || !isRentExpense({ type: c.type, categoryName: c.name, costType: c.costType }))}
         summary={summary}
