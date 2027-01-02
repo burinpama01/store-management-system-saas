@@ -86,6 +86,16 @@ export interface RestockItemConfig {
   backupNote: string | null;
 }
 
+/** แก้วสุดท้าย: เมนูที่เพิ่งขายแล้วของไม่พอทำซ้ำ · others = แบบอื่นของเมนูเดียวกันที่ยังทำได้ */
+export interface LastCup {
+  name: string;
+  variant: string | null;
+  options: string[];
+  others: Array<{ variant: string | null; options: string[]; cups: number }>;
+}
+
+export type NoticeItem = RestockItem & { isNew?: boolean; lastCup?: LastCup | null; menus?: string[] };
+
 export interface StockNotice {
   id: string;
   organizationId: string;
@@ -93,5 +103,10 @@ export interface StockNotice {
   kind: "alert" | "summary";
   summaryDate: string | null;
   attempt: number;
-  payload: { items: Array<RestockItem & { isNew?: boolean }>; orders?: RestockOrder[] };
+  payload: {
+    items: NoticeItem[];
+    orders?: RestockOrder[];
+    /** ใช้เองเมื่อวาน (สรุปเช้า) · null = ไม่มี */
+    ownUse?: { count: number; cost: number } | null;
+  };
 }

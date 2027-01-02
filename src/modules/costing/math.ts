@@ -1,6 +1,6 @@
 /**
  * Store Cost Engine — สูตรคำนวณ (pure, ไม่มี I/O)
- * สูตรต้นทุนต่อจานต้องตรงกับ SQL costing_plate_cost() / costing_recipe_lines() ใน migration 20270103120000 (parity test)
+ * สูตรต้นทุนต่อจานต้องตรงกับ SQL costing_plate_cost() / costing_recipe_lines() ใน migration 20270103120000 และ 20270110120000 (parity test)
  */
 import type { Ingredient, PriceRounding, RecipeLine } from "./types";
 
@@ -10,10 +10,17 @@ export function roundTo(value: number, digits = 2): number {
   return Math.round((value + Number.EPSILON) * factor) / factor;
 }
 
-/** ต้นทุนวัตถุดิบต่อ 1 หน่วยที่ใช้จริง เช่น บาท/กรัม = ราคาซื้อ ÷ ปริมาณที่ใช้ได้ต่อการซื้อ ÷ (yield/100) */
-export function ingredientUnitCost(ingredient: Pick<Ingredient, "purchasePrice" | "usagePerPurchase" | "yieldPct">): number {
+/** ช่องที่ใช้คิดต้นทุน · avgUnitCost มีเฉพาะสาขาที่ตัดยอดจากการขายแล้ว */
+export type CostedIngredient = Pick<Ingredient, "purchasePrice" | "usagePerPurchase" | "yieldPct" | "avgUnitCost">;
+
+/**
+ * ต้นทุนวัตถุดิบต่อ 1 หน่วยที่ใช้จริง เช่น บาท/กรัม = ราคาซื้อ ÷ ปริมาณที่ใช้ได้ต่อการซื้อ ÷ (yield/100)
+ * สาขาที่ตัดยอดจากการขายใช้ต้นทุนเฉลี่ยของของที่เหลือแทนราคาซื้อล่าสุด (ตรงกับ SQL ingredient_cost_now)
+ */
+export function ingredientUnitCost(ingredient: CostedIngredient): number {
   if (!(ingredient.usagePerPurchase > 0) || !(ingredient.yieldPct > 0)) return 0;
-  return ingredient.purchasePrice / ingredient.usagePerPurchase / (ingredient.yieldPct / 100);
+  const perUnit = ingredient.avgUnitCost && ingredient.avgUnitCost > 0 ? ingredient.avgUnitCost : ingredient.purchasePrice / ingredient.usagePerPurchase;
+  return perUnit / (ingredient.yieldPct / 100);
 }
 
 /**
@@ -68,7 +75,7 @@ export function recipeLinesFor(
  */
 export function plateIngredientCost(
   lines: RecipeLine[],
-  ingredientsById: Map<string, Pick<Ingredient, "purchasePrice" | "usagePerPurchase" | "yieldPct">>,
+  ingredientsById: Map<string, CostedIngredient>,
   productId: string,
   variantId: string | null,
   optionIds: readonly string[] = [],
@@ -87,7 +94,7 @@ export function plateIngredientCost(
 /** ต้นทุนที่ตัวเลือกหนึ่งทำให้เปลี่ยน เทียบกับชุดตัวเลือกอื่นที่เลือกอยู่ (ติดลบได้ถ้าใช้แทนด้วยของถูกกว่า) */
 export function optionExtraCost(
   lines: RecipeLine[],
-  ingredientsById: Map<string, Pick<Ingredient, "purchasePrice" | "usagePerPurchase" | "yieldPct">>,
+  ingredientsById: Map<string, CostedIngredient>,
   productId: string,
   optionId: string,
   otherOptionIds: readonly string[] = [],

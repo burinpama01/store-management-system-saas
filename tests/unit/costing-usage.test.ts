@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { optionExtraCost, plateIngredientCost, recipeLinesFor } from "@/modules/costing/math";
+import { ingredientUnitCost, optionExtraCost, plateIngredientCost, recipeLinesFor } from "@/modules/costing/math";
 import { typicalPlate } from "@/modules/costing/typical-options";
 import type { Ingredient, RecipeLine } from "@/modules/costing/types";
-import { parseUsageRange, purchaseEquivalent, usageDaysDone, usageReadiness, usageReportWindow } from "@/modules/costing/usage";
+import { clampToRecording, parseUsageRange, purchaseEquivalent, reportWindow, usageDaysDone, usageReadiness, wasteLines, type WasteReport } from "@/modules/costing/usage";
 
 let seq = 0;
 const line = (ingredientId: string, quantity: number, modifierOptionId: string | null = null, replacesIngredientId: string | null = null): RecipeLine => ({
@@ -81,15 +81,25 @@ describe("รอบจด 7 วัน", () => {
     expect(usageDaysDone({ enabled: false, startedAt: null, endedAt: null }, now)).toBe(0);
   });
 
-  it("รายงานไม่ย้อนก่อนวันเปิดสวิตช์ และไม่นับบิลหลังปิด", () => {
-    const today = "2027-01-09T17:00:00Z";
-    expect(usageReportWindow("all", on, today, now)?.from).toBe("2027-01-08T04:00:00.000Z");
-    expect(usageReportWindow("7d", on, today, now)?.from).toBe("2027-01-08T04:00:00.000Z");
-    expect(usageReportWindow("today", on, today, now)?.from).toBe("2027-01-09T17:00:00.000Z");
+  const bounds = { todayStart: "2027-01-09T17:00:00Z", monthStart: "2026-12-31T17:00:00Z", custom: { from: "2027-01-08T17:00:00Z", toExclusive: "2027-01-09T17:00:00Z" } };
+  const usageWindow = (range: Parameters<typeof reportWindow>[0], status: Parameters<typeof clampToRecording>[1]) => clampToRecording(reportWindow(range, status, bounds, now), status);
+
+  it("รายงานการใช้ไม่ย้อนก่อนวันเปิดสวิตช์ และไม่นับบิลหลังปิด", () => {
+    expect(usageWindow("all", on)?.from).toBe("2027-01-08T04:00:00.000Z");
+    expect(usageWindow("7d", on)?.from).toBe("2027-01-08T04:00:00.000Z");
+    expect(usageWindow("month", on)?.from).toBe("2027-01-08T04:00:00.000Z");
+    expect(usageWindow("today", on)?.from).toBe("2027-01-09T17:00:00.000Z");
     const off = { enabled: false, startedAt: on.startedAt, endedAt: "2027-01-09T05:00:00Z" };
-    expect(usageReportWindow("all", off, today, now)?.to).toBe("2027-01-09T05:00:00.000Z");
-    expect(usageReportWindow("today", off, today, now)).toBeNull();
+    expect(usageWindow("all", off)?.to).toBe("2027-01-09T05:00:00.000Z");
+    expect(usageWindow("today", off)).toBeNull();
+    expect(usageWindow("all", { enabled: false, startedAt: null, endedAt: null })).toBeNull();
     expect(parseUsageRange("x")).toBe("all");
+  });
+
+  it("ของเสียและใช้เองดูย้อนได้เต็มช่วงที่เลือก แม้เริ่มจดรอบใหม่ทีหลัง", () => {
+    expect(reportWindow("month", on, bounds, now)?.from).toBe("2026-12-31T17:00:00.000Z");
+    expect(reportWindow("custom", on, bounds, now)).toEqual({ from: "2027-01-08T17:00:00.000Z", to: "2027-01-09T17:00:00.000Z" });
+    expect(reportWindow("custom", on, { ...bounds, custom: { from: "2027-01-09T17:00:00Z", toExclusive: "2027-01-10T17:00:00Z" } }, now)?.to).toBe(now.toISOString());
   });
 
   it("เทียบเป็นแถว", () => {
@@ -162,5 +172,33 @@ describe("migration จดการใช้ — จดอย่างเดี�
     expect(exported).toHaveLength(2);
     expect(actions.match(/await getInventoryAccess\(\)/g)).toHaveLength(2);
     expect(actions.match(/await logUsage\(/g)).toHaveLength(2);
+  });
+});
+
+describe("ของเสียเป็นบาท", () => {
+  const empty: WasteReport = {
+    ownOwner: { count: 0, cost: 0 }, ownStaff: { count: 0, cost: 0 }, ownForgotten: 0, cancelledMade: 0, cancelledPaid: 0,
+    countWaste: 0, shortUnknown: 0, billPending: 0, deducting: true, ownQty: {}, shortTop: [],
+  };
+  it("แยกบรรทัดตามสาเหตุ รวมครั้งเดียว และบิลที่ยังไม่ลงไม่ใช่ของเสีย", () => {
+    const { lines, total } = wasteLines({ ...empty, ownOwner: { count: 1, cost: 10 }, ownStaff: { count: 12, cost: 120.5 }, ownForgotten: 8, cancelledMade: 20, shortUnknown: 30, billPending: 500 });
+    expect(lines.map((l) => [l.key, l.cost])).toEqual([["ownStaff", 120.5], ["ownOwner", 10], ["ownForgotten", 8], ["cancelledMade", 20], ["shortUnknown", 30]]);
+    expect(total).toBe(188.5);
+  });
+  it("สามบรรทัดหลักขึ้นเสมอ และบอกว่าของขาดยังคิดไม่ได้ถ้ายังไม่ตัดยอด", () => {
+    const { lines, total } = wasteLines({ ...empty, deducting: false });
+    expect(lines.map((l) => l.key)).toEqual(["ownStaff", "ownOwner", "cancelledMade", "shortUnknown"]);
+    expect(lines[3].hint).toContain("เริ่มคิดเมื่อเปิดตัดยอด");
+    expect(total).toBe(0);
+  });
+});
+
+describe("ต้นทุนเฉลี่ยเมื่อซื้อหลายทาง", () => {
+  const cup = { purchasePrice: 134.5, usagePerPurchase: 50, yieldPct: 100 };
+  it("มีต้นทุนเฉลี่ยใช้ค่าเฉลี่ย ไม่มีใช้ราคาซื้อล่าสุด", () => {
+    expect(ingredientUnitCost(cup)).toBeCloseTo(2.69);
+    expect(ingredientUnitCost({ ...cup, avgUnitCost: 1.995 })).toBeCloseTo(1.995);
+    expect(ingredientUnitCost({ ...cup, yieldPct: 95, avgUnitCost: 1.9 })).toBeCloseTo(2);
+    expect(ingredientUnitCost({ ...cup, avgUnitCost: 0 })).toBeCloseTo(2.69);
   });
 });

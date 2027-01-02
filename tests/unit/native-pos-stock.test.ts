@@ -44,6 +44,14 @@ describe('สต็อกวัตถุดิบในแอป POS', () => {
     for (const bad of [{ qty: -1 }, { qty: '5' }, { qty: null }, { side: 'roof' }, { requestId: 'x' }, { storeId: id(8) }]) expect((await nativeStock('stock-count', { ...count, ...bad }, scope())).status).toBe(400);
     expect(m.rpc).not.toHaveBeenCalled();
   });
+  it('บอกเหตุที่ขาดได้ด้วยรหัสคำขอเดียวกัน · เก็บเหตุไม่ได้ก็ยังถือว่านับแล้ว', async () => {
+    m.rpc.mockResolvedValueOnce({ data: { status: 'pending', repeated: false }, error: null }).mockResolvedValueOnce({ data: true, error: null });
+    expect((await nativeStock('stock-count', { ...count, reason: 'own_use' }, scope())).status).toBe(200);
+    expect(m.rpc.mock.calls[1]).toEqual(['ingredient_count_set_reason', { p_store_id: id(1), p_ingredient_id: id(2), p_request_id: id(9), p_reason: 'own_use' }]);
+    m.rpc.mockResolvedValueOnce({ data: { status: 'pending', repeated: true }, error: null }).mockResolvedValueOnce({ data: null, error: { message: 'boom' } });
+    expect((await nativeStock('stock-count', { ...count, reason: 'waste' }, scope())).status).toBe(200);
+    m.rpc.mockClear(); expect((await nativeStock('stock-count', { ...count, reason: 'ขี้เกียจ' }, scope())).status).toBe(400); expect(m.rpc).not.toHaveBeenCalled();
+  });
   it('อนุมัติทีละรายการ: บางรายการไม่ผ่านไม่ล้มทั้งชุด ผลนับเก่าบอกให้นับใหม่', async () => {
     const counts = [2, 3, 4].map((n) => ({ countId: id(n), expectedQty: n }));
     m.rpc.mockResolvedValueOnce({ data: { status: 'approved' }, error: null }).mockResolvedValueOnce({ data: null, error: { message: 'count_self_approval' } }).mockResolvedValueOnce({ data: { status: 'superseded' }, error: null });

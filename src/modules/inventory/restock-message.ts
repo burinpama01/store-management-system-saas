@@ -1,5 +1,5 @@
 /** แต่งข้อความเตือนวัตถุดิบ (pure — เทสต์ได้) · ฐานข้อมูลเป็นคนตัดสินว่าเตือนอะไร ที่นี่แค่เรียบเรียง */
-import type { RestockItem, RestockOrder, RestockUnits, StockNotice } from "./restock-types";
+import type { LastCup, NoticeItem, RestockItem, RestockOrder, RestockUnits, StockNotice } from "./restock-types";
 
 /** ตัวส่งรับได้ 1,000 ตัวอักษร เผื่อชื่อร้านและบรรทัดปิดท้าย */
 const MAX_MESSAGE = 900;
@@ -23,7 +23,32 @@ export function shortDate(iso: string): string {
   return new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
 }
 
-const left = (item: RestockItem) => (item.low === "out" ? "หมด" : `เหลือ ${stockQty(Math.max(item.level ?? 0, 0), item)}`);
+const left = (item: RestockItem) => (item.low === "out" && !((item.level ?? 0) > 0) ? "หมด" : `เหลือ ${stockQty(Math.max(item.level ?? 0, 0), item)}`);
+
+const LABEL_LIMIT = 3;
+const cupName = (cup: Pick<LastCup, "name" | "variant" | "options">) =>
+  [cup.name, ...[cup.variant, ...cup.options].filter((part): part is string => Boolean(part)).slice(0, LABEL_LIMIT)].join(" ");
+
+/** คั่วกลางยังทำได้ 20 แก้ว: บอกเฉพาะตัวเลือกที่ต่างจากแก้วที่เพิ่งขาย */
+function otherCup(cup: LastCup, other: LastCup["others"][number]): string {
+  const sold = new Set([cup.variant, ...cup.options]);
+  const different = [other.variant, ...other.options].filter((part): part is string => Boolean(part) && !sold.has(part));
+  return `${different.slice(0, LABEL_LIMIT).join(" ") || "แบบอื่น"}ยังทำได้ ${number(other.cups)} ที่`;
+}
+
+/** ของหมดหรือไม่พอทำอีกแก้ว */
+function outLine(item: NoticeItem): string {
+  const some = (item.level ?? 0) > 0;
+  const cup = item.lastCup;
+  const affected = (item.menus ?? []).filter((name) => name !== cup?.name);
+  const parts = [
+    cup ? `${cupName(cup)} ขายที่สุดท้ายไปแล้ว` : null,
+    some ? `${item.name} ${left(item)} ไม่พอทำเพิ่ม` : `${item.name} หมดแล้ว`,
+    cup && cup.others.length > 0 ? otherCup(cup, cup.others[0]) : null,
+    affected.length > 0 ? `กระทบ${cup ? "เมนูอื่น" : ""} ${affected.slice(0, LABEL_LIMIT).join(", ")}${affected.length > LABEL_LIMIT ? ` และอีก ${number(affected.length - LABEL_LIMIT)} เมนู` : ""}` : null,
+  ];
+  return parts.filter(Boolean).join(" · ");
+}
 
 function shortText(item: RestockItem): string {
   if (!item.short) return "";
@@ -33,10 +58,10 @@ function shortText(item: RestockItem): string {
   return `ของที่สั่งถึง ${shortDate(item.short.expectedOn)} แต่จะหมดก่อนราว ${number(item.short.days)} วัน${buy}`;
 }
 
-function alertLine(item: RestockItem & { isNew?: boolean }): string {
+function alertLine(item: NoticeItem): string {
   const parts: string[] = [];
   if (item.isNew === false) parts.push(`${item.name}: ${left(item)}`);
-  else if (item.low === "out") parts.push(`${item.name} หมดแล้ว`);
+  else if (item.low === "out") parts.push(outLine(item));
   else parts.push(`${item.name} ใกล้หมด ${left(item)}${item.minQty !== null ? ` (ขั้นต่ำ ${stockQty(item.minQty, item)})` : ""}`);
   if (item.short) parts.push(shortText(item));
   return parts.join(" · ");
@@ -74,7 +99,7 @@ export interface StockNoticeText {
 }
 
 export function stockNoticeText(notice: Pick<StockNotice, "kind" | "payload">): StockNoticeText {
-  const { items, orders = [] } = notice.payload;
+  const { items, orders = [], ownUse } = notice.payload;
   if (notice.kind === "alert") {
     const out = items.filter((item) => item.isNew !== false && item.low === "out").length;
     const title = items.every((item) => item.isNew === false)
@@ -111,7 +136,9 @@ export function stockNoticeText(notice: Pick<StockNotice, "kind" | "payload">): 
   ];
   const shown = sections.filter(([, lines]) => lines.length > 0);
   const buyCount = shown.filter(([name]) => name === "สั่งร้านส่ง" || name === "ซื้อใกล้ร้าน").reduce((sum, [, lines]) => sum + lines.length, 0);
-  const message = fit(shown.flatMap(([name, lines]) => [`${name} (${number(lines.length)})`, ...lines]), moreText);
+  const own = ownUse && ownUse.count > 0 ? [`ใช้เองเมื่อวาน ${number(ownUse.count)} รายการ ต้นทุน ${number(ownUse.cost)} บาท`] : [];
+  // ยอดใช้เองอยู่ก่อนรายการยาว ไม่ถูกตัดทิ้งเมื่อข้อความเต็ม
+  const message = fit([...own, ...shown.flatMap(([name, lines]) => [`${name} (${number(lines.length)})`, ...lines])], moreText);
   return {
     title: buyCount > 0 ? `วันนี้ต้องซื้อ ${number(buyCount)} รายการ` : "สรุปวัตถุดิบเช้านี้",
     message,

@@ -9,19 +9,24 @@ import {
   STOCK_SIDE_LABELS,
   STOCK_SIDES,
   USAGE_TARGET_DAYS,
+  type OwnUseReport,
   type ReadinessItem,
   type StockSide,
   type UsageIngredientRow,
+  type UsageMode,
   type UsageRange,
   type UsageReport,
   type UsageStation,
+  type WasteReport,
 } from "@/modules/costing/usage";
 import { useConfirm } from "@/shared/components/ui/useConfirm";
-import { setStationSideAction, setUsageRecordingAction } from "../usage-actions";
+import { setStationSideAction, setUsageModeAction } from "../usage-actions";
+import { OwnUseSection, WasteSection } from "./WasteSection";
 
 const RANGES: ReadonlyArray<{ value: UsageRange; label: string }> = [
   { value: "today", label: "วันนี้" },
   { value: "7d", label: "7 วันล่าสุด" },
+  { value: "month", label: "เดือนนี้" },
   { value: "all", label: "ตั้งแต่เริ่มจด" },
 ];
 
@@ -55,19 +60,29 @@ function Qty({ value, row }: { value: number; row: UsageIngredientRow }) {
 }
 
 export function UsageManager({
-  enabled,
+  mode,
+  inventoryEnabled,
   startedAt,
+  deductStartedAt,
   daysDone,
   canToggle,
   stations,
   readiness,
   range,
+  customDates,
+  today,
   report,
   reportError,
+  waste,
+  wasteError,
+  ownUse,
+  ownUseError,
   timeZone,
 }: {
-  enabled: boolean;
+  mode: UsageMode;
+  inventoryEnabled: boolean;
   startedAt: string | null;
+  deductStartedAt: string | null;
   daysDone: number;
   canToggle: boolean;
   stations: UsageStation[];
@@ -75,8 +90,15 @@ export function UsageManager({
   range: UsageRange;
   report: UsageReport | null;
   reportError: string | null;
+  customDates: { from: string; to: string } | null;
+  today: string;
+  waste: WasteReport | null;
+  wasteError: string | null;
+  ownUse: OwnUseReport | null;
+  ownUseError: string | null;
   timeZone: string;
 }) {
+  const enabled = mode !== "off";
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [isPending, startTransition] = useTransition();
   const { confirm, confirmDialog } = useConfirm();
@@ -90,21 +112,32 @@ export function UsageManager({
     });
   }
 
-  async function toggle() {
-    if (enabled) {
-      const ok = await confirm({
+  async function changeMode(next: UsageMode) {
+    const ask = {
+      off: {
         title: "หยุดจดการใช้วัตถุดิบ?",
-        message: "ข้อมูลที่จดไว้ยังอยู่ แต่ถ้าเริ่มใหม่จะนับวันที่ 1 ใหม่",
+        message: "ข้อมูลที่จดไว้ยังอยู่ แต่ถ้าเริ่มใหม่จะนับวันที่ 1 ใหม่ และปุ่มใช้เองในแอปจะหายไป",
         confirmLabel: "หยุดจด",
         danger: true,
-      });
-      if (!ok) return;
-    }
-    run(() => setUsageRecordingAction(!enabled), enabled ? "หยุดจดแล้ว" : "เริ่มจดแล้ว บิลใหม่ทุกช่องทางจะถูกจดตามสูตร");
+      },
+      record: mode === "deduct" ? { title: "หยุดตัดยอดจากการขาย?", message: "ยอดคลังจะไม่ลดตามการขายอีก ต้องนับเองเหมือนเดิม การจดยังทำต่อ", confirmLabel: "หยุดตัดยอด", danger: true } : null,
+      deduct: {
+        title: "เริ่มตัดยอดคลังจากการขาย?",
+        message: `ทุกบิลจะลดยอดตามสูตรภายในราว 1 นาที ควรนับของให้ครบก่อนเริ่ม${daysDone < USAGE_TARGET_DAYS ? ` และตอนนี้จดเทียบได้ ${daysDone} วัน จากที่แนะนำ ${USAGE_TARGET_DAYS} วัน` : ""}`,
+        confirmLabel: "เริ่มตัดยอด",
+      },
+    }[next];
+    if (ask && !(await confirm(ask))) return;
+    run(
+      () => setUsageModeAction(next),
+      next === "off" ? "หยุดจดแล้ว" : next === "deduct" ? "เริ่มตัดยอดแล้ว บิลใหม่ทุกช่องทางจะลดยอดตามสูตร" : mode === "deduct" ? "หยุดตัดยอดแล้ว ยังจดต่อ" : "เริ่มจดแล้ว บิลใหม่ทุกช่องทางจะถูกจดตามสูตร",
+    );
   }
 
   const hasUnknown = report?.ingredients.some((row) => row.unknown !== 0) ?? false;
   const hasWaste = report?.ingredients.some((row) => row.wasteKitchen !== 0 || row.wastePaid !== 0) ?? false;
+  const ownQty = waste?.ownQty ?? {};
+  const hasOwnUse = Object.keys(ownQty).length > 0;
   const hasPaidWaste = report?.ingredients.some((row) => row.wastePaid !== 0) ?? false;
 
   return (
@@ -114,7 +147,9 @@ export function UsageManager({
       <div className={`${card} flex flex-wrap items-center justify-between gap-3`}>
         <div className="min-w-0 flex-1">
           <h2 className="text-base font-semibold text-[var(--ink)]">
-            {enabled
+            {mode === "deduct"
+              ? "ขายแล้วตัดยอดคลังอยู่"
+              : enabled
               ? daysDone >= USAGE_TARGET_DAYS
                 ? `จดครบ ${USAGE_TARGET_DAYS} วันแล้ว (กำลังจดต่อ)`
                 : `กำลังจด วันที่ ${daysDone + 1} จาก ${USAGE_TARGET_DAYS}`
@@ -123,14 +158,30 @@ export function UsageManager({
                 : "ยังไม่เริ่มจด"}
           </h2>
           <p className="mt-1 text-sm text-[var(--muted)]">
-            {enabled && startedAt ? `เริ่ม ${dateTime(startedAt)} · ` : ""}
-            ยอดในคลังวัตถุดิบไม่เปลี่ยน และการขายทำงานเหมือนเดิม
+            {mode === "deduct"
+              ? `${deductStartedAt ? `เริ่ม ${dateTime(deductStartedAt)} · ` : ""}ยอดลดตามสูตรภายในราว 1 นาทีหลังขาย ยกเลิกก่อนทำแล้วคืนยอด${inventoryEnabled ? "" : " · ตอนนี้คลังปิดอยู่ ยอดจึงหยุดลด"}`
+              : `${enabled && startedAt ? `เริ่ม ${dateTime(startedAt)} · ` : ""}ยอดในคลังวัตถุดิบไม่เปลี่ยน และการขายทำงานเหมือนเดิม`}
           </p>
         </div>
         {canToggle ? (
-          <button type="button" disabled={isPending} className={enabled ? "btn-secondary min-h-11" : "btn-primary min-h-11"} onClick={() => void toggle()}>
-            {enabled ? "หยุดจด" : "เริ่มจด"}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {mode === "off" ? (
+              <button type="button" disabled={isPending} className="btn-primary min-h-11" onClick={() => void changeMode("record")}>เริ่มจด</button>
+            ) : mode === "record" ? (
+              <>
+                <button type="button" disabled={isPending} className="btn-secondary min-h-11" onClick={() => void changeMode("off")}>หยุดจด</button>
+                {inventoryEnabled ? (
+                  <button type="button" disabled={isPending} className={daysDone >= USAGE_TARGET_DAYS ? "btn-primary min-h-11" : "btn-secondary min-h-11"} onClick={() => void changeMode("deduct")}>
+                    เริ่มตัดยอดจากการขาย
+                  </button>
+                ) : (
+                  <Link href="/costing/inventory" className="inline-flex min-h-11 items-center text-sm font-semibold underline">เปิดคลังก่อน จึงตัดยอดได้</Link>
+                )}
+              </>
+            ) : (
+              <button type="button" disabled={isPending} className="btn-secondary min-h-11" onClick={() => void changeMode("record")}>หยุดตัดยอด</button>
+            )}
+          </div>
         ) : (
           <p className="text-sm text-[var(--muted)]">เปิด/ปิดได้เฉพาะเจ้าของหรือแอดมิน</p>
         )}
@@ -220,8 +271,18 @@ export function UsageManager({
                   {r.label}
                 </Link>
               ))}
+              <form action="/costing/usage" className="flex flex-wrap items-center gap-2 text-sm">
+                <input type="hidden" name="range" value="custom" />
+                <input aria-label="ตั้งแต่วันที่" type="date" name="from" required max={today} defaultValue={customDates?.from} className="min-h-10 rounded-lg border border-[var(--border)] bg-white px-2 text-[16px]" />
+                <span>ถึง</span>
+                <input aria-label="ถึงวันที่" type="date" name="to" required max={today} defaultValue={customDates?.to ?? today} className="min-h-10 rounded-lg border border-[var(--border)] bg-white px-2 text-[16px]" />
+                <button type="submit" className="btn-secondary min-h-10 text-sm">ดู</button>
+              </form>
             </nav>
           </div>
+
+          <WasteSection waste={waste} error={wasteError} />
+          <OwnUseSection report={ownUse} error={ownUseError} timeZone={timeZone} />
 
           {reportError ? (
             <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{reportError}</p>
@@ -251,6 +312,7 @@ export function UsageManager({
                         <th scope="col" className="px-3 py-2 text-right font-semibold">ครัว</th>
                         {hasUnknown && <th scope="col" className="px-3 py-2 text-right font-semibold">ไม่รู้ฝั่ง</th>}
                         <th scope="col" className="px-3 py-2 text-right font-semibold">เสีย (ทำแล้วยกเลิก)</th>
+                        {hasOwnUse && <th scope="col" className="px-3 py-2 text-right font-semibold">ใช้เอง</th>}
                         {hasPaidWaste && <th scope="col" className="px-3 py-2 text-right font-semibold">จ่ายแล้วยกเลิก</th>}
                       </tr>
                     </thead>
@@ -262,6 +324,7 @@ export function UsageManager({
                           <td className="px-3 py-2 text-right"><Qty value={row.kitchen} row={row} /></td>
                           {hasUnknown && <td className="px-3 py-2 text-right"><Qty value={row.unknown} row={row} /></td>}
                           <td className="px-3 py-2 text-right"><Qty value={row.wasteKitchen} row={row} /></td>
+                          {hasOwnUse && <td className="px-3 py-2 text-right"><Qty value={ownQty[row.ingredientId] ?? 0} row={row} /></td>}
                           {hasPaidWaste && <td className="px-3 py-2 text-right"><Qty value={row.wastePaid} row={row} /></td>}
                         </tr>
                       ))}
@@ -269,9 +332,9 @@ export function UsageManager({
                   </table>
                 </div>
               )}
-              {hasWaste && (
+              {(hasWaste || hasOwnUse) && (
                 <p className="text-sm text-[var(--muted)]">
-                  ช่องบาร์และครัวคือของที่ใช้กับบิลที่ขายได้ ถ้าจะเทียบกับของที่หายไปจริง ให้บวกช่องเสียเข้าไปด้วย
+                  ช่องบาร์และครัวคือของที่ใช้กับบิลที่ขายได้ ถ้าจะเทียบกับของที่หายไปจริง ให้บวกช่องเสียและช่องใช้เองเข้าไปด้วย
                 </p>
               )}
               {hasPaidWaste && (

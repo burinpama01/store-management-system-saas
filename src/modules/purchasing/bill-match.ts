@@ -4,6 +4,7 @@
  *   ผู้ขายเดิม + ชื่อเดิม  → เติมให้เลย
  *   ชื่อเดิมจากผู้ขายอื่น / ชื่อใกล้เคียง → เสนอเท่านั้น คนต้องกดยืนยัน
  */
+import { parseSize, unitWithoutSize } from "./bill-units";
 
 /** ทำชื่อให้เทียบกันได้: ตัดช่องว่าง เครื่องหมาย ราคา @55 และตัวพิมพ์ */
 export function normalizeItemName(raw: string): string {
@@ -26,6 +27,14 @@ const UNIT_ALIASES: Record<string, string> = {
 export function normalizeUnit(raw: string | null | undefined): string {
   const key = normalizeItemName(raw ?? "");
   return UNIT_ALIASES[key] ?? key;
+}
+
+/** หน่วยเดียวกันไหม ไม่สนขนาด ("ขวด" กับ "ขวด 2 ลิตร") แต่ถ้าบิลบอกขนาดมาเอง ต้องตรงกับที่จำไว้ */
+function sameBillUnit(billUnit: string, known: string): boolean {
+  const asked = parseSize(billUnit);
+  const remembered = parseSize(known);
+  if (asked && (asked.size !== remembered?.size || asked.unit !== remembered.unit)) return false;
+  return normalizeUnit(unitWithoutSize(billUnit)) === normalizeUnit(unitWithoutSize(known));
 }
 
 export interface MatchCandidate {
@@ -142,6 +151,18 @@ export function rememberedPack(
   if (!supplier) return null;
   const line = memory.get(memoryKey(supplier, normalizeItemName(rawName)));
   if (!line || line.ingredientId !== ingredientId) return null;
-  if (billUnit && line.billUnit && normalizeUnit(billUnit) !== normalizeUnit(line.billUnit)) return null;
+  if (billUnit && line.billUnit && !sameBillUnit(billUnit, line.billUnit)) return null;
   return { packSize: line.packSize, billUnit: line.billUnit };
+}
+
+/** ขนาดที่เคยซื้อของวัตถุดิบนี้ (ใหม่ → เก่า ไม่ซ้ำ) — ให้เลือกยี่ห้อหรือขนาดเดิมได้เลย */
+export function knownSizes(lines: RememberedLine[], ingredientId: string, limit = 4): Array<{ billUnit: string; packSize: number }> {
+  const out = new Map<string, { billUnit: string; packSize: number }>();
+  for (const line of lines) {
+    if (line.ingredientId !== ingredientId || !line.billUnit?.trim() || !(line.packSize > 0) || line.packSize === 1) continue;
+    const key = `${normalizeUnit(line.billUnit)}|${line.packSize}`;
+    if (!out.has(key)) out.set(key, { billUnit: line.billUnit.trim(), packSize: line.packSize });
+    if (out.size >= limit) break;
+  }
+  return [...out.values()];
 }

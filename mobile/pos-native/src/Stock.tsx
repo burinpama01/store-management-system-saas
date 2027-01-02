@@ -1,19 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Crypto from 'expo-crypto';
-import type { NativeCountFrequency, NativeCountSide, NativePendingCount, NativeStock, NativeStockItem } from '../../../src/modules/native-pos/stock-contracts';
+import type { NativeCountFrequency, NativeCountReason, NativeCountSide, NativePendingCount, NativeStock, NativeStockItem } from '../../../src/modules/native-pos/stock-contracts';
 import { Badge } from './Badge';
+import { OwnUseStock } from './OwnUse';
 import { Btn, ui } from './ParityUi';
+import { COUNT_REASONS, reasonText } from './domain/own-use';
 import { FREQUENCIES, SIDE_LABEL, STOCK_POLL_MS, approvable, canConfirmSame, countTasks, countedQty, diffText, dueCount, hasSides, lowItems, lowText, movedText, movedUp, parseQty, qtyText, singleUnit, taskStatus, type CountTask } from './domain/stock';
 import { theme } from './theme';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
-type Props = { request: Request; busy: boolean; perform: (work: () => Promise<void>) => Promise<void>; onChanged: () => void };
-type Tab = NativeCountFrequency | 'level' | 'pending' | 'setup';
+type Props = { request: Request; busy: boolean; perform: (work: () => Promise<void>) => Promise<void>; onChanged: () => void; ownUse?: boolean };
+type Tab = NativeCountFrequency | 'level' | 'own' | 'pending' | 'setup';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'ทำรายการไม่สำเร็จ');
 
 /** สต็อกวัตถุดิบ — นับตามรอบ ดูยอด อนุมัติผลนับ จัดรอบนับ (เซิร์ฟเวอร์ตรวจสิทธิ์ทุกครั้ง กรอกยอดไม่เปลี่ยนคลังจนกว่าจะอนุมัติ) */
-export function Stock({ request, busy, perform, onChanged }: Props) {
+export function Stock({ request, busy, perform, onChanged, ownUse = false }: Props) {
   const alive = useRef(true); const version = useRef(0);
   const [data, setData] = useState<NativeStock | null>(null);
   const [tab, setTab] = useState<Tab>('daily'); const [side, setSide] = useState<NativeCountSide | null>(null); const [query, setQuery] = useState('');
@@ -52,6 +54,7 @@ export function Stock({ request, busy, perform, onChanged }: Props) {
   const tabs: Array<{ id: Tab; label: string; count: number }> = [
     ...(data.enabled ? FREQUENCIES.map(({ id, label }) => ({ id, label, count: dueCount(data.items, id) })) : []),
     ...(data.enabled ? [{ id: 'level' as const, label: 'ยอดคงเหลือ', count: 0 }] : []),
+    ...(data.enabled && ownUse ? [{ id: 'own' as const, label: 'ใช้เอง', count: 0 }] : []),
     ...(data.enabled && data.canManage ? [{ id: 'pending' as const, label: 'รออนุมัติ', count: data.pending.length }] : []),
     ...(data.canManage ? [{ id: 'setup' as const, label: 'จัดรอบนับ', count: 0 }] : []),
   ];
@@ -62,15 +65,16 @@ export function Stock({ request, busy, perform, onChanged }: Props) {
     {!data.enabled && <Text style={ui.notice}>ยังไม่เปิดคลังวัตถุดิบของสาขานี้ — จัดรอบนับและขั้นต่ำไว้ก่อนได้ พนักงานจะเริ่มนับได้เมื่อเจ้าของหรือแอดมินเปิดคลังบนเว็บ</Text>}
     {data.enabled && low.length > 0 && <View accessibilityRole="alert" style={st.low}><Text style={st.lowTitle}>ใกล้หมด {low.length} รายการ</Text>{low.slice(0, 5).map(item => <Text key={item.ingredientId} style={st.lowText}>{item.name}: {lowText(item)}</Text>)}{low.length > 5 && <Text style={st.lowText}>ดูที่เหลือในแท็บยอดคงเหลือ</Text>}</View>}
     <View accessibilityRole="tablist" style={ui.actions}>{tabs.map(value => <Pressable key={value.id} accessibilityRole="tab" accessibilityState={{ selected: current === value.id }} onPress={() => { setTab(value.id); setMessage(null); }} style={[st.chip, current === value.id && st.chipOn]}><Text style={[st.chipText, current === value.id && { color: '#fff' }]}>{value.label}</Text><Badge count={value.count} label={value.id === 'pending' ? 'รออนุมัติ' : 'ยังไม่นับ'} /></Pressable>)}</View>
-    {current !== 'pending' && <TextInput accessibilityLabel="ค้นหาวัตถุดิบ" placeholder="ค้นหาวัตถุดิบ…" placeholderTextColor={theme.muted} value={query} onChangeText={setQuery} style={ui.input} />}
+    {current !== 'pending' && current !== 'own' && <TextInput accessibilityLabel="ค้นหาวัตถุดิบ" placeholder="ค้นหาวัตถุดิบ…" placeholderTextColor={theme.muted} value={query} onChangeText={setQuery} style={ui.input} />}
     {frequency && <>
       {hasSides(data.items) && <View style={ui.actions}>{([null, 'bar', 'kitchen'] as const).map(value => <Pressable key={String(value)} accessibilityRole="radio" accessibilityState={{ checked: side === value }} onPress={() => setSide(value)} style={[st.side, side === value && st.sideOn]}><Text style={{ color: theme.primary, fontWeight: '600' }}>{value ? SIDE_LABEL[value] : 'ทุกฝั่ง'}</Text></Pressable>)}</View>}
       {movedUp(data.items, frequency.id) > 0 && <Text style={ui.small}>{movedUp(data.items, frequency.id)} รายการใกล้หมดหรือหมดเร็ว ขึ้นไปอยู่แท็บรายวันแล้ว</Text>}
-      <CountList tasks={countTasks(data.items, frequency.id, side).filter(task => match(task.item))} round={frequency.round} canManage={data.canManage} busy={busy} save={(task, qty, note, requestId) => act(async () => {
-        const { status } = await request<{ status: string }>('stock-count', { requestId, ingredientId: task.item.ingredientId, side: task.side, qty, note });
+      <CountList tasks={countTasks(data.items, frequency.id, side).filter(task => match(task.item))} round={frequency.round} canManage={data.canManage} busy={busy} save={(task, qty, note, requestId, reason) => act(async () => {
+        const { status } = await request<{ status: string }>('stock-count', { requestId, ingredientId: task.item.ingredientId, side: task.side, qty, note, ...(reason ? { reason } : {}) });
         return `บันทึก ${task.item.name} แล้ว${status === 'matched' ? ' ตรงกับระบบ' : status === 'pending' ? ' รออนุมัติ' : ' รออีกฝั่งนับ'}`;
       })} />
     </>}
+    {current === 'own' && <OwnUseStock request={request} busy={busy} perform={perform} items={data.items} onChanged={async () => { await load(); onChanged(); }} />}
     {current === 'level' && <Levels items={data.items.filter(match)} />}
     {current === 'pending' && <Pending list={data.pending} busy={busy} decide={(counts, decision) => void act(async () => {
       const result = await request<{ done: number; failed: Array<{ error: string }> }>('stock-decide', { decision, note: '', counts: counts.map(count => ({ countId: count.countId, expectedQty: count.countedQty })) });
@@ -80,8 +84,8 @@ export function Stock({ request, busy, perform, onChanged }: Props) {
   </View>;
 }
 
-type Draft = { full: string; rest: string; note: string; requestId: string };
-function CountList({ tasks, round, canManage, busy, save }: { tasks: CountTask[]; round: string; canManage: boolean; busy: boolean; save: (task: CountTask, qty: number, note: string, requestId: string) => Promise<boolean> }) {
+type Draft = { full: string; rest: string; note: string; reason?: NativeCountReason; requestId: string };
+function CountList({ tasks, round, canManage, busy, save }: { tasks: CountTask[]; round: string; canManage: boolean; busy: boolean; save: (task: CountTask, qty: number, note: string, requestId: string, reason?: NativeCountReason) => Promise<boolean> }) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({}); const [again, setAgain] = useState<string | null>(null);
   if (!tasks.length) return <Text style={ui.muted}>ไม่มีรายการในรอบนี้{canManage ? ' — เพิ่มได้ที่แท็บจัดรอบนับ' : ''}</Text>;
   const left = tasks.filter(task => !task.done).length;
@@ -89,7 +93,8 @@ function CountList({ tasks, round, canManage, busy, save }: { tasks: CountTask[]
   const edit = (key: string, patch: Partial<Draft>) => setDrafts(value => ({ ...value, [key]: { ...(value[key] ?? { full: '', rest: '', note: '' }), ...patch, requestId: Crypto.randomUUID() } }));
   const send = async (task: CountTask, qty: number, draft: Draft | undefined) => {
     const requestId = draft?.requestId ?? Crypto.randomUUID();
-    if (await save(task, qty, draft?.note.trim() ?? '', requestId)) { setDrafts(value => Object.fromEntries(Object.entries(value).filter(([key]) => key !== task.key))); setAgain(null); }
+    const short = task.item.onHand !== null && task.item.sides.length === 1 && qty < task.item.onHand;
+    if (await save(task, qty, draft?.note.trim() ?? '', requestId, short ? draft?.reason : undefined)) { setDrafts(value => Object.fromEntries(Object.entries(value).filter(([key]) => key !== task.key))); setAgain(null); }
   };
   return <View style={{ gap: 10 }}>
     <Text style={left ? ui.bold : ui.notice}>{left ? `${round}เหลือ ${left} รายการ` : `${round}นับครบแล้ว`}</Text>
@@ -107,6 +112,7 @@ function CountList({ tasks, round, canManage, busy, save }: { tasks: CountTask[]
           </View>
           {qty === undefined ? <Text style={{ color: theme.danger }}>ใส่เฉพาะตัวเลข เช่น 2.5</Text> : qty !== null && <>
             {!one && <Text style={ui.small}>รวม {qtyText(qty, item)}</Text>}
+            {item.onHand !== null && item.sides.length === 1 && qty < item.onHand && <><Text style={ui.small}>ขาด {qtyText(item.onHand - qty, item)} เพราะอะไร (ไม่บังคับ)</Text><View style={ui.actions}>{COUNT_REASONS.map(reason => <Pressable key={reason.id} accessibilityRole="radio" accessibilityLabel={`${item.name} ${reason.label}`} accessibilityState={{ checked: draft?.reason === reason.id }} onPress={() => edit(task.key, { reason: draft?.reason === reason.id ? undefined : reason.id })} style={[st.side, draft?.reason === reason.id && st.sideOn]}><Text style={{ color: theme.primary, fontWeight: '600' }}>{draft?.reason === reason.id ? '✓ ' : ''}{reason.label}</Text></Pressable>)}</View></>}
             {item.onHand !== null && item.sides.length === 1 && qty !== item.onHand && <TextInput accessibilityLabel={`เหตุผล ${item.name}`} placeholder="เหตุผลที่ยอดต่าง (ไม่บังคับ)" placeholderTextColor={theme.muted} maxLength={200} value={draft?.note ?? ''} onChangeText={note => edit(task.key, { note })} style={ui.input} />}
           </>}
           <View style={ui.actions}>
@@ -140,7 +146,7 @@ function Pending({ list, busy, decide }: { list: NativePendingCount[]; busy: boo
     {list.map(count => <View key={count.countId} style={[ui.card, { gap: 6 }]}>
       <View style={ui.rowBetween}><Text style={[ui.bold, { flexShrink: 1 }]}>{count.name}</Text><Text style={ui.bold}>{qtyText(count.countedQty, count)}</Text></View>
       <Text style={ui.small}>{diffText(count)}</Text>
-      {count.entries.map(entry => <Text key={entry.side} style={ui.small}>{entry.side === 'all' ? '' : `${SIDE_LABEL[entry.side]} ${qtyText(entry.qty, count)} · `}นับโดย {entry.countedByName}{entry.note ? ` · ${entry.note}` : ''}</Text>)}
+      {count.entries.map(entry => <Text key={entry.side} style={ui.small}>{entry.side === 'all' ? '' : `${SIDE_LABEL[entry.side]} ${qtyText(entry.qty, count)} · `}นับโดย {entry.countedByName}{entry.reason ? ` · ${reasonText(entry.reason)}` : ''}{entry.note ? ` · ${entry.note}` : ''}</Text>)}
       {count.isOwn ? <Text style={ui.small}>เป็นผลนับของคุณ ให้เจ้าของหรือผู้จัดการอีกคนอนุมัติ</Text> : <View style={ui.actions}><Btn label="อนุมัติ" disabled={busy} onPress={() => decide([count], 'approve')} /><Btn outline danger label="ให้นับใหม่" disabled={busy} onPress={() => decide([count], 'reject')} /></View>}
     </View>)}
   </View>;

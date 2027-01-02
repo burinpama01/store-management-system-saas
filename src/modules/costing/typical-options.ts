@@ -2,8 +2,8 @@
  * ตัวเลือกมาตรฐานของเมนู (pure) — ใช้คิดต้นทุนในหน้าที่ยังไม่มีบิลจริง
  * ร้านที่ผูกเนื้อ/นม/ความหวานไว้ใต้ตัวเลือก สูตรหลักอย่างเดียวจะว่างหรือต่ำกว่าจริง
  */
-import { optionExtraCost, plateIngredientCost, roundTo } from "./math";
-import type { Ingredient, RecipeLine } from "./types";
+import { optionExtraCost, plateIngredientCost, roundTo, type CostedIngredient } from "./math";
+import type { RecipeLine } from "./types";
 
 export interface CostOptionGroup {
   name: string;
@@ -12,7 +12,7 @@ export interface CostOptionGroup {
   options: ReadonlyArray<{ id: string; name: string; priceAdjustment: number; isDefault: boolean; isActive?: boolean }>;
 }
 
-type IngredientMap = Map<string, Pick<Ingredient, "purchasePrice" | "usagePerPurchase" | "yieldPct">>;
+type IngredientMap = Map<string, CostedIngredient>;
 
 /** จำนวนที่ลูกค้าต้องเลือกในกลุ่มนี้ (0 = ไม่บังคับ → ไม่นับในต้นทุนมาตรฐาน) */
 function requiredCount(group: CostOptionGroup): number {

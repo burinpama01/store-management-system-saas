@@ -10,7 +10,9 @@ export interface NativeStockUnits {
   /** 1 หน่วยซื้อ = กี่หน่วยใช้ — ยอดทุกช่องเป็นหน่วยใช้ */
   usagePerPurchase: number;
 }
-export interface NativeCountEntry { side: NativeCountSide; qty: number; note: string | null; countedByName: string; countedAt: string; mine: boolean }
+/** เหตุที่ยอดขาด: ใช้เอง · หกหรือเสีย · ยังไม่ได้ลงบิล · ไม่ทราบ */
+export type NativeCountReason = 'own_use' | 'waste' | 'bill' | 'unknown';
+export interface NativeCountEntry { side: NativeCountSide; qty: number; note: string | null; /** เซิร์ฟเวอร์รุ่นเก่าไม่มี */ reason?: NativeCountReason | null; countedByName: string; countedAt: string; mine: boolean }
 export interface NativeStockItem extends NativeStockUnits {
   ingredientId: string;
   name: string;
@@ -60,3 +62,15 @@ export interface NativeStock {
 }
 /** due = รายวันที่ยังไม่นับ รวมของที่ขึ้นรายวันเอง · low = ใกล้หมด/หมด (lowNames ไม่เกิน 3 ชื่อแรก) · pending = ผลนับรอผู้จัดการอนุมัติ */
 export interface NativeStockBadge { due: number; low: number; lowNames: string[]; pending: number }
+
+/** ของใช้เอง: พนักงานหรือเจ้าของกินเองใช้เอง ไม่มีราคาในข้อมูลที่ส่งออก */
+export interface NativeOwnUsePerson { userId: string; name: string; kind: 'owner' | 'staff'; me: boolean }
+export interface NativeOwnUseEntry {
+  id: string; kind: 'menu' | 'ingredient'; name: string; options: string[]; quantity: number; unit: string;
+  /** ใช้แก้วส่วนตัว ไม่ตัดแก้ว ฝา หลอด */
+  ownCup: boolean; consumerName: string; createdAt: string; canCancel: boolean;
+}
+export interface NativeOwnUse { enabled: boolean; people: NativeOwnUsePerson[]; entries: NativeOwnUseEntry[] }
+export type NativeOwnUseItem = { productId: string; variantId: string | null; optionIds: string[]; quantity: number } | { ingredientId: string; quantity: number };
+/** noRecipe = ชื่อเมนูที่ยังไม่มีสูตร จดไว้แล้วแต่ไม่ได้ตัดวัตถุดิบ */
+export interface NativeOwnUseSaved { repeated: boolean; noRecipe: string[] }

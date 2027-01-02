@@ -3448,6 +3448,7 @@ export interface Database {
           purchase_price: number;
           yield_pct: number;
           category: string | null;
+          own_cup_skip: boolean | null;
           stock_pool_id: string | null;
           is_active: boolean;
           created_at: string;
@@ -3464,6 +3465,7 @@ export interface Database {
           purchase_price: number;
           yield_pct?: number;
           category?: string | null;
+          own_cup_skip?: boolean | null;
           stock_pool_id?: string | null;
           is_active?: boolean;
           created_at?: string;
@@ -3480,6 +3482,7 @@ export interface Database {
           purchase_price?: number;
           yield_pct?: number;
           category?: string | null;
+          own_cup_skip?: boolean | null;
           stock_pool_id?: string | null;
           is_active?: boolean;
           created_at?: string;

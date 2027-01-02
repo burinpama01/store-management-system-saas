@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { billError, billPhotoRequired, billTotalSatang, emptyBillLine, entryError, financeModes, searchTargets, shiftFinanceDate, toBillLines, MAX_FINANCE_IMAGE_BASE64 } from '../src/domain/finance';
+import { billError, billLineInfo, billNetSatang, billPhotoRequired, billSizeUnits, billSizeWarning, billTotalSatang, changeBillSize, emptyBillLine, entryError, financeModes, ingredientInNote, mergeScan, pickBillSize, pickBillTarget, scanTotalWarning, searchTargets, shiftFinanceDate, toBillLines, MAX_FINANCE_IMAGE_BASE64 } from '../src/domain/finance';
 import { theme } from '../src/theme';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -35,6 +35,47 @@ describe('รายรับรายจ่ายในแอป', () => {
   it('ค้นวัตถุดิบจำกัด 12 ตัว', () => {
     const options = { stockOn: false, photoOverSatang: null, ingredients: Array.from({ length: 30 }, (_, i) => ({ id: String(i), name: 'นม ' + i, unit: 'ลิตร' })), categories: [{ id: 'c', name: 'ค่าน้ำ' }] };
     expect(searchTargets(options, '')).toHaveLength(12); expect(searchTargets(options, 'ค่าน้ำ')).toEqual([{ kind: 'category', id: 'c', name: 'ค่าน้ำ', unit: '' }]);
+  });
+  const milk = { id: 'm', name: 'นมสด', unit: 'ลิตร', usageUnit: 'มล.', usagePerPurchase: 1000, sizes: [{ billUnit: 'ขวด 2 ลิตร', packSize: 2 }] };
+  const beans = { id: 'b', name: 'เมล็ดกาแฟ', unit: 'ถุง', usageUnit: 'กรัม', usagePerPurchase: 500 };
+  it('เลือกหน่วยขนาดได้: นมยี่ห้อหนึ่งบอก มล. อีกยี่ห้อบอกลิตร ได้ยอดเท่ากัน', () => {
+    expect(billSizeUnits(milk)).toEqual(['มล.']); expect(billSizeUnits(beans)).toEqual(['กรัม', 'กก.']); expect(billSizeUnits({ id: 'x', name: 'แก้ว', unit: 'แถว', usageUnit: 'ใบ', usagePerPurchase: 50 })).toEqual([]);
+    expect(billSizeUnits({ id: 'o', name: 'เก่า', unit: 'ลิตร' })).toEqual([]); // เซิร์ฟเวอร์รุ่นเก่า
+    const bottle = line({ ingredientId: 'm', name: 'นมสด', qty: '3', unit: 'ขวด', amount: '285' });
+    const ml = changeBillSize(bottle, '2000', 'มล.', milk); const litre = changeBillSize(bottle, '2', '', milk);
+    expect([ml.packSize, litre.packSize]).toEqual(['2', '2']); expect(billLineInfo(ml, milk)).toBe('รวม 6,000 มล. ตก 47.5 บาท/ลิตร'); expect(billLineInfo(litre, milk)).toBe(billLineInfo(ml, milk));
+    expect(toBillLines([ml])[0]).toMatchObject({ unit: 'ขวด 2000 มล.', packSize: 2 }); expect(toBillLines([litre])[0]).toMatchObject({ unit: 'ขวด', packSize: 2 });
+    expect(changeBillSize(line({ ingredientId: 'b' }), '1', 'กก.', beans).packSize).toBe('2');
+    expect(billSizeWarning(changeBillSize(bottle, '2000', '', milk), milk)).toContain('มล.'); expect(billSizeWarning(ml, milk)).toBeNull();
+    expect(billError([changeBillSize(bottle, '', 'มล.', milk)], 1, true)).toContain('ขนาดเท่าไร');
+  });
+  it('แตะขนาดที่เคยซื้อ และเปลี่ยนวัตถุดิบแล้วไม่ค้างขนาดของตัวเก่า', () => {
+    const picked = pickBillSize(line({ ingredientId: 'm' }), milk.sizes[0]); expect(picked).toMatchObject({ unit: 'ขวด', packSize: '2', size: '2', sizeUnit: 'ลิตร' });
+    expect(pickBillTarget(picked, { kind: 'ingredient', id: 'b', name: 'เมล็ดกาแฟ', unit: 'ถุง' })).toMatchObject({ ingredientId: 'b', unit: 'ถุง', packSize: '1', size: '', sizeUnit: '' });
+    // ชื่อหน่วยมาจากบิลและไม่ใช่หน่วยซื้อ: ห้ามเดาว่า 1 ลัง = 1 ถุง
+    expect(pickBillTarget(line({ ingredientId: null, rawName: 'กาแฟ', unit: 'ลัง' }), { kind: 'ingredient', id: 'b', name: 'เมล็ดกาแฟ', unit: 'ถุง' })).toMatchObject({ unit: 'ลัง', packSize: '' });
+  });
+  it('ผล AI: บรรทัดที่จับคู่ไม่ได้ไม่หาย ต้องยืนยันที่ไม่แน่ใจ รูปที่สองต่อท้ายและบอกของซ้ำ', () => {
+    let n = 0; const key = () => `n${n++}`; const row = (over = {}) => ({ ingredientId: 'm', categoryId: null, name: 'นมสด', rawName: 'นมจืด', qty: '3', unit: 'ขวด', packSize: '2', size: '2', sizeUnit: 'ลิตร', amount: '285', check: false, ...over });
+    const first = mergeScan([emptyBillLine('k')], { lines: [row(), row({ ingredientId: null, name: '', rawName: 'หลอด', amount: '40' }), row({ rawName: 'นมข้น', check: true })] }, key);
+    expect(first.repeated).toBe(0); expect(first.lines.map(item => item.rawName)).toEqual(['นมจืด', 'หลอด', 'นมข้น']);
+    expect(billError(first.lines, 1, true)).toContain('รายการที่ 2: เลือกวัตถุดิบ'); expect(billError([first.lines[0]!, first.lines[2]!], 1, true)).toContain('ถูกต้อง');
+    expect(toBillLines([first.lines[0]!])[0]).toMatchObject({ name: 'นมจืด', unit: 'ขวด 2 ลิตร' });
+    const second = mergeScan(first.lines, { lines: [row(), row({ rawName: 'น้ำตาล', amount: '25' })] }, key); expect(second.repeated).toBe(1); expect(second.lines).toHaveLength(5); expect(second.lines[3]!.check).toBe(true);
+    expect(mergeScan([], { lines: [] }, key).lines).toHaveLength(1);
+  });
+  it('ส่วนลดกับ VAT เข้ายอดสุทธิ ยอดไม่ตรงบิลต้องเตือน ของแถม 0 บาทส่งได้', () => {
+    const lines = [line({ amount: '100' }), line({ amount: '0' })]; expect(billNetSatang(lines, 1000, 630)).toBe(9630); expect(billError(lines, 1, true)).toBeNull(); expect(toBillLines(lines)[1]!.amountSatang).toBe(0);
+    expect(scanTotalWarning(9630, 9700)).toBeNull(); expect(scanTotalWarning(9630, 12000)).toContain('ยอดบนบิล 120'); expect(scanTotalWarning(9630, null)).toContain('อ่านยอดรวม');
+  });
+  it('หมายเหตุรายจ่ายเอ่ยชื่อวัตถุดิบ = ชวนไปลงบิลซื้อ', () => {
+    const options = { ingredients: [milk, beans, { id: 's', name: 'นม', unit: 'ลิตร' }] };
+    expect(ingredientInNote('ซื้อ นมสด 2 ขวด', options)).toBe('นมสด'); expect(ingredientInNote('ค่าวัตถุดิบ', null)).toBe('วัตถุดิบ'); expect(ingredientInNote('ค่าไฟ', options)).toBeNull(); expect(ingredientInNote('  ', options)).toBeNull();
+  });
+  it('ปุ่ม AI ขึ้นตามเซิร์ฟเวอร์ รูปบิลคมกว่าใบเสร็จทั่วไป และอ่านไม่ได้รูปยังแนบอยู่', () => {
+    const source = read('../src/Finance.tsx'); expect(source).toContain('{options.canScan && <>'); expect(source).toContain("pickReceiptPhoto(source, mode === 'bill' ? 'bill' : 'receipt')");
+    const scan = source.slice(source.indexOf('const scanBill'), source.indexOf('const gross')); expect(scan.indexOf('setPhotos(')).toBeLessThan(scan.indexOf("'finance-bill-scan'")); expect(scan).toContain('รูปแนบไว้แล้ว');
+    expect(read('../src/receipt-photo.ts')).toContain('{ receipt: 0.4, bill: 0.6 }');
   });
   it('หน้าแสดงตามสิทธิ์จากเซิร์ฟเวอร์ กล้องเปิดได้ และเพดานรูปตรงกับเซิร์ฟเวอร์', () => {
     expect(read('../App.tsx')).toContain("{tab === 'finance' && parity?.finance && !isDemo && <Finance");

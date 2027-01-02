@@ -32,6 +32,8 @@ export interface NativeParityConfig {
   stock?: boolean;
   /** งานหน้าร้าน (เช็กลิสต์) — สาขาเปิดระบบแล้วเท่านั้น */
   ops?: boolean;
+  /** ปุ่มใช้เอง (พนักงานหรือเจ้าของกินเอง): สาขาเปิดคลังและเปิดบันทึกการใช้วัตถุดิบแล้ว; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
+  ownUse?: boolean;
   /** หน้าเบิกเงิน: attendance.clock + ร้านเปิดให้เบิกเงิน (เงื่อนไขเดียวกับเมนูบนเว็บ); ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
   advance?: boolean;
   /** หน้ารายรับรายจ่าย: cashflow.record หรือ cashflow.view; ไม่มีในเซิร์ฟเวอร์รุ่นเก่า */
@@ -164,8 +166,33 @@ export interface NativeFinanceBillOptions {
   stockOn: boolean;
   /** บิลเกินยอดนี้ต้องแนบรูป · null = บังคับเฉพาะบิลเขียนมือ */
   photoOverSatang: number | null;
-  ingredients: Array<{ id: string; name: string; unit: string }>;
+  /** unit = หน่วยซื้อ · 1 หน่วยซื้อ = usagePerPurchase หน่วยใช้ · sizes = ขนาดที่เคยซื้อ ใหม่ → เก่า (เซิร์ฟเวอร์รุ่นเก่าไม่มีสามช่องหลัง) */
+  ingredients: Array<{ id: string; name: string; unit: string; usageUnit?: string; usagePerPurchase?: number; sizes?: Array<{ billUnit: string; packSize: number }> }>;
   categories: Array<{ id: string; name: string }>;
+  /** ให้ AI อ่านรูปบิลได้ (แพ็กเกจมี AI อ่านรูป และระบบ AI เปิดอยู่) */
+  canScan?: boolean;
+}
+/** ผล AI อ่านบิลหนึ่งรูป — เป็นร่างให้คนตรวจ ยังไม่บันทึกอะไร */
+export interface NativeBillScan {
+  isBill: boolean;
+  tone: 'ok' | 'warn' | 'error';
+  note: string;
+  supplierName: string;
+  billNo: string;
+  billDate: string | null;
+  evidenceKind: 'receipt' | 'handwritten' | 'tax_invoice';
+  /** บิลเงินเชื่อ */
+  unpaid: boolean;
+  discountSatang: number;
+  vatSatang: number;
+  /** ยอดรวมที่เขียนบนรูปนี้ null = อ่านไม่ได้ */
+  totalSatang: number | null;
+  lines: Array<{
+    ingredientId: string | null; categoryId: string | null; name: string; rawName: string;
+    qty: string; unit: string; packSize: string; size: string; sizeUnit: string; amount: string;
+    /** ตัวเลขไม่ตรง หรือจับคู่จากชื่อคล้าย ต้องให้คนกดยืนยัน */
+    check: boolean;
+  }>;
 }
 
 export interface NativeMusicTrack { videoId: string; title: string; source: 'base' | 'request' }

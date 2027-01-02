@@ -3,7 +3,7 @@
  * การจดทำโดย trigger ในฐานข้อมูลเท่านั้น โค้ดฝั่งเว็บอ่านรายงานและตั้งสวิตช์/ฝั่ง
  */
 import { createSupabaseServerClient } from "@/server/integrations/supabase/server";
-import { isStockSide, type StockSide, type UsageReport, type UsageStation, type UsageStatus } from "./usage";
+import { isStockSide, isUsageMode, type OwnUseReport, type StockSide, type UsageMode, type UsageReport, type UsageStation, type UsageStatus, type WasteReport } from "./usage";
 
 // ตาราง/RPC ใหม่ยังไม่อยู่ใน database.types (แบบเดียวกับ inventory/repository.ts)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -16,6 +16,7 @@ const num = (value: unknown): number => (typeof value === "number" ? value : Num
 function usageErrorMessage(raw: string | undefined | null): string {
   const message = raw ?? "";
   if (message.includes("only owner/admin")) return "เปิด/ปิดได้เฉพาะเจ้าของหรือแอดมิน";
+  if (message.includes("requires inventory")) return "เปิดคลังวัตถุดิบของสาขานี้ก่อน จึงจะตัดยอดจากการขายได้";
   if (message.includes("stockManagement")) return "แพ็กเกจปัจจุบันยังไม่รวมระบบสต็อก";
   return "ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง";
 }
@@ -25,7 +26,7 @@ export async function loadUsageSetup(storeId: string): Promise<
 > {
   const db: LooseClient = await createSupabaseServerClient();
   const [storeRes, stationRes, productRes, passRes] = await Promise.all([
-    db.from("stores").select("recipe_stock_mode, recipe_usage_started_at, recipe_usage_ended_at").eq("id", storeId).maybeSingle(),
+    db.from("stores").select("recipe_stock_mode, recipe_usage_started_at, recipe_usage_ended_at, recipe_deduct_started_at, inventory_enabled").eq("id", storeId).maybeSingle(),
     db.from("kitchen_stations").select("id, name, stock_side").eq("store_id", storeId).eq("is_active", true).order("sort_order").order("name"),
     db.from("products").select("id, kitchen_station_id").eq("store_id", storeId).eq("is_active", true).eq("sourcing_mode", "made").limit(2000),
     db.from("prepaid_pass_plans").select("sale_product_id").eq("store_id", storeId).limit(500),
@@ -38,7 +39,10 @@ export async function loadUsageSetup(storeId: string): Promise<
   return {
     data: {
       status: {
-        enabled: storeRes.data.recipe_stock_mode === "record",
+        enabled: storeRes.data.recipe_stock_mode !== "off",
+        mode: isUsageMode(storeRes.data.recipe_stock_mode) ? storeRes.data.recipe_stock_mode : "off",
+        inventoryEnabled: storeRes.data.inventory_enabled === true,
+        deductStartedAt: storeRes.data.recipe_deduct_started_at ?? null,
         startedAt: storeRes.data.recipe_usage_started_at ?? null,
         endedAt: storeRes.data.recipe_usage_ended_at ?? null,
       },
@@ -99,9 +103,23 @@ export async function loadUsageReport(storeId: string, window: { from: string; t
   /* eslint-enable @typescript-eslint/no-explicit-any */
 }
 
-export async function setUsageRecording(storeId: string, enabled: boolean): Promise<{ error: string | null }> {
+/** ของเสียเป็นบาท — ฐานข้อมูลตรวจว่าเป็นผู้จัดการขึ้นไป */
+export async function loadWasteReport(storeId: string, window: { from: string; to: string }): Promise<Result<WasteReport>> {
   const db: LooseClient = await createSupabaseServerClient();
-  const { error } = await db.rpc("recipe_usage_set_mode", { p_store_id: storeId, p_mode: enabled ? "record" : "off" });
+  const { data, error } = await db.rpc("ingredient_waste_report", { p_store_id: storeId, p_from: window.from, p_to: window.to });
+  return error || !data ? { data: null, error: usageErrorMessage(error?.message) } : { data: data as WasteReport, error: null };
+}
+
+/** ใครใช้เองเท่าไร — ฐานข้อมูลตรวจว่าเป็นเจ้าของหรือแอดมิน */
+export async function loadOwnUseReport(storeId: string, window: { from: string; to: string }): Promise<Result<OwnUseReport>> {
+  const db: LooseClient = await createSupabaseServerClient();
+  const { data, error } = await db.rpc("ingredient_own_use_report", { p_store_id: storeId, p_from: window.from, p_to: window.to });
+  return error || !data ? { data: null, error: usageErrorMessage(error?.message) } : { data: data as OwnUseReport, error: null };
+}
+
+export async function setUsageMode(storeId: string, mode: UsageMode): Promise<{ error: string | null }> {
+  const db: LooseClient = await createSupabaseServerClient();
+  const { error } = await db.rpc("recipe_usage_set_mode", { p_store_id: storeId, p_mode: mode });
   return { error: error ? usageErrorMessage(error.message) : null };
 }
 

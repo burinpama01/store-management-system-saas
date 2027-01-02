@@ -1,8 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { setStationSide, setUsageRecording } from "@/modules/costing/usage-repository";
-import { isStockSide, type StockSide } from "@/modules/costing/usage";
+import { setStationSide, setUsageMode } from "@/modules/costing/usage-repository";
+import { isStockSide, isUsageMode, type StockSide, type UsageMode } from "@/modules/costing/usage";
 import { getInventoryAccess } from "@/modules/inventory/access";
 import { logSystemEvent } from "@/modules/system/event-log";
 
@@ -32,22 +32,31 @@ async function logUsage(input: {
   }).catch(() => undefined);
 }
 
-export async function setUsageRecordingAction(enabled: boolean): Promise<ActionResult> {
+const MODE_MESSAGE: Record<UsageMode, string> = {
+  off: "หยุดจดการใช้วัตถุดิบ",
+  record: "จดการใช้วัตถุดิบโดยไม่ตัดยอด",
+  deduct: "เปิดตัดยอดคลังจากการขาย",
+};
+
+export async function setUsageModeAction(mode: UsageMode): Promise<ActionResult> {
   const { user, ctx, decision } = await getInventoryAccess();
   if (!decision.allowed) return { error: decision.message };
   if (!decision.canToggle) return { error: "เปิด/ปิดได้เฉพาะเจ้าของหรือแอดมิน" };
-  const next = enabled === true;
-  const { error } = await setUsageRecording(ctx.storeId, next);
+  if (!isUsageMode(mode)) return { error: "ข้อมูลไม่ถูกต้อง" };
+  const { error } = await setUsageMode(ctx.storeId, mode);
   await logUsage({
-    action: "setRecording",
+    action: "setUsageMode",
     error,
-    message: next ? "เริ่มจดการใช้วัตถุดิบ" : "หยุดจดการใช้วัตถุดิบ",
+    message: MODE_MESSAGE[mode],
     organizationId: ctx.organizationId,
     storeId: ctx.storeId,
     actorUserId: user.id,
-    context: { enabled: next },
+    context: { mode },
   });
-  if (!error) revalidatePath("/costing/usage");
+  if (!error) {
+    revalidatePath("/costing/usage");
+    revalidatePath("/costing/menu");
+  }
   return { error };
 }
 

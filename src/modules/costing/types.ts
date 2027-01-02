@@ -25,6 +25,10 @@ export interface Ingredient {
   isActive: boolean;
   /** หมวดสำหรับจัดกลุ่ม/กรอง (null = ยังไม่ระบุ) */
   category: string | null;
+  /** ต้นทุนเฉลี่ยของของที่เหลือ (บาท/หน่วยใช้) เฉพาะสาขาที่ตัดยอดจากการขายแล้ว · null = คิดจากราคาซื้อล่าสุด */
+  avgUnitCost?: number | null;
+  /** ใช้แก้วส่วนตัวแล้วไม่ตัดของนี้ · null = ดูจากชื่อ (แก้ว ฝา หลอด) */
+  ownCupSkip?: boolean | null;
 }
 
 export interface IngredientInput {
@@ -36,6 +40,7 @@ export interface IngredientInput {
   usagePerPurchase: number;
   purchasePrice: number;
   yieldPct: number;
+  ownCupSkip?: boolean | null;
 }
 
 export interface RecipeLine {

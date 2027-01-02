@@ -94,6 +94,17 @@ describe("ข้อความเตือน", () => {
     expect(text.message).toContain("ซื้อใกล้ร้านเสริม 2 แถว (แปะสติกเกอร์)");
   });
 
+  it("แก้วสุดท้าย: บอกเมนูที่เพิ่งขาย ของที่ไม่พอ แบบอื่นที่ยังทำได้ และเมนูอื่นที่กระทบ", () => {
+    const beans = { purchaseUnit: "ถุง", usageUnit: "กรัม", usagePerPurchase: 500, name: "เมล็ดกาแฟเข้ม" };
+    const lastCup = { name: "อเมริกาโน่", variant: "เย็น", options: ["คั่วเข้ม"], others: [{ variant: "เย็น", options: ["คั่วกลาง"], cups: 20 }] };
+    const one = (over: object) => stockNoticeText({ kind: "alert", payload: { items: [{ ...item(beans), isNew: true, low: "out", level: 0, lastCup, menus: ["อเมริกาโน่", "ลาเต้"], ...over }] } });
+    expect(one({}).title).toBe("วัตถุดิบหมด");
+    expect(one({}).message).toBe("อเมริกาโน่ เย็น คั่วเข้ม ขายที่สุดท้ายไปแล้ว · เมล็ดกาแฟเข้ม หมดแล้ว · คั่วกลางยังทำได้ 20 ที่ · กระทบเมนูอื่น ลาเต้");
+    expect(one({ level: 12, menus: ["อเมริกาโน่"], lastCup: { ...lastCup, others: [] } }).message).toBe("อเมริกาโน่ เย็น คั่วเข้ม ขายที่สุดท้ายไปแล้ว · เมล็ดกาแฟเข้ม เหลือ 12 กรัม ไม่พอทำเพิ่ม");
+    // นับแล้วหมด ไม่ได้มาจากการขาย: บอกเมนูที่ทำไม่ได้ ไม่เกินสามชื่อ
+    expect(one({ lastCup: null, menus: ["ก", "ข", "ค", "ง", "จ"] }).message).toBe("เมล็ดกาแฟเข้ม หมดแล้ว · กระทบ ก, ข, ค และอีก 2 เมนู");
+  });
+
   it("ยอดติดลบแสดงเป็น 0 ไม่ใช่เลขลบ", () => {
     expect(stockNoticeText({ kind: "alert", payload: { items: [item({ level: -20 })] } }).message).toContain("เหลือ 0");
   });
@@ -124,6 +135,13 @@ describe("สรุปเช้า", () => {
       "- ฝาโดม 20 แถว เลยกำหนด 2 วัน",
       "- แก้วสกรีน 20 แถว ถึง 9 ม.ค.",
     ]);
+  });
+
+  it("มีของใช้เองเมื่อวาน: อยู่บรรทัดแรก · ไม่มีก็ไม่เอ่ยถึง", () => {
+    const text = (ownUse: { count: number; cost: number } | null) => stockNoticeText({ kind: "summary", payload: { items: [item()], ownUse } }).message.split("\n")[0];
+    expect(text({ count: 3, cost: 42.5 })).toBe("ใช้เองเมื่อวาน 3 รายการ ต้นทุน 42.5 บาท");
+    expect(text({ count: 0, cost: 0 })).toBe("สั่งร้านส่ง (1)");
+    expect(text(null)).toBe("สั่งร้านส่ง (1)");
   });
 
   it("รายการเยอะ: ไม่เกินที่ตัวส่งรับได้ และบอกว่ายังเหลืออีกกี่รายการ", () => {

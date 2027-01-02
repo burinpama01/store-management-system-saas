@@ -1,6 +1,6 @@
 /**
- * การใช้วัตถุดิบตามสูตร (pure) — Plan/Recipe Stock Deduction Plan v4.html ระยะ 0–1
- * จดอย่างเดียว ไม่ตัดยอดคลัง
+ * การใช้วัตถุดิบตามสูตร (pure) — Plan/Recipe Stock Deduction Plan v4.html
+ * record = จดอย่างเดียว · deduct = จดและตัดยอดคลัง
  */
 import type { Ingredient, ProductCostSetting, RecipeLine } from "./types";
 
@@ -14,8 +14,18 @@ export function isStockSide(value: unknown): value is StockSide {
   return value === "bar" || value === "kitchen";
 }
 
+export const USAGE_MODES = ["off", "record", "deduct"] as const;
+export type UsageMode = (typeof USAGE_MODES)[number];
+export const isUsageMode = (value: unknown): value is UsageMode => USAGE_MODES.includes(value as UsageMode);
+
 export interface UsageStatus {
+  /** กำลังจดอยู่ (record หรือ deduct) */
   enabled: boolean;
+  mode: UsageMode;
+  /** เปิดคลังแล้ว — ต้องเปิดก่อนจึงตัดยอดได้ */
+  inventoryEnabled: boolean;
+  /** เริ่มตัดยอดครั้งล่าสุด */
+  deductStartedAt: string | null;
   startedAt: string | null;
   endedAt: string | null;
 }
@@ -52,6 +62,68 @@ export interface UsageIngredientRow {
   wastePaid: number;
 }
 
+/** ของเสียเป็นบาท แยกตามสาเหตุ (ผู้จัดการขึ้นไป) */
+export interface WasteReport {
+  ownOwner: { count: number; cost: number };
+  ownStaff: { count: number; cost: number };
+  /** ขาดตอนนับ คนนับเลือกว่าใช้เองแต่ลืมบันทึก */
+  ownForgotten: number;
+  cancelledMade: number;
+  cancelledPaid: number;
+  countWaste: number;
+  shortUnknown: number;
+  /** ขาดเพราะบิลซื้อยังไม่ลง ไม่ใช่ของเสีย */
+  billPending: number;
+  /** เคยเปิดตัดยอดแล้ว จึงแยกของขาดจากของที่ขายได้ */
+  deducting: boolean;
+  /** ใช้เองต่อวัตถุดิบ (หน่วยใช้) ไว้เทียบกับของจริง */
+  ownQty: Record<string, number>;
+  shortTop: Array<{ name: string; unit: string; qty: number; cost: number }>;
+}
+
+/** บรรทัดในรายงาน · รวม = ทุกบรรทัดบวกกัน นับต้นทุนครั้งเดียว */
+export function wasteLines(report: WasteReport): { lines: Array<{ key: string; label: string; hint: string | null; cost: number }>; total: number } {
+  const lines = [
+    { key: "ownStaff", label: "ใช้เอง พนักงาน", hint: report.ownStaff.count > 0 ? `${formatUsageQty(report.ownStaff.count)} รายการ` : null, cost: report.ownStaff.cost },
+    { key: "ownOwner", label: "ใช้เอง เจ้าของ", hint: report.ownOwner.count > 0 ? `${formatUsageQty(report.ownOwner.count)} รายการ` : null, cost: report.ownOwner.cost },
+    ...(report.ownForgotten > 0 ? [{ key: "ownForgotten", label: "ใช้เอง ไม่ระบุชื่อ", hint: "เลือกสาเหตุตอนนับ", cost: report.ownForgotten }] : []),
+    { key: "cancelledMade", label: "ทำแล้วยกเลิก", hint: null, cost: report.cancelledMade },
+    ...(report.cancelledPaid > 0 ? [{ key: "cancelledPaid", label: "จ่ายแล้วยกเลิก", hint: "ไม่รู้ว่าทำไปแล้วหรือยัง", cost: report.cancelledPaid }] : []),
+    ...(report.countWaste > 0 ? [{ key: "countWaste", label: "ของเสียที่พบตอนนับ", hint: null, cost: report.countWaste }] : []),
+    { key: "shortUnknown", label: "ขาดตอนนับ ไม่ทราบสาเหตุ", hint: report.deducting ? null : "เริ่มคิดเมื่อเปิดตัดยอดจากการขาย", cost: report.shortUnknown },
+  ];
+  return { lines, total: Math.round(lines.reduce((sum, line) => sum + line.cost, 0) * 100) / 100 };
+}
+
+/** ใครใช้เองเท่าไร (เจ้าของ/แอดมินเท่านั้น) */
+export interface OwnUseReport {
+  people: Array<{
+    userId: string;
+    name: string;
+    kind: "owner" | "staff";
+    menus: number;
+    picks: number;
+    cost: number;
+    top: { name: string; options: string[]; qty: number; unit: string; kind: "menu" | "ingredient" } | null;
+  }>;
+  forgotten: number;
+  entries: Array<{
+    id: string;
+    userId: string;
+    kind: "menu" | "ingredient";
+    name: string;
+    options: string[];
+    quantity: number;
+    unit: string;
+    ownCup: boolean;
+    hasRecipe: boolean;
+    cost: number;
+    note: string | null;
+    createdAt: string;
+    createdBy: string;
+  }>;
+}
+
 export interface UsageReport {
   ingredients: UsageIngredientRow[];
   soldItems: number;
@@ -73,31 +145,56 @@ export interface UsageReport {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** วันที่จดครบแล้ว (เต็ม 24 ชม.) นับจากตอนเปิดสวิตช์ */
-export function usageDaysDone(status: UsageStatus, now: Date): number {
+export function usageDaysDone(status: Pick<UsageStatus, "enabled" | "startedAt" | "endedAt">, now: Date): number {
   if (!status.startedAt) return 0;
   const end = status.enabled || !status.endedAt ? now.getTime() : Date.parse(status.endedAt);
   return Math.max(0, Math.floor((end - Date.parse(status.startedAt)) / DAY_MS));
 }
 
-export type UsageRange = "today" | "7d" | "all";
+export type UsageRange = "today" | "7d" | "month" | "all" | "custom";
 
 export function parseUsageRange(value: unknown): UsageRange {
-  return value === "today" || value === "7d" ? value : "all";
+  return value === "today" || value === "7d" || value === "month" || value === "custom" ? value : "all";
 }
 
-/** ช่วงเวลาของรายงาน — ไม่ย้อนก่อนวันเปิดสวิตช์ (บิลก่อนหน้านั้นไม่ได้จด จะกลายเป็น "ตกหล่น" ปลอม) */
-export function usageReportWindow(
+export interface UsageRangeBounds {
+  todayStart: string;
+  monthStart: string;
+  /** เลือกวันเอง: ต้นวันแรก ถึงต้นวันถัดจากวันสุดท้าย */
+  custom: { from: string; toExclusive: string } | null;
+}
+
+/** ช่วงเวลาที่เลือก · ตั้งแต่เริ่มจด = เริ่มเมื่อเปิดสวิตช์ · null = ยังไม่มีอะไรให้ดู */
+export function reportWindow(
   range: UsageRange,
-  status: UsageStatus,
-  todayStart: string,
+  status: Pick<UsageStatus, "startedAt">,
+  bounds: UsageRangeBounds,
   now: Date,
 ): { from: string; to: string } | null {
-  if (!status.startedAt) return null;
-  const started = Date.parse(status.startedAt);
-  const today = Date.parse(todayStart);
-  const wanted = range === "today" ? today : range === "7d" ? today - 6 * DAY_MS : started;
-  const to = status.enabled || !status.endedAt ? now.getTime() : Date.parse(status.endedAt);
-  const from = Math.max(wanted, started);
+  const today = Date.parse(bounds.todayStart);
+  const started = status.startedAt ? Date.parse(status.startedAt) : NaN;
+  const from =
+    range === "today"
+      ? today
+      : range === "7d"
+        ? today - 6 * DAY_MS
+        : range === "month"
+          ? Date.parse(bounds.monthStart)
+          : range === "custom" && bounds.custom
+            ? Date.parse(bounds.custom.from)
+            : started;
+  const to = range === "custom" && bounds.custom ? Math.min(now.getTime(), Date.parse(bounds.custom.toExclusive)) : now.getTime();
+  return from < to ? { from: new Date(from).toISOString(), to: new Date(to).toISOString() } : null;
+}
+
+/** ตัดช่วงให้อยู่ในช่วงที่จดจริง (บิลก่อนเปิดสวิตช์ไม่ได้จด จะกลายเป็น "ตกหล่น" ปลอม) */
+export function clampToRecording(
+  window: { from: string; to: string } | null,
+  status: Pick<UsageStatus, "enabled" | "startedAt" | "endedAt">,
+): { from: string; to: string } | null {
+  if (!window || !status.startedAt) return null;
+  const from = Math.max(Date.parse(window.from), Date.parse(status.startedAt));
+  const to = status.enabled || !status.endedAt ? Date.parse(window.to) : Math.min(Date.parse(window.to), Date.parse(status.endedAt));
   return from < to ? { from: new Date(from).toISOString(), to: new Date(to).toISOString() } : null;
 }
 

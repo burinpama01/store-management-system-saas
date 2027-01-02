@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { logSystemEvent } from '@/modules/system/event-log';
 import { createSupabaseServerClient, createSupabaseServiceClient } from '@/server/integrations/supabase/server';
-import type { NativeCountEntry, NativePendingCount, NativeStock, NativeStockBadge, NativeStockItem } from './stock-contracts';
+import type { NativeCountEntry, NativeCountReason, NativePendingCount, NativeStock, NativeStockBadge, NativeStockItem } from './stock-contracts';
 
 /**
  * สต็อกวัตถุดิบและการตรวจนับในแอป POS
@@ -26,7 +26,9 @@ export const canOpenStock = (scope: Pick<NativeStockScope, 'can'>) => scope.can(
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const qty = z.number().finite().min(0).max(9_999_999_999);
 const note = z.string().trim().max(200);
-const countSchema = z.object({ requestId: z.string().uuid(), ingredientId: uuid, side: z.enum(['bar', 'kitchen', 'all']), qty, note }).strict();
+/** เหตุที่ยอดขาด — ใช้แยกของเสียในรายงาน (แอปรุ่นเก่าไม่ส่ง) */
+const reason = z.enum(['own_use', 'waste', 'bill', 'unknown']);
+const countSchema = z.object({ requestId: z.string().uuid(), ingredientId: uuid, side: z.enum(['bar', 'kitchen', 'all']), qty, note, reason: reason.optional() }).strict();
 const decideSchema = z.object({
   decision: z.enum(['approve', 'reject']),
   counts: z.array(z.object({ countId: uuid, expectedQty: qty }).strict()).min(1).max(200),
@@ -54,6 +56,14 @@ const ERRORS: Array<[string, string, number]> = [
   ['count_changed', 'มีคนแก้ยอดนับหลังจากที่เปิดดู กดรีเฟรชแล้วตรวจใหม่', 409],
   ['count_self_approval', 'อนุมัติผลนับของตัวเองไม่ได้ ให้เจ้าของหรือผู้จัดการอีกคนตรวจ', 403],
   ['count_invalid', 'ข้อมูลที่ส่งไม่ถูกต้อง', 400],
+  ['own_use_off', 'สาขานี้ยังไม่ได้เปิดบันทึกการใช้วัตถุดิบ — เจ้าของหรือแอดมินเปิดได้บนเว็บ', 409],
+  ['own_use_no_person', 'เลือกชื่อคนกินหรือคนใช้ก่อน', 400],
+  ['own_use_invalid_qty', 'จำนวนไม่ถูกต้อง', 400],
+  ['own_use_item_not_found', 'ไม่พบรายการนี้ในสาขา กดรีเฟรชแล้วลองใหม่', 404],
+  ['own_use_not_made', 'มีสินค้าที่ไม่ได้ทำเอง เช่น เครื่องดื่มขวดหรือของฝากขาย บันทึกใช้เองได้เฉพาะเมนูที่ร้านทำ', 409],
+  ['own_use_not_found', 'ไม่พบรายการใช้เองนี้ หรือเป็นของคนอื่น', 404],
+  ['own_use_too_old', 'ยกเลิกได้เฉพาะรายการของวันนี้ ให้ผู้จัดการยกเลิกแทน', 409],
+  ['own_use_invalid', 'ข้อมูลที่ส่งไม่ถูกต้อง', 400],
 ];
 /** ไม่ส่งข้อความ SQL ดิบขึ้นจอ */
 export function stockError(raw: string | null | undefined): Result {
@@ -64,13 +74,13 @@ export function stockError(raw: string | null | undefined): Result {
 // RPC ใหม่ยังไม่อยู่ใน database.types (แบบเดียวกับ inventory/repository.ts)
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type LooseClient = any;
-async function rpc<T>(name: string, args: Record<string, unknown>): Promise<{ data: T; error: null } | { data: null; error: string }> {
+export async function rpc<T>(name: string, args: Record<string, unknown>): Promise<{ data: T; error: null } | { data: null; error: string }> {
   const db: LooseClient = await createSupabaseServerClient();
   const { data, error } = await db.rpc(name, args);
   return error ? { data: null, error: String(error.message ?? 'unknown') } : { data: data as T, error: null };
 }
 
-type RawEntry = { side: NativeCountEntry['side']; qty: number; note: string | null; countedBy: string; countedAt: string };
+type RawEntry = { side: NativeCountEntry['side']; qty: number; note: string | null; reason?: NativeCountReason | null; countedBy: string; countedAt: string };
 type RawSheet = Omit<NativeStock, 'items' | 'pending'> & {
   items: Array<Omit<NativeStockItem, 'entries'> & { entries: RawEntry[] }>;
   pending: Array<Omit<NativePendingCount, 'entries'> & { entries: RawEntry[] }>;
@@ -122,7 +132,12 @@ export async function nativeStock(operation: string, body: unknown, scope: Nativ
         await log(scope, 'stockCount', 'บันทึกยอดนับไม่สำเร็จ', { ingredientId: input.ingredientId, side: input.side, error: saved.error }, 'warn');
         return stockError(saved.error);
       }
-      if (!saved.data.repeated) await log(scope, 'stockCount', 'บันทึกยอดนับวัตถุดิบจากแอป', { ingredientId: input.ingredientId, side: input.side, qty: input.qty, status: saved.data.status });
+      // เหตุผลเป็นข้อมูลเสริมของรายงาน: บันทึกไม่ได้ก็ยังถือว่านับแล้ว
+      if (input.reason) {
+        const marked = await rpc<boolean>('ingredient_count_set_reason', { p_store_id: scope.storeId, p_ingredient_id: input.ingredientId, p_request_id: input.requestId, p_reason: input.reason });
+        if (marked.error !== null) await log(scope, 'stockCountReason', 'บันทึกเหตุที่ของขาดไม่สำเร็จ', { ingredientId: input.ingredientId, error: marked.error }, 'warn');
+      }
+      if (!saved.data.repeated) await log(scope, 'stockCount', 'บันทึกยอดนับวัตถุดิบจากแอป', { ingredientId: input.ingredientId, side: input.side, qty: input.qty, status: saved.data.status, ...(input.reason ? { reason: input.reason } : {}) });
       return ok({ status: saved.data.status });
     }
     case 'stock-decide': {

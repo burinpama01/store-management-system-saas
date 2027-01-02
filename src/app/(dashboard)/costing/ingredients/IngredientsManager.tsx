@@ -15,6 +15,8 @@ interface Draft {
   usagePerPurchase: string;
   purchasePrice: string;
   yieldPct: string;
+  /** auto = ดูจากชื่อ (แก้ว ฝา หลอด) */
+  ownCup: "auto" | "skip" | "use";
 }
 
 type StatusFilter = "all" | "no_price" | "unused" | "used";
@@ -54,6 +56,7 @@ const EMPTY: Draft = {
   usagePerPurchase: "1000",
   purchasePrice: "",
   yieldPct: "100",
+  ownCup: "auto",
 };
 
 function toDraft(i: Ingredient): Draft {
@@ -66,6 +69,7 @@ function toDraft(i: Ingredient): Draft {
     usagePerPurchase: String(i.usagePerPurchase),
     purchasePrice: String(i.purchasePrice),
     yieldPct: String(i.yieldPct),
+    ownCup: i.ownCupSkip == null ? "auto" : i.ownCupSkip ? "skip" : "use",
   };
 }
 
@@ -187,6 +191,7 @@ export function IngredientsManager({
         usagePerPurchase: Number(draft.usagePerPurchase),
         purchasePrice: Number(draft.purchasePrice),
         yieldPct: Number(draft.yieldPct),
+        ownCupSkip: draft.ownCup === "auto" ? null : draft.ownCup === "skip",
       });
       if (result.error) {
         setMessage({ tone: "error", text: result.error });
@@ -287,6 +292,14 @@ export function IngredientsManager({
             <label className="space-y-1 text-sm">
               <span className="text-[var(--muted)]">ใช้ได้จริง (%) — หักส่วนที่ตัดทิ้ง</span>
               <input className={inputClass} inputMode="decimal" value={draft.yieldPct} onChange={(e) => setDraft({ ...draft, yieldPct: e.target.value })} placeholder="80" />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="text-[var(--muted)]">ตอนพนักงานใช้แก้วส่วนตัว</span>
+              <select className={inputClass} value={draft.ownCup} onChange={(e) => setDraft({ ...draft, ownCup: e.target.value as Draft["ownCup"] })}>
+                <option value="auto">ดูจากชื่อ (แก้ว ฝา หลอด ไม่ตัด)</option>
+                <option value="skip">ไม่ตัดของนี้</option>
+                <option value="use">ตัดของนี้ตามสูตร</option>
+              </select>
             </label>
           </div>
           <p className="rounded-lg bg-[var(--surface-muted)] px-3 py-2 text-sm text-[var(--ink)]">

@@ -1,20 +1,25 @@
 import { z } from 'zod';
 import { createTransactionAction, decideFinanceBackdateAction } from '@/app/(dashboard)/accounting/actions';
-import { postPurchaseBillAction, uploadPurchaseImageAction } from '@/app/(dashboard)/costing/purchase-actions';
+import { postPurchaseBillAction, scanPurchaseBillAction, uploadPurchaseImageAction } from '@/app/(dashboard)/costing/purchase-actions';
 import { getTransaction, listAccountingCategories, listTransactions } from '@/modules/accounting/repository';
 import { isRentExpense, RENT_EXPENSE_DENIED } from '@/modules/accounting/rent';
 import { countTransactionImages, getTransactionImageUrls, saveTransactionImage } from '@/modules/accounting/transaction-images';
 import { canApproveFinanceBackdate } from '@/modules/accounting/backdate-policy';
 import { listFinanceBackdates } from '@/modules/accounting/backdate-requests';
+import { isAiEnabled } from '@/modules/ai/gateway';
 import { getStoreLocalDate } from '@/modules/attendance/date';
+import { getOrganizationBillingState } from '@/modules/billing/billing-service';
+import { canUseFeature, DEFAULT_BILLING_STATE } from '@/modules/billing/types';
 import { canViewRent } from '@/modules/costing/access-policy';
 import { getPurchaseSubmitAccess } from '@/modules/purchasing/access';
+import { lineIngredientId, linesFromScan, scanSummary } from '@/modules/purchasing/bill-draft';
+import { buildBillMemory, knownSizes } from '@/modules/purchasing/bill-match';
 import { listSubmitOptions } from '@/modules/purchasing/repository';
 import { INGREDIENT_EXPENSE_CATEGORIES } from '@/modules/purchasing/types';
 import { getStore } from '@/modules/stores/repository';
 import { logSystemEvent } from '@/modules/system/event-log';
 import { satang } from './catalog';
-import type { NativeFinance, NativeFinanceBillOptions } from './parity-contracts';
+import type { NativeBillScan, NativeFinance, NativeFinanceBillOptions } from './parity-contracts';
 
 /**
  * รายรับรายจ่ายในแอป POS — กติกา สิทธิ์ และการตัดเงินสดใช้ action เดิมของ /accounting และ /purchase-bills
@@ -34,6 +39,7 @@ export const FINANCE_ROUTES = {
   'finance-photos': 'POST',
   'finance-bill-options': 'GET',
   'finance-bill-photo': 'POST',
+  'finance-bill-scan': 'POST',
   'finance-bill': 'POST',
 } as const;
 /** รูปส่งเป็น base64 ใน JSON (ใต้เพดาน 4.5MB ของ Vercel) */
@@ -72,12 +78,23 @@ const billSchema = z.object({
     amountSatang: z.number().int().min(0).max(1_000_000_000),
   }).strict()).min(1).max(50),
   confirmedWarnings: z.array(z.string().max(500)).max(50),
+  // แอปรุ่นเก่าไม่ส่งสามช่องนี้
+  discountSatang: z.number().int().min(0).max(1_000_000_000).default(0),
+  vatSatang: z.number().int().min(0).max(1_000_000_000).default(0),
+  source: z.enum(['manual', 'ai']).default('manual'),
 }).strict();
 
 const RECENT_DAYS = 7;
 const RECENT_LIMIT = 30;
 const isIngredientCategory = (name: string) => INGREDIENT_EXPENSE_CATEGORIES.includes(name.trim());
 const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
+/** ข้อความตัวเลขจาก AI → ข้อความสตางค์ที่ช่องกรอกของแอปใช้ */
+const amountText = (value: string) => (value.trim() && Number.isFinite(Number(value)) ? String(Math.round(Number(value) * 100) / 100) : '');
+/** ให้ AI อ่านรูปบิลได้ไหม: เงื่อนไขเดียวกับ scanPurchaseBillAction (แอปใช้ซ่อนปุ่ม เซิร์ฟเวอร์ยังตรวจซ้ำตอนอ่าน) */
+async function canScanBill(organizationId: string): Promise<boolean> {
+  const billing = (await getOrganizationBillingState(organizationId).catch(() => null)) ?? DEFAULT_BILLING_STATE;
+  return canUseFeature(billing, 'aiVision') && isAiEnabled();
+}
 const daysBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
 async function log(scope: NativeFinanceScope, action: string, message: string, context: Record<string, unknown>, level: 'info' | 'warn' = 'info') {
@@ -187,17 +204,57 @@ export async function nativeFinance(operation: string, body: unknown, scope: Nat
     case 'finance-bill-options': {
       const { decision } = await getPurchaseSubmitAccess();
       if (!decision.allowed) return fail(decision.message, 403);
-      const [options, categories] = await Promise.all([listSubmitOptions(scope.storeId), listAccountingCategories(scope.storeId)]);
+      const [options, categories, canScan] = await Promise.all([listSubmitOptions(scope.storeId), listAccountingCategories(scope.storeId), canScanBill(scope.organizationId)]);
       if (options.error !== null || categories.error) return fail('โหลดรายชื่อวัตถุดิบไม่สำเร็จ', 502);
       return ok({
         stockOn: decision.stockOn,
         photoOverSatang: decision.expenseMode ? 10_000 : null,
         // ชื่อกับหน่วยเท่านั้น ไม่ส่งราคาทุนให้พนักงาน
-        ingredients: options.data.ingredients.map((i) => ({ id: i.id, name: i.name, unit: i.purchaseUnit })),
+        ingredients: options.data.ingredients.map((i) => ({ id: i.id, name: i.name, unit: i.purchaseUnit, usageUnit: i.usageUnit, usagePerPurchase: i.usagePerPurchase, sizes: knownSizes(options.data.remembered, i.id) })),
         categories: (categories.data ?? [])
           .filter((c) => c.type === 'expense' && !isIngredientCategory(c.name) && (showRent || !isRentExpense({ type: c.type, categoryName: c.name, costType: c.costType })))
           .map((c) => ({ id: c.id, name: c.name })),
+        canScan,
       } satisfies NativeFinanceBillOptions);
+    }
+
+    case 'finance-bill-scan': {
+      const parsed = z.object({ imageId: uuid }).strict().safeParse(body);
+      if (!parsed.success) return fail('ข้อมูลรูปไม่ถูกต้อง');
+      // ด่านสิทธิ์ แพ็กเกจ โควตา และเจ้าของรูปอยู่ใน action เดียวกับเว็บ
+      const result = await scanPurchaseBillAction(parsed.data.imageId);
+      if (result.error || !result.draft) return fail(result.error ?? 'AI อ่านบิลไม่สำเร็จ กรอกบิลเองได้ตามปกติ', 409);
+      const draft = result.draft;
+      const [options, categories] = await Promise.all([listSubmitOptions(scope.storeId), listAccountingCategories(scope.storeId)]);
+      if (options.error !== null || categories.error) return fail('โหลดรายชื่อวัตถุดิบไม่สำเร็จ', 502);
+      const ingredients = new Map(options.data.ingredients.map((i) => [i.id, i]));
+      // ค่าเช่าเป็นเรื่องของเจ้าของ: จับคู่ได้ก็ไม่บอกพนักงาน
+      const categoryNames = new Map((categories.data ?? [])
+        .filter((c) => c.type === 'expense' && !isIngredientCategory(c.name) && (showRent || !isRentExpense({ type: c.type, categoryName: c.name, costType: c.costType })))
+        .map((c) => [c.id, c.name]));
+      const summary = scanSummary(draft);
+      return ok({
+        isBill: draft.isBill,
+        tone: draft.isBill ? summary.tone : 'error',
+        note: draft.isBill ? summary.text : `รูปนี้ไม่ใช่บิลซื้อ (${draft.notBillReason ?? 'ไม่พบยอดเงิน'}) รูปแนบไว้แล้ว กรอกเองได้`,
+        supplierName: draft.supplierLabel ?? '',
+        billNo: draft.billNo ?? '',
+        billDate: draft.billDate,
+        evidenceKind: draft.evidenceKind,
+        unpaid: draft.paymentHint === 'credit',
+        discountSatang: satang(draft.discount),
+        vatSatang: satang(draft.vatAmount),
+        totalSatang: draft.total === null ? null : satang(draft.total),
+        lines: linesFromScan(draft, ingredients, buildBillMemory(options.data.remembered)).map((line) => {
+          const ingredientId = lineIngredientId(line);
+          const categoryId = line.target.startsWith('c:') && categoryNames.has(line.target.slice(2)) ? line.target.slice(2) : null;
+          const name = ingredientId ? ingredients.get(ingredientId)?.name : categoryId ? categoryNames.get(categoryId) : undefined;
+          return {
+            ingredientId, categoryId, name: name ?? '', rawName: line.rawName, qty: line.qty, unit: line.billUnit, packSize: line.packSize,
+            size: line.size ?? '', sizeUnit: line.sizeUnit ?? '', amount: amountText(line.lineTotal), check: !!(line.issue || line.needsConfirm),
+          };
+        }),
+      } satisfies NativeBillScan);
     }
 
     case 'finance-bill-photo': {
@@ -229,11 +286,12 @@ export async function nativeFinance(operation: string, body: unknown, scope: Nat
         const lineTotal = line.amountSatang / 100;
         return { ingredientId: line.ingredientId, expenseCategoryId: line.categoryId, rawName: line.name, qty, unitLabel: null, unitPrice: qty > 0 ? round4(lineTotal / qty) : 0, lineTotal, billQty: line.qty, billUnit: line.unit || null, packSize };
       });
-      const total = bill.lines.reduce((sum, line) => sum + line.amountSatang, 0) / 100;
+      const total = (bill.lines.reduce((sum, line) => sum + line.amountSatang, 0) - bill.discountSatang + bill.vatSatang) / 100;
+      if (total < 0) return fail('ส่วนลดเกินยอดบิล');
       const result = await postPurchaseBillAction({
         supplierId: null, supplierName: bill.supplierName || null, billNo: bill.billNo || null, billDate: bill.billDate, evidenceKind: bill.evidenceKind,
-        discount: 0, vatAmount: 0, total, paymentStatus: bill.pay === 'unpaid' ? 'unpaid' : 'paid', paymentMethod: bill.pay === 'unpaid' ? null : bill.pay,
-        dueDate: null, note: bill.note || null, source: 'manual', imageIds: bill.imageIds, lines,
+        discount: bill.discountSatang / 100, vatAmount: bill.vatSatang / 100, total, paymentStatus: bill.pay === 'unpaid' ? 'unpaid' : 'paid', paymentMethod: bill.pay === 'unpaid' ? null : bill.pay,
+        dueDate: null, note: bill.note || null, source: bill.source, imageIds: bill.imageIds, lines,
       }, bill.confirmedWarnings);
       if (result.error) return fail(result.error, 409);
       if (result.warnings) return ok({ warnings: result.warnings });

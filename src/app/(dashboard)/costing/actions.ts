@@ -82,6 +82,7 @@ export async function saveIngredientAction(input: IngredientInput): Promise<Acti
   if (!finite(input.purchasePrice) || input.purchasePrice < 0 || input.purchasePrice > 10_000_000) return { error: "ราคาซื้อไม่ถูกต้อง" };
   if (!finite(input.yieldPct) || input.yieldPct <= 0 || input.yieldPct > 100) return { error: "ส่วนที่ใช้ได้จริงต้องอยู่ระหว่าง 1–100%" };
   if (input.id && !UUID_RE.test(input.id)) return { error: "ข้อมูลวัตถุดิบไม่ถูกต้อง" };
+  if (input.ownCupSkip != null && typeof input.ownCupSkip !== "boolean") return { error: "ข้อมูลวัตถุดิบไม่ถูกต้อง" };
 
   const scope = { organizationId: access.ctx.organizationId, storeId: access.ctx.storeId };
   const result = await saveIngredient(scope, { ...input, name, category: category || null }, access.user.id);

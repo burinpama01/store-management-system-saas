@@ -8,18 +8,21 @@ import type { InventoryItem, Supplier } from "@/modules/inventory/types";
 import { canApproveBill, needsApproval } from "@/modules/purchasing/access-policy";
 import {
   changeBillUnit,
+  changeSize,
   checkBillLines,
   chooseTarget,
   countRepeatedLines,
   emptyBillLine,
   isBlankLine,
+  lineIngredientId,
   linesFromScan,
   mergeScannedLines,
+  pickKnownSize,
   suggestLine,
   toPurchaseLine,
   type BillLineDraft,
 } from "@/modules/purchasing/bill-draft";
-import { buildBillMemory, type RememberedLine } from "@/modules/purchasing/bill-match";
+import { buildBillMemory, knownSizes, type RememberedLine } from "@/modules/purchasing/bill-match";
 import {
   BILL_STATUS_LABELS,
   EVIDENCE_KINDS,
@@ -462,7 +465,9 @@ export function PurchaseBillsManager({
                     line={l}
                     ingredient={ingId ? formIngredients.get(ingId) : undefined}
                     onUnitChange={(unit) => updateLine(i, (x) => changeBillUnit(x, unit, supplier, formIngredients, memory))}
-                    onPackChange={(packSize) => updateLine(i, (x) => ({ ...x, packSize }))}
+                    sizes={lineIngredientId(l) ? knownSizes(remembered, lineIngredientId(l) as string) : []}
+                    onSizeChange={(size, unit) => updateLine(i, (x) => changeSize(x, size, unit, formIngredients))}
+                    onPickSize={(known) => updateLine(i, (x) => pickKnownSize(x, known))}
                     onConfirm={() => updateLine(i, (x) => ({ ...x, needsConfirm: false }))}
                   />
                   {stockOn && item && preview && (

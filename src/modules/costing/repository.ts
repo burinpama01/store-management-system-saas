@@ -33,9 +33,27 @@ export interface CostingWorkspace {
 
 const num = (value: unknown): number => (typeof value === "number" ? value : Number(value ?? 0));
 
+/**
+ * ต้นทุนเฉลี่ยของของที่เหลือ — เฉพาะสาขาที่ตัดยอดจากการขายแล้ว (กติกาเดียวกับ SQL ingredient_cost_now)
+ * อ่านไม่ได้ = กลับไปใช้ราคาซื้อล่าสุด หน้าต้นทุนยังเปิดได้
+ */
+async function loadAverageCosts(storeId: string): Promise<Map<string, number>> {
+  // คอลัมน์ใหม่ยังไม่อยู่ใน database.types (แบบเดียวกับ inventory/repository.ts)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const db: any = await createSupabaseServerClient();
+  const store = await db.from("stores").select("recipe_stock_mode, inventory_enabled").eq("id", storeId).maybeSingle();
+  if (store.data?.recipe_stock_mode !== "deduct" || store.data.inventory_enabled !== true) return new Map();
+  const { data } = await db.from("ingredient_stock").select("ingredient_id, on_hand, avg_unit_cost").eq("store_id", storeId).limit(1000);
+  return new Map(
+    (data ?? [])
+      .filter((row: { on_hand: unknown; avg_unit_cost: unknown }) => num(row.on_hand) > 0 && num(row.avg_unit_cost) > 0)
+      .map((row: { ingredient_id: string; avg_unit_cost: unknown }) => [row.ingredient_id, num(row.avg_unit_cost)]),
+  );
+}
+
 export async function loadCostingWorkspace(storeId: string): Promise<{ data: CostingWorkspace | null; error: string | null }> {
   const supabase = await createSupabaseServerClient();
-  const [ingredientsRes, linesRes, productRes, templatesRes, settingsRes, channelRes] = await Promise.all([
+  const [ingredientsRes, linesRes, productRes, templatesRes, settingsRes, channelRes, averages] = await Promise.all([
     // เพดานกันข้อมูลโตไม่จำกัด (ร้านทั่วไปไม่ถึง) — C2 ทำหน้าแบ่งหน้าเมื่อจำเป็น
     supabase.from("ingredients").select("*").eq("store_id", storeId).order("name").limit(1000),
     supabase.from("recipe_lines").select("id, product_id, variant_id, modifier_option_id, ingredient_id, quantity, replaces_ingredient_id").eq("store_id", storeId).limit(5000),
@@ -44,6 +62,7 @@ export async function loadCostingWorkspace(storeId: string): Promise<{ data: Cos
     supabase.from("store_cost_settings").select("*").eq("store_id", storeId).maybeSingle(),
     // เลือกเฉพาะคอลัมน์ที่ต้องใช้ — ตารางนี้มี webhook_secret
     supabase.from("connect_channel_links").select("commission_rate, status").eq("store_id", storeId).eq("status", "active"),
+    loadAverageCosts(storeId),
   ]);
   const firstError = [ingredientsRes, linesRes, productRes, templatesRes, settingsRes].find((r) => r.error)?.error;
   if (firstError) return { data: null, error: mapError(firstError).userMessage };
@@ -63,6 +82,8 @@ export async function loadCostingWorkspace(storeId: string): Promise<{ data: Cos
         yieldPct: num(row.yield_pct),
         isActive: row.is_active,
         category: row.category ?? null,
+        avgUnitCost: averages.get(row.id) ?? null,
+        ownCupSkip: row.own_cup_skip ?? null,
       })),
       recipeLines: (linesRes.data ?? []).map((row) => ({
         id: row.id,
@@ -120,6 +141,8 @@ export async function saveIngredient(scope: StoreScope, input: IngredientInput, 
     usage_per_purchase: input.usagePerPurchase,
     purchase_price: input.purchasePrice,
     yield_pct: input.yieldPct,
+    // ไม่ส่งมา = ไม่แตะค่าเดิม
+    ...(input.ownCupSkip === undefined ? {} : { own_cup_skip: input.ownCupSkip }),
     updated_at: new Date().toISOString(),
   };
 
@@ -156,7 +179,7 @@ export async function deleteIngredient(storeId: string, ingredientId: string) {
   if (error) {
     // FK restrict จาก recipe_lines หรือสมุดคลัง ingredient_movements (ประวัติคลังต้องอยู่ครบ)
     if (error.code === "23503") {
-      if (String(error.message ?? "").includes("ingredient_usage")) {
+      if (/ingredient_usage|ingredient_own_use/.test(String(error.message ?? ""))) {
         return { error: "วัตถุดิบนี้มีประวัติการใช้ที่จดไว้ จึงลบไม่ได้ (ต้องเก็บไว้ตรวจย้อนหลัง)" };
       }
       return String(error.message ?? "").includes("ingredient_movements")

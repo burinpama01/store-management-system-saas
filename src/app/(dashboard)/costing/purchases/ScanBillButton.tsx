@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { scanSummary } from "@/modules/purchasing/bill-draft";
 import type { ScannedBillDraft } from "@/modules/purchasing/bill-scan";
 import { compressImage } from "@/shared/services/image";
 import { scanPurchaseBillAction, uploadPurchaseImageAction } from "../purchase-actions";
@@ -72,16 +73,4 @@ export function mergedScanNote(
   if (draft.total === null) parts.push("รูปนี้ไม่มียอดรวม — ตรวจยอดกับบิล");
   const clean = merged.repeated === 0 && draft.total !== null && Math.abs(draft.total - merged.total) <= 1 && draft.check.lineIssues.length === 0;
   return { tone: clean ? "ok" : "warn", text: `${parts.join(" · ")} — ตรวจทุกบรรทัดก่อนบันทึก` };
-}
-
-/** สรุปผล AI เป็นข้อความเตือนบนฟอร์ม */
-export function scanSummary(draft: ScannedBillDraft): { tone: "ok" | "warn"; text: string } {
-  const unmatched = draft.lines.filter((l) => l.match.kind === "none").length;
-  const parts = [`AI อ่านได้ ${draft.lines.length} บรรทัด`];
-  if (unmatched > 0) parts.push(`เลือกวัตถุดิบ/หมวดเอง ${unmatched} บรรทัด`);
-  if (draft.paymentHint === "credit") parts.push("ดูเป็นบิลเงินเชื่อ — ตั้งเป็นค้างจ่ายให้แล้ว");
-  if (!draft.billDate) parts.push("อ่านวันที่ไม่ได้ — ตรวจวันที่");
-  parts.push(...draft.check.warnings);
-  const tone = draft.check.totalMatches && unmatched === 0 && draft.check.lineIssues.length === 0 ? "ok" : "warn";
-  return { tone, text: `${parts.join(" · ")} — ตรวจทุกบรรทัดก่อนบันทึก` };
 }
