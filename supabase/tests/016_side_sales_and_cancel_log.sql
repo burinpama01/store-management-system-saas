@@ -205,6 +205,15 @@ begin
   v_id := pg_temp.bill('JDC-1', now(), 45, 0, '[[1,1,50,null]]');
   update orders set status = 'refunded' where id = v_id;
   perform pg_temp.ok((select source = 'delivery' and bill_status = 'refunded' and amount = 45 from pos_cancel_events where order_id = v_id), 'เดลิเวอรีคืนเงิน');
+  -- แอป POS รุ่นที่ร้านใช้อยู่ส่งข้อความเดิมทุกครั้ง: ยังยกเลิกได้ และจดว่าไม่ได้เลือกเหตุผล
+  perform pg_temp.act(4);
+  v_id := pg_temp.bill('APP-1', now(), 50, 0, '[[1,1,50,null]]', 'open');
+  update order_items set voided = true, voided_reason = 'ยกเลิกจากแอป POS' where order_id = v_id;
+  update orders set status = 'voided' where id = v_id;
+  perform pg_temp.ok((select reason = 'ไม่ได้เลือกเหตุผล (แอป POS รุ่นเก่า)' and actor_user_id = '99990000-0000-0000-0000-000000000604' from pos_cancel_events where order_id = v_id), 'แอปรุ่นเก่า: จดว่าไม่ได้เลือกเหตุผล');
+  v_id := pg_temp.bill('APP-2', now(), 50, 0, '[[1,1,50,null]]', 'open');
+  update orders set status = 'voided', void_reason = 'ครัวปฏิเสธออเดอร์' where id = v_id;
+  perform pg_temp.ok((select reason is null from pos_cancel_events where order_id = v_id), 'ข้อความที่ server ใส่ให้เองไม่ใช่เหตุผล');
   -- รวมบิลโต๊ะ: ต้นทางไม่ใช่บิลยกเลิก และคนให้ส่วนลดตามมาที่บิลรวม
   perform pg_temp.act(4);
   insert into orders(organization_id, store_id, order_number, status, total, subtotal, discount, cashier_id) values (o, s, 'M1', 'open', 40, 50, 10, '99990000-0000-0000-0000-000000000604') returning id into v_id;

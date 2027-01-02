@@ -479,6 +479,12 @@ begin
      where oi.order_id = new.id and oi.voided and nullif(btrim(oi.voided_reason), '') is not null
      limit 1;
   end if;
+  -- แอป POS ที่ร้านใช้อยู่ (Android 1.1.1 / iOS 32) ยังไม่มีปุ่มเลือกเหตุผล จึงส่งข้อความเดิมทุกครั้ง: รับไว้ตามปกติ แต่ไม่นับเป็นเหตุผล
+  if v_reason = 'ยกเลิกจากแอป POS' then
+    v_reason := 'ไม่ได้เลือกเหตุผล (แอป POS รุ่นเก่า)';
+  elsif v_reason = 'ครัวปฏิเสธออเดอร์' then
+    v_reason := null; -- ข้อความที่เซิร์ฟเวอร์ใส่ให้เมื่อไม่ได้ส่งเหตุผลมา
+  end if;
   -- ยกเลิกทีละรายการจนหมด: ยอดบิลเหลือ 0 แล้ว จึงใช้ยอดของรายการที่ถูกยกเลิก
   if coalesce(v_amount, 0) = 0 then
     select coalesce(sum(oi.total_price), 0) into v_amount from order_items oi where oi.order_id = new.id;

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 /** เหตุผลตอนยกเลิกบิล ลบบิลพัก และให้ส่วนลด — กติกา หน้าต่างถามเหตุผล และ server action */
+import { readFileSync, readdirSync } from "node:fs";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../setup/react";
@@ -183,5 +184,23 @@ describe("หน้าต่างถามเหตุผล", () => {
     fireEvent.click(screen.getByText("เปิด"));
     fireEvent.click(screen.getByRole("button", { name: "ไม่ทำ" }));
     await vi.waitFor(() => expect(done).toHaveBeenLastCalledWith(null));
+  });
+});
+
+describe("แอป POS ที่ร้านใช้อยู่ (ยังไม่มีปุ่มเลือกเหตุผล)", () => {
+  const read = (path: string) => readFileSync(path, "utf8");
+  const migration = read(`supabase/migrations/${readdirSync("supabase/migrations").find((name) => name.startsWith("20270112120000"))}`);
+
+  it("ข้อความที่แอปส่งตอนยกเลิกรายการ ตรงกับที่ฐานข้อมูลจดว่าไม่ได้เลือกเหตุผล", () => {
+    const sent = /'table-void-item', \{[^}]*reason: '([^']+)'/.exec(read("mobile/pos-native/src/Tables.tsx"))?.[1];
+    expect(sent).toBe("ยกเลิกจากแอป POS");
+    expect(migration).toContain(`if v_reason = '${sent}' then`);
+    expect(migration).toContain("ไม่ได้เลือกเหตุผล (แอป POS รุ่นเก่า)");
+  });
+
+  it("ส่วนลดจากแอปส่งข้อความคงที่ ร้านที่เปิดบังคับเหตุผลส่วนลดจึงยังขายผ่านแอปได้", () => {
+    const note = /discountNote: '([^']+)'/.exec(read("src/modules/native-pos/sales.ts"))?.[1];
+    expect(note).toBe("ส่วนลดท้ายบิลจากแอป");
+    expect(missingDiscountReason(discounted({ discountNote: note }))).toBe(false);
   });
 });
