@@ -348,6 +348,28 @@ function StoreSettingsDialog({
           </p>
         </div>
 
+        <fieldset disabled={!canEdit}>
+          <legend className="field-label">เหตุผลที่พนักงานต้องเลือกใน POS</legend>
+          <input type="hidden" name="reasonRules" value="1" />
+          <div className="space-y-2 text-sm text-[var(--ink)]">
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" checked disabled readOnly className="h-5 w-5" />
+              ยกเลิกบิล (บังคับทุกร้าน)
+            </label>
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" name="requireTicketDeleteReason" value="1" defaultChecked={store.requireTicketDeleteReason ?? false} className="h-5 w-5" />
+              ลบบิลพักที่มีรายการ
+            </label>
+            <label className="flex min-h-11 items-center gap-2">
+              <input type="checkbox" name="requireDiscountReason" value="1" defaultChecked={store.requireDiscountReason ?? false} className="h-5 w-5" />
+              พนักงานให้ส่วนลดเอง
+            </label>
+          </div>
+          <p className="mt-1 text-xs text-[var(--muted)]">
+            ไม่ติ๊ก = ยังถามเหตุผลแต่ข้ามได้ ระบบจดคนทำ เวลา และยอดไว้เสมอ · คูปอง ของรางวัล และค่า GP ไม่ถูกถาม
+          </p>
+        </fieldset>
+
         <input type="hidden" name="locale" value={store.locale} />
         <input type="hidden" name="themePresetId" value={themePresetId} />
         <input type="hidden" name="themePrimaryColor" value={themeColors.primaryColor} />

@@ -161,6 +161,8 @@ export default async function PosPage() {
       cashMovementPreview={cashMovementPreview}
       currency={storeResult.data?.currencyCode ?? "THB"}
       canDiscount={resolved.can("pos.discount")}
+      requireTicketDeleteReason={storeResult.data?.requireTicketDeleteReason ?? false}
+      requireDiscountReason={storeResult.data?.requireDiscountReason ?? false}
       canRecordCashflow={resolved.can("cashflow.record")}
       storeTimezone={ctx.storeTimezone}
       printers={printersResult.data ?? []}

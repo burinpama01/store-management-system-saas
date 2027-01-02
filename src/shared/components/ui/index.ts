@@ -5,6 +5,7 @@ export { StatStrip } from "./StatStrip";
 export { Table } from "./Table";
 export { ConfirmDialog } from "./ConfirmDialog";
 export { useConfirm, type ConfirmOptions } from "./useConfirm";
+export { useReasonPrompt, type ReasonPromptOptions, type ReasonPromptResult } from "./useReasonPrompt";
 export { ModalDialog } from "./ModalDialog";
 export { Badge } from "./Badge";
 export { ProgressBar } from "./ProgressBar";

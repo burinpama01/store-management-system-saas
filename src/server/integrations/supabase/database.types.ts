@@ -1444,6 +1444,8 @@ export interface Database {
           daily_summary_email_enabled: boolean;
           closing_time: string | null;
           report_day_start_hour: number;
+          require_ticket_delete_reason: boolean;
+          require_discount_reason: boolean;
           recipe_stock_mode: string;
           recipe_usage_started_at: string | null;
           recipe_usage_ended_at: string | null;
@@ -1492,6 +1494,8 @@ export interface Database {
           daily_summary_email_enabled?: boolean;
           closing_time?: string | null;
           report_day_start_hour?: number;
+          require_ticket_delete_reason?: boolean;
+          require_discount_reason?: boolean;
           recipe_stock_mode?: string;
           recipe_usage_started_at?: string | null;
           recipe_usage_ended_at?: string | null;
@@ -1540,6 +1544,8 @@ export interface Database {
           daily_summary_email_enabled?: boolean;
           closing_time?: string | null;
           report_day_start_hour?: number;
+          require_ticket_delete_reason?: boolean;
+          require_discount_reason?: boolean;
           recipe_stock_mode?: string;
           recipe_usage_started_at?: string | null;
           recipe_usage_ended_at?: string | null;
@@ -3204,6 +3210,7 @@ export interface Database {
           customer_id: string | null;
           coupon_id: string | null;
           coupon_discount_amount: number;
+          discount_by_user_id: string | null;
           loyalty_points_earned: number;
           loyalty_points_redeemed: number;
           subtotal: number;
@@ -3238,6 +3245,7 @@ export interface Database {
           customer_id?: string | null;
           coupon_id?: string | null;
           coupon_discount_amount?: number;
+          discount_by_user_id?: string | null;
           loyalty_points_earned?: number;
           loyalty_points_redeemed?: number;
           subtotal?: number;
@@ -3272,6 +3280,7 @@ export interface Database {
           customer_id?: string | null;
           coupon_id?: string | null;
           coupon_discount_amount?: number;
+          discount_by_user_id?: string | null;
           loyalty_points_earned?: number;
           loyalty_points_redeemed?: number;
           subtotal?: number;
@@ -3664,6 +3673,29 @@ export interface Database {
         };
         Relationships: [];
       };
+      pos_cancel_events: {
+        Row: {
+          id: string;
+          organization_id: string;
+          store_id: string;
+          kind: "bill" | "ticket";
+          source: "staff" | "customer" | "delivery" | "system";
+          order_id: string | null;
+          ticket_id: string | null;
+          bill_number: string;
+          bill_status: "voided" | "cancelled" | "refunded" | null;
+          amount: number;
+          items: Json;
+          reason: string | null;
+          actor_user_id: string | null;
+          opened_by_user_id: string | null;
+          opened_at: string | null;
+          occurred_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       order_items: {
         Row: {
           id: string;
@@ -3674,6 +3706,7 @@ export interface Database {
           variant_name: string | null;
           kitchen_station_id: string | null;
           kitchen_station_name: string | null;
+          station_side: "bar" | "kitchen" | null;
           unit_id: string | null;
           unit_name: string | null;
           unit_quantity: number;
@@ -6248,6 +6281,18 @@ export interface Database {
           pos_revenue: number;
           delivery_revenue: number;
         }[];
+      };
+      get_side_sales: {
+        Args: { p_store_id: string; p_date_from: string; p_date_to: string };
+        Returns: Json;
+      };
+      delete_pos_saved_ticket: {
+        Args: { p_store_id: string; p_ticket_id: string; p_reason: string; p_close_table?: boolean };
+        Returns: undefined;
+      };
+      finish_pos_saved_ticket: {
+        Args: { p_store_id: string; p_ticket_id: string; p_order_id: string };
+        Returns: undefined;
       };
       get_sales_insights: {
         Args: {

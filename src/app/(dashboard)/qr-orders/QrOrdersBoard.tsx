@@ -14,7 +14,8 @@ import {
   type ServiceRequest,
 } from "@/modules/qr-ordering/types";
 import { updatePrepStatusAction, resolveServiceRequestAction, voidQrOrderItemAction, rejectQrOrderAction } from "./actions";
-import { Button, useConfirm } from "@/shared/components/ui";
+import { Button, useConfirm, useReasonPrompt } from "@/shared/components/ui";
+import { QR_REJECT_REASONS } from "@/modules/pos/cancel-reasons";
 
 interface Props {
   storeId: string;
@@ -112,6 +113,7 @@ export function QrOrdersBoard({
   const [selectedStation, setSelectedStation] = useState("all");
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { confirm, confirmDialog } = useConfirm();
+  const { askReason, reasonDialog } = useReasonPrompt();
 
   const stationOptions = useMemo(() => {
     const options = new Map<string, string>();
@@ -235,16 +237,19 @@ export function QrOrdersBoard({
   async function rejectOrder(order: QrOrderView) {
     const itemIds = order.items.filter((item) => !item.voided).map((item) => item.id);
     if (itemIds.length === 0) return;
-    const ok = await confirm({
+    const answer = await askReason({
       title: `ปฏิเสธออเดอร์ #${order.orderNumber}`,
-      message: "ปฏิเสธทุกรายการในออเดอร์นี้? ระบบจะคืนสต็อกที่จองไว้และยกเลิกออเดอร์ ลูกค้าจะเห็นว่าถูกปฏิเสธ",
-      confirmLabel: "ปฏิเสธออเดอร์",
-      danger: true,
+      message: "ปฏิเสธทุกรายการในออเดอร์นี้? ระบบจะคืนสต็อกที่จองไว้และยกเลิกออเดอร์ ลูกค้าจะเห็นว่าถูกปฏิเสธพร้อมเหตุผลที่เลือก",
+      reasons: QR_REJECT_REASONS,
+      required: true,
+      actions: [{ key: "reject", label: "ปฏิเสธออเดอร์" }],
+      cancelLabel: "ไม่ปฏิเสธ",
     });
-    if (!ok) return;
+    if (!answer?.reason) return;
+    const reason = answer.reason;
     setError(null);
     startTransition(async () => {
-      const res = await rejectQrOrderAction(order.id, "ครัวปฏิเสธออเดอร์").catch(lost);
+      const res = await rejectQrOrderAction(order.id, reason).catch(lost);
       if (res.error) setError(res.error);
       router.refresh();
     });
@@ -537,6 +542,7 @@ export function QrOrdersBoard({
       </section>
 
       {confirmDialog}
+      {reasonDialog}
     </div>
   );
 }

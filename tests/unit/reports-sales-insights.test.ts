@@ -26,6 +26,9 @@ const product = (over: Partial<InsightsProduct>): InsightsProduct => ({
   orders: 1,
   cost: null,
   costedRevenue: 0,
+  // ไม่ระบุ = บิลไม่มีส่วนลดท้ายบิล
+  netRevenue: over.revenue ?? 100,
+  costedNetRevenue: over.costedRevenue ?? 0,
   ...over,
 });
 

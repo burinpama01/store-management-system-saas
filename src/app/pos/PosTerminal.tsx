@@ -4,6 +4,7 @@ import { connectionErrorText } from "@/shared/utils/connection-error";
 import { decidePosLeave, POS_LEAVE_EVENT, type PosLeaveDetail } from "@/shared/pos/leave-pos";
 import { PrintQueueAlert } from "@/modules/printing/PrintQueueAlert";
 import { posPaymentLabel } from "@/modules/pos/payment-label";
+import { BILL_CANCEL_REASONS, normalizeReason, QR_REJECT_REASONS, TICKET_DELETE_REASONS } from "@/modules/pos/cancel-reasons";
 import { cashRoundingBaht, DELIVERY_PAYMENT_PREFIX, percentOfBaht, riderCashHint, type DeliveryApp } from "@/modules/delivery-apps/gp";
 import { addCashNote, CASH_NOTES, cashShortfall } from "@/modules/pos/cash-received";
 import { memo, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, type KeyboardEvent, type ReactNode, useRef, useState, useSyncExternalStore, useTransition } from "react";
@@ -55,6 +56,7 @@ import {
   listSavedTicketsAction,
   saveSavedTicketAction,
   deleteSavedTicketAction,
+  finishSavedTicketAction,
   getReceiptLoyaltyClaimAction,
   listOrdersHistoryAction,
   listTodayOrdersAction,
@@ -107,7 +109,7 @@ import { buildDefaultModifierSelections } from "@/modules/pos/default-modifiers"
 import { CashSessionPanel } from "./CashSessionPanel";
 import type { CashSession } from "@/modules/cashflow/types";
 import { QrCode } from "@/shared/components/ui/QrCode";
-import { LocalizedLoading, Button, SubmitButton, ModalDialog, useConfirm } from "@/shared/components/ui";
+import { LocalizedLoading, Button, SubmitButton, ModalDialog, useConfirm, useReasonPrompt } from "@/shared/components/ui";
 import { buildPromptPayPayload } from "@/modules/printing/promptpay-qr";
 import { formatPoints } from "@/shared/utils/points";
 import { PrinterConnectionPanel } from "@/modules/printing/PrinterConnectionPanel";
@@ -210,6 +212,9 @@ interface Props {
   cashMovementPreview: number;
   currency: string;
   canDiscount: boolean;
+  /** ร้านบังคับเลือกเหตุผลก่อนลบบิลพัก / ให้ส่วนลด (ตั้งค่าร้าน) */
+  requireTicketDeleteReason?: boolean;
+  requireDiscountReason?: boolean;
   canRecordCashflow: boolean;
   storeTimezone: string;
   printers: Printer[];
@@ -970,6 +975,7 @@ function CartPanel({
   onClearItemDiscount,
   itemDiscountResetKey,
   canDiscount,
+  requireDiscountReason = false,
   deliveryApps,
   onToggleDeliveryApp,
   onOpenDiscountTools,
@@ -1008,6 +1014,7 @@ function CartPanel({
   onClearItemDiscount: (key: string) => void;
   itemDiscountResetKey: number;
   canDiscount: boolean;
+  requireDiscountReason?: boolean;
   deliveryApps: DeliveryApp[];
   onToggleDeliveryApp: (app: DeliveryApp) => void;
   onOpenDiscountTools: () => void;
@@ -1138,6 +1145,7 @@ function CartPanel({
                 onApplyItemDiscount={onApplyItemDiscount}
                 onClearItemDiscount={onClearItemDiscount}
                 canDiscount={canDiscount}
+                requireDiscountReason={requireDiscountReason}
               />
             ))}
           </ul>
@@ -1295,11 +1303,14 @@ function BillDiscountPanel({
   discountPercentage,
   discountNote,
   appliedCouponCode = null,
+  requireReason = false,
   onDiscountDraftChange,
   onApplyDiscount,
   onClose,
 }: {
   cart: Cart;
+  /** ร้านบังคับเหตุผล: ยังไม่แตะเหตุผล = ใช้ส่วนลดไม่ได้ */
+  requireReason?: boolean;
   /** มีคูปองอยู่ → เตือนว่าส่วนลดอาจทำให้คูปองใช้ไม่ได้ (D2) */
   appliedCouponCode?: string | null;
   discountMode: DiscountType;
@@ -1316,7 +1327,9 @@ function BillDiscountPanel({
     discountMode === "percentage" && Number.isFinite(parsedDiscountValue)
       ? Math.min(cart.subtotal, Math.max(0, percentOfBaht(cart.subtotal, parsedDiscountValue)))
       : 0;
+  const reasonMissing = requireReason && !normalizeReason(discountNote);
   const canApplyDiscount =
+    !reasonMissing &&
     cart.items.length > 0 &&
     discountInputValue.trim() !== "" &&
     Number.isFinite(parsedDiscountValue) &&
@@ -1337,7 +1350,7 @@ function BillDiscountPanel({
   // ปุ่มลัด: แตะครั้งเดียวใช้ส่วนลดเลย (D1)
   const presets = availableDiscountPresets(cart.subtotal);
   function handlePreset(type: DiscountType, value: number) {
-    if (cart.items.length === 0) return;
+    if (cart.items.length === 0 || reasonMissing) return;
     onApplyDiscount(type, value, discountNote.trim() || undefined);
     onClose();
   }
@@ -1379,7 +1392,9 @@ function BillDiscountPanel({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <section className="min-w-0 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-700">เหตุผล (ไม่บังคับ)</h3>
+          <h3 className={`text-sm font-semibold ${reasonMissing ? "text-red-700" : "text-slate-700"}`}>
+            {requireReason ? "เหตุผล — แตะเลือกก่อนใช้ส่วนลด" : "เหตุผล (ไม่บังคับ)"}
+          </h3>
           <div className="flex flex-wrap gap-2" role="group" aria-label="เหตุผลที่ใช้บ่อย">
             {DISCOUNT_REASON_PRESETS.map((reason) => (
               <button
@@ -1413,7 +1428,7 @@ function BillDiscountPanel({
               <button
                 key={preset.label}
                 type="button"
-                disabled={cart.items.length === 0}
+                disabled={cart.items.length === 0 || reasonMissing}
                 onClick={() => handlePreset(preset.type, preset.value)}
                 className="min-h-14 rounded-xl border border-teal-200 bg-white text-lg font-bold tabular-nums text-teal-800 hover:bg-teal-50 active:scale-[0.97] disabled:opacity-40 motion-reduce:active:scale-100"
               >
@@ -2991,6 +3006,7 @@ function CartItemRow({
   onApplyItemDiscount,
   onClearItemDiscount,
   canDiscount,
+  requireDiscountReason = false,
 }: {
   item: CartItem;
   onUpdateQty: (key: string, qty: number) => void;
@@ -2998,6 +3014,7 @@ function CartItemRow({
   onApplyItemDiscount: (key: string, type: DiscountType, value: number, note?: string) => void;
   onClearItemDiscount: (key: string) => void;
   canDiscount: boolean;
+  requireDiscountReason?: boolean;
 }) {
   const itemDiscountFingerprint = [
     item.key,
@@ -3028,8 +3045,10 @@ function CartItemRow({
     itemDiscountDraft.mode === "percentage" && Number.isFinite(parsedItemDiscountValue)
       ? Math.min(itemLineSubtotal, Math.max(0, itemLineSubtotal * (parsedItemDiscountValue / 100)))
       : 0;
+  const itemReasonMissing = requireDiscountReason && !normalizeReason(itemDiscountDraft.note);
   const canApplyItemDiscount =
     canDiscount &&
+    !itemReasonMissing &&
     itemDiscountInputValue.trim() !== "" &&
     Number.isFinite(parsedItemDiscountValue) &&
     parsedItemDiscountValue > 0 &&
@@ -3227,6 +3246,22 @@ function CartItemRow({
                 ลดประมาณ <span className="font-semibold tabular-nums">{priceStr(itemDiscountPreview)}</span>
               </p>
             )}
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="เหตุผลส่วนลดรายการที่ใช้บ่อย">
+            {DISCOUNT_REASON_PRESETS.map((reason) => (
+              <button
+                key={reason}
+                type="button"
+                aria-pressed={itemDiscountDraft.note.trim() === reason}
+                onClick={() => updateItemDiscountDraft({ note: itemDiscountDraft.note.trim() === reason ? "" : reason })}
+                className={`min-h-10 rounded-full border px-3 text-xs font-semibold ${
+                  itemDiscountDraft.note.trim() === reason ? "border-teal-700 bg-teal-700 text-white" : "border-teal-200 bg-white text-teal-800"
+                }`}
+              >
+                {reason}
+              </button>
+            ))}
+          </div>
+          {itemReasonMissing && <p className="text-[11px] font-semibold text-red-700">แตะเลือกเหตุผลก่อนใช้ส่วนลด</p>}
           <input
             value={itemDiscountDraft.note}
             onChange={(event) => updateItemDiscountDraft({ note: event.target.value })}
@@ -4202,6 +4237,8 @@ export function PosTerminal({
   cashMovementPreview,
   currency,
   canDiscount,
+  requireTicketDeleteReason = false,
+  requireDiscountReason = false,
   canRecordCashflow,
   storeTimezone,
   printers,
@@ -4360,6 +4397,7 @@ export function PosTerminal({
   const [ticketDraft, setTicketDraft] = useState<TicketDraft>(EMPTY_TICKET_DRAFT);
   const [ticketMessage, setTicketMessage] = useState<string | null>(null);
   const { confirm, confirmDialog } = useConfirm();
+  const { askReason, reasonDialog } = useReasonPrompt();
   // บิลที่กำลังจะแก้ช่องทางชำระ (null = ไม่ได้เปิด dialog)
   const [changePaymentOrder, setChangePaymentOrder] = useState<Order | null>(null);
   const [changePaymentError, setChangePaymentError] = useState<string | null>(null);
@@ -5499,15 +5537,19 @@ export function PosTerminal({
   }
 
   async function handleVoidTableQrItem(order: QrOrderView, itemId: string, name: string) {
-    const ok = await confirm({
-      title: "ยกเลิกรายการ",
-      message: `ยกเลิก "${name}" จากออเดอร์ QR #${order.orderNumber}? ระบบคืนสต็อกและหักออกจากยอดโต๊ะ`,
-      confirmLabel: "ยกเลิกรายการ",
-      danger: true,
+    // รายการสุดท้ายของออเดอร์ = ยกเลิกทั้งออเดอร์ จึงต้องมีเหตุผลเหมือนยกเลิกบิล
+    const isLast = order.items.filter((item) => !item.voided).length <= 1;
+    const answer = await askReason({
+      title: isLast ? "ยกเลิกออเดอร์" : "ยกเลิกรายการ",
+      message: `ยกเลิก "${name}" จากออเดอร์ QR #${order.orderNumber}? ระบบคืนสต็อกและหักออกจากยอดโต๊ะ · ลูกค้าเห็นเหตุผลที่เลือก`,
+      reasons: QR_REJECT_REASONS,
+      required: isLast,
+      actions: [{ key: "void", label: isLast ? "ยกเลิกออเดอร์" : "ยกเลิกรายการ" }],
+      cancelLabel: "ไม่ยกเลิก",
     });
-    if (!ok) return;
+    if (!answer) return;
     startTicketTransition(async () => {
-      const res = await voidTableQrItemAction(order.id, itemId, "แก้ไขก่อนชำระ");
+      const res = await voidTableQrItemAction(order.id, itemId, answer.reason ?? "แก้ไขก่อนชำระ");
       if (res.error) {
         setTicketMessage(`ยกเลิกรายการไม่สำเร็จ: ${res.error}`);
         return;
@@ -5574,17 +5616,25 @@ export function PosTerminal({
       }
       return;
     }
-    const closeRelatedTableSession =
-      !!ticket?.tableId &&
-      (await confirm({
-        title: "ลบตั๋ว",
-        message: `ลบตั๋วและเคลียร์โต๊ะ ${ticket.tableNumber ?? ""}?`,
-        confirmLabel: "ลบและเคลียร์โต๊ะ",
-        cancelLabel: "ลบตั๋วอย่างเดียว",
-        danger: true,
-      }));
+    const empty = ticket?.cart.items.length === 0;
+    const answer = await askReason({
+      title: "ลบบิลพัก",
+      message: ticket
+        ? `ตั๋ว ${ticket.ticketNumber}${ticket.tableNumber ? ` โต๊ะ ${ticket.tableNumber}` : ""} · ${ticket.cart.items.length} รายการ ${priceStr(ticket.cart.total)}`
+        : undefined,
+      reasons: empty ? [] : TICKET_DELETE_REASONS,
+      required: requireTicketDeleteReason && !empty,
+      actions: ticket?.tableId
+        ? [{ key: "close", label: "ลบและเคลียร์โต๊ะ" }, { key: "delete", label: "ลบบิลพักอย่างเดียว" }]
+        : [{ key: "delete", label: "ลบบิลพัก" }],
+      cancelLabel: "ไม่ลบ",
+    });
+    if (!answer) return;
     startTicketTransition(async () => {
-      const result = await deleteSavedTicketAction(ticketId, { closeRelatedTableSession });
+      const result = await deleteSavedTicketAction(ticketId, {
+        closeRelatedTableSession: answer.action === "close",
+        reason: answer.reason,
+      });
       if (result.error) {
         setTicketMessage(`ลบตั๋วไม่สำเร็จ: ${result.error}`);
         return;
@@ -5762,6 +5812,7 @@ export function PosTerminal({
           beam: beamOpts,
           memberVerificationId: activeMemberVerification?.verificationId ?? null,
           deliveryAppPaysLater: method === "delivery_app",
+          ticketId: activeTicketId,
           resumeKey,
         }).catch(paymentConnectionLost);
         if (result.error) {
@@ -5897,8 +5948,9 @@ export function PosTerminal({
           }
         })();
       } else if (activeTicketId) {
+        const paidOrderId = order.orderId;
         void (async () => {
-          const deleteResult = await deleteSavedTicketAction(activeTicketId);
+          const deleteResult = await finishSavedTicketAction(activeTicketId, paidOrderId);
           if (deleteResult.error) {
             setTicketMessage(`ปิดการขายแล้ว แต่ลบตั๋วบน server ไม่สำเร็จ: ${deleteResult.error}`);
           } else {
@@ -6046,16 +6098,18 @@ export function PosTerminal({
   }
 
   async function handleVoidHistoryOrder(order: Order) {
-    const ok = await confirm({
+    const answer = await askReason({
       title: "ยกเลิกบิล",
-      message: `ยกเลิกบิล ${order.orderNumber}?`,
-      confirmLabel: "ยกเลิกบิล",
+      message: `บิล ${order.orderNumber} ยอด ${priceStr(order.total)}`,
+      reasons: BILL_CANCEL_REASONS,
+      required: true,
+      actions: [{ key: "void", label: "ยกเลิกบิล" }],
       cancelLabel: "ไม่ยกเลิก",
-      danger: true,
     });
-    if (!ok) return;
+    if (!answer?.reason) return;
+    const reason = answer.reason;
     startTransition(async () => {
-      const result = await voidOrderAction(order.id, "ยกเลิกจาก POS bill history");
+      const result = await voidOrderAction(order.id, reason);
       if (result.error) {
         setTicketMessage(`ยกเลิกบิลไม่สำเร็จ: ${result.error}`);
         return;
@@ -6296,6 +6350,7 @@ export function PosTerminal({
             onClearItemDiscount={handleClearItemDiscount}
             itemDiscountResetKey={itemDiscountResetKey}
             canDiscount={canDiscount}
+            requireDiscountReason={requireDiscountReason}
             deliveryApps={deliveryApps}
             onToggleDeliveryApp={handleToggleDeliveryApp}
             onOpenDiscountTools={() => setDiscountFormOpen(true)}
@@ -6573,6 +6628,7 @@ export function PosTerminal({
             onClearItemDiscount={handleClearItemDiscount}
             itemDiscountResetKey={itemDiscountResetKey}
             canDiscount={canDiscount}
+            requireDiscountReason={requireDiscountReason}
             deliveryApps={deliveryApps}
             onToggleDeliveryApp={handleToggleDeliveryApp}
             onOpenDiscountTools={() => setDiscountFormOpen(true)}
@@ -6679,6 +6735,7 @@ export function PosTerminal({
           discountPercentage={discountDraft.percentage}
           discountNote={discountDraft.note}
           appliedCouponCode={appliedCoupon?.code ?? null}
+          requireReason={requireDiscountReason}
           onDiscountDraftChange={updateDiscountDraft}
           onApplyDiscount={handleApplyDiscount}
           onClose={() => setDiscountFormOpen(false)}
@@ -6900,6 +6957,7 @@ export function PosTerminal({
         />
       )}
       {confirmDialog}
+      {reasonDialog}
     </div>
   );
 }

@@ -40,6 +40,10 @@ export interface Store {
   closingTime?: string;
   /** ชั่วโมงเริ่มวันใหม่ของรายงานยอดขาย (0 = เที่ยงคืน) */
   reportDayStartHour?: number;
+  /** บังคับเลือกเหตุผลก่อนลบบิลพักที่มีรายการ (ค่าเริ่มต้นปิด) */
+  requireTicketDeleteReason?: boolean;
+  /** บังคับเลือกเหตุผลเมื่อพนักงานให้ส่วนลดเอง (ค่าเริ่มต้นปิด) */
+  requireDiscountReason?: boolean;
   qrOrderingMode: QrOrderingMode;
   tableOpenPolicy: TableOpenPolicy;
   serviceButtons: ServiceButtonConfig[];

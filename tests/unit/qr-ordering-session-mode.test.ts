@@ -28,6 +28,8 @@ function row(overrides: Partial<StoreRow> = {}): StoreRow {
     daily_summary_email_enabled: true,
     closing_time: null,
     report_day_start_hour: 0,
+    require_ticket_delete_reason: false,
+    require_discount_reason: false,
     recipe_stock_mode: "off",
     recipe_usage_started_at: null,
     recipe_usage_ended_at: null,

@@ -6,6 +6,7 @@ import { canUseFeature, DEFAULT_BILLING_STATE, explainFeatureLock } from "@/modu
 import { storeBusinessDate } from "@/shared/utils/datetime";
 import { resolveInsightsRange } from "@/modules/reports/insights";
 import { getSalesInsights } from "@/modules/reports/insights-repository";
+import { getSideSales } from "@/modules/reports/side-sales-repository";
 import { canViewExpenseReport } from "@/modules/reports/expense-report";
 import { getExpenseReport } from "@/modules/reports/expense-report-repository";
 import { canViewRent } from "@/modules/costing/access-policy";
@@ -48,8 +49,9 @@ export default async function SalesInsightsPage({ searchParams }: { searchParams
   const today = storeBusinessDate(ctx.storeTimezone, new Date(), ctx.reportDayStartHour);
   const range = resolveInsightsRange({ range: params.range, from: params.from, to: params.to }, today);
   const scope = { organizationId: ctx.organizationId, storeId: ctx.storeId, userId: user.id };
-  const [result, breakEven, expenses] = await Promise.all([
+  const [result, sides, breakEven, expenses] = await Promise.all([
     getSalesInsights(scope, range.from, range.to),
+    getSideSales(scope, range.from, range.to),
     loadBreakEvenBasis(ctx.storeId, canViewRent(ctx.role)),
     // คนที่ไม่ใช่เจ้าของ/แอดมิน: ไม่อ่านและไม่ส่งข้อมูลไปเบราว์เซอร์เลย
     canViewExpenseReport(ctx.role, resolved.can) ? getExpenseReport(scope, range.from, range.to) : null,
@@ -66,6 +68,7 @@ export default async function SalesInsightsPage({ searchParams }: { searchParams
       dayStartHour={ctx.reportDayStartHour}
       data={result.data}
       error={result.error}
+      sides={sides}
       breakEven={breakEven}
       expenses={expenses}
     />

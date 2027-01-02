@@ -24,6 +24,7 @@ vi.mock("@/modules/billing/billing-service", () => ({ getOrganizationBillingStat
 vi.mock("@/modules/billing/types", () => ({ canUseFeature: () => true, DEFAULT_BILLING_STATE: {}, explainFeatureLock: () => null }));
 vi.mock("@/modules/system/event-log", () => ({ logSystemEvent: m.log }));
 vi.mock("@/modules/reports/insights-repository", () => ({ getSalesInsights: async () => ({ data: null, error: "ยอดขายล่ม" }) }));
+vi.mock("@/modules/reports/side-sales-repository", () => ({ getSideSales: async () => ({ data: null, error: "แยกฝั่งล่ม" }) }));
 vi.mock("@/modules/costing/break-even-repository", async (original) => ({
   ...(await original<typeof import("@/modules/costing/break-even-repository")>()), loadBreakEvenBasis: async () => null,
 }));

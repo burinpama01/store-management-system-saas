@@ -56,6 +56,8 @@ function store(id: string, organizationId = ORG): StoreRow {
     id,
     organization_id: organizationId,
     setup_profile: {},
+    require_ticket_delete_reason: false,
+    require_discount_reason: false,
     name: id,
     is_active: true,
     slug: id,

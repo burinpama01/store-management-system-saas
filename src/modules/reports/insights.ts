@@ -23,6 +23,10 @@ export interface InsightsProduct {
   cost: number | null;
   /** ยอดขายของบรรทัดที่รู้ต้นทุน — ใช้คิด food cost % ให้เทียบกันได้ */
   costedRevenue: number;
+  /** ยอดขายหลังกระจายส่วนลดท้ายบิล — รวมทุกเมนู = ยอดร้าน (ไม่รวมค่าส่งออนไลน์) */
+  netRevenue: number;
+  /** ยอดหลังส่วนลดของบรรทัดที่รู้ต้นทุน — ฐานของกำไรขั้นต้น */
+  costedNetRevenue: number;
 }
 
 export interface InsightsRaw {
@@ -86,6 +90,8 @@ export function parseInsights(value: unknown): InsightsRaw {
       orders: num(p.orders),
       cost: p.cost === null || p.cost === undefined ? null : num(p.cost),
       costedRevenue: num(p.costedRevenue),
+      netRevenue: num(p.netRevenue ?? p.revenue),
+      costedNetRevenue: num(p.costedNetRevenue ?? p.costedRevenue),
     })),
     prevProducts: arr(root.prevProducts).map((p) => ({ productId: str(p.productId), qty: num(p.qty), revenue: num(p.revenue) })),
     categoryDaily: arr(root.categoryDaily).map((c) => ({
@@ -229,12 +235,13 @@ export interface GrossProfit {
   coveragePct: number;
 }
 
+/** กำไรขั้นต้นหลังหักส่วนลดท้ายบิล (ฐานเดียวกับรายงานแยกบาร์กับครัว) */
 export function grossProfit(products: InsightsProduct[]): GrossProfit | null {
   const costed = products.filter((p) => p.cost !== null && p.costedRevenue > 0);
   if (costed.length === 0) return null;
-  const costedRevenue = round2(costed.reduce((s, p) => s + p.costedRevenue, 0));
+  const costedRevenue = round2(costed.reduce((s, p) => s + p.costedNetRevenue, 0));
   const cost = round2(costed.reduce((s, p) => s + (p.cost ?? 0), 0));
-  const total = products.reduce((s, p) => s + p.revenue, 0);
+  const total = products.reduce((s, p) => s + p.netRevenue, 0);
   return {
     costedRevenue,
     cost,

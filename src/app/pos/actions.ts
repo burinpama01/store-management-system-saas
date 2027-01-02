@@ -62,14 +62,16 @@ import {
   listTodayOrders,
   changeOrderPaymentMethod,
   voidOrder,
+  setOrderDiscountGiver,
 } from "@/modules/pos/order-repository";
+import { missingDiscountReason, normalizeReason, sameBillDiscount } from "@/modules/pos/cancel-reasons";
 import {
   listSavedTickets,
   listTableSavedTickets,
   ensureTableAutoTicket,
   saveSavedTicket,
   deleteSavedTicket,
-  deleteSavedTicketAndCloseTable,
+  finishSavedTicket,
   getSavedTicket,
 } from "@/modules/pos/saved-ticket-repository";
 import { generateOrderNumber } from "@/modules/pos/order-number";
@@ -186,6 +188,12 @@ export async function saveSavedTicketAction(ticket: SavedOrderTicket): Promise<{
         buffetSessionId: tableRes.data.currentSessionId,
       };
     }
+    if (trustedCart.discount > 0 && !trustedCart.deliveryGp) {
+      // ตั๋วเดิมที่ส่วนลดไม่เปลี่ยน = คนให้ส่วนลดยังเป็นคนเดิม แม้อีกคนมาแก้ตั๋วต่อ
+      const prior = (await getSavedTicket(ticket.id, ctx.storeId)).data?.cart;
+      trustedCart.discountByUserId =
+        prior?.discountByUserId && sameBillDiscount(prior, trustedCart) ? prior.discountByUserId : user.id;
+    }
     const trustedTicket: SavedOrderTicket = {
       ...ticket,
       ...tableContext,
@@ -211,7 +219,11 @@ export async function saveSavedTicketAction(ticket: SavedOrderTicket): Promise<{
   }
 }
 
-export async function deleteSavedTicketAction(ticketId: string, opts?: { closeRelatedTableSession?: boolean }): Promise<{ error: string | null }> {
+/** พนักงานลบบิลพักเอง — ฐานข้อมูลจดว่าใครลบ เหตุผล เวลา และยอด (ร้านเปิดบังคับเหตุผลได้ในตั้งค่าร้าน) */
+export async function deleteSavedTicketAction(
+  ticketId: string,
+  opts?: { closeRelatedTableSession?: boolean; reason?: string | null },
+): Promise<{ error: string | null }> {
   try {
     await requirePermission("pos.use");
     const { ctx } = await getStoreContext();
@@ -229,11 +241,25 @@ export async function deleteSavedTicketAction(ticketId: string, opts?: { closeRe
         }
       }
     }
-    const result = opts?.closeRelatedTableSession
-      ? await deleteSavedTicketAndCloseTable(ticketId, ctx.storeId)
-      : await deleteSavedTicket(ticketId, ctx.storeId);
+    const result = await deleteSavedTicket(ticketId, ctx.storeId, {
+      reason: normalizeReason(opts?.reason),
+      closeTable: opts?.closeRelatedTableSession,
+    });
     if (result.error) return { error: result.error.userMessage };
     return { error: null };
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };
+  }
+}
+
+/** เก็บเงินจากบิลพักเสร็จแล้ว: เอาตั๋วออก ไม่นับเป็นการลบ */
+export async function finishSavedTicketAction(ticketId: string, orderId: string): Promise<{ error: string | null }> {
+  try {
+    await requirePermission("pos.use");
+    const { ctx } = await getStoreContext();
+    if (!UUID_RE.test(ticketId) || !UUID_RE.test(orderId)) return { error: "ตั๋วไม่ถูกต้อง" };
+    const result = await finishSavedTicket(ticketId, ctx.storeId, orderId);
+    return { error: result.error?.userMessage ?? null };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" };
   }
@@ -641,6 +667,8 @@ async function createPosOrderCore(
     idempotencyKey?: string | null;
     /** ผลยืนยันรหัสสมาชิก 5 นาที — ต้องมีเมื่อบิลมีบรรทัดใช้แพ็ก */
     memberVerificationId?: string | null;
+    /** ตะกร้าของบิลพักที่อ่านจากฐานข้อมูล — ส่วนลดเดิมยังเป็นของคนที่พักบิล */
+    ticketCart?: Cart | null;
   },
 ): Promise<{ orderId: string | null; orderNumber: string | null; error: string | null }> {
   // Reserved voucher ids live outside the try so the catch can release them too —
@@ -686,6 +714,9 @@ async function createPosOrderCore(
       storeId: ctx.storeId,
       canDiscount,
     });
+    if (missingDiscountReason({ ...trustedCart, deliveryGp: cart.deliveryGp }) && (await getStore(ctx.storeId)).data?.requireDiscountReason) {
+      return { orderId: null, orderNumber: null, error: "ร้านนี้ต้องเลือกเหตุผลของส่วนลด — เปิดส่วนลดแล้วแตะเหตุผลก่อนคิดเงิน" };
+    }
 
     // Product reward vouchers: validate the voucher + catalog server-side, then append a ฿0
     // line (stock still deducts via the order RPC). Vouchers are reserved (single-use) before
@@ -962,6 +993,24 @@ async function createPosOrderCore(
       ctx.storeId,
       result.data.id,
     );
+
+    const giver = opts?.ticketCart?.discountByUserId;
+    if (giver && giver !== user.id && !cart.deliveryGp && sameBillDiscount(opts.ticketCart!, trustedCart)) {
+      // ไม่สำเร็จ = บิลยังเก็บเงินได้ แค่ชื่อคนให้ส่วนลดเป็นคนเก็บเงิน
+      const marked = await setOrderDiscountGiver(result.data.id, ctx.storeId, giver).catch(() => ({ error: true }));
+      if (marked.error) {
+        await safeLog({
+          level: "warn",
+          source: "pos.discount",
+          action: "setDiscountGiver",
+          message: "ระบุคนที่ให้ส่วนลดของบิลพักไม่สำเร็จ",
+          organizationId: ctx.organizationId,
+          storeId: ctx.storeId,
+          actorUserId: user.id,
+          context: { orderId: result.data.id },
+        });
+      }
+    }
 
     // Order exists — แนบสิทธิ์แพ็กกับออเดอร์ (ส่งซ้ำ → RPC คืนสิทธิ์รอบใหม่ให้เอง)
     if (reservedPassRedemptionIds.length > 0) {
@@ -1411,6 +1460,8 @@ export async function checkoutAndPayAction(
     trueMoney?: { confirmReason?: string | null } | null;
     beam?: { gatewayPaymentId: string } | null;
     memberVerificationId?: string | null;
+    /** คิดเงินจากบิลพักใบนี้ */
+    ticketId?: string | null;
     /** แอปเดลิเวอรีโอนให้ร้านทีหลัง (ใช้กับบิลที่กดปุ่มแอปเท่านั้น) */
     deliveryAppPaysLater?: boolean;
     /** รหัสคำขอครั้งก่อนที่คำตอบหาย (เน็ตหลุด) — ตรวจบิลนั้นก่อนสร้าง/เก็บเงิน */
@@ -1521,7 +1572,13 @@ export async function checkoutAndPayAction(
     }
 
     const canDiscount = !cartRequestsDiscount(cart) || resolved.can("pos.discount");
-    const created = await createPosOrderCore(user, ctx, canDiscount, cart, opts);
+    const created = await createPosOrderCore(user, ctx, canDiscount, cart, {
+      ...opts,
+      ticketCart:
+        cart.discount > 0 && opts?.ticketId && UUID_RE.test(opts.ticketId)
+          ? ((await getSavedTicket(opts.ticketId, ctx.storeId)).data?.cart ?? null)
+          : null,
+    });
     if (created.error || !created.orderId || !created.orderNumber) {
       return { orderId: null, orderNumber: null, order: null, failedStage: "order", error: created.error ?? "ไม่สามารถสร้างออร์เดอร์ได้" };
     }
@@ -2221,6 +2278,7 @@ export async function consolidateTableBillAction(input: {
       const created = await createPosOrderCore(user, ctx, canDiscount, cart, {
         tableId: input.tableId,
         tableNumber: tableLabel,
+        ticketCart: cart,
         // ผูกกับเวอร์ชันของตั๋ว: ตั๋วเปลี่ยน = ออเดอร์ใหม่ (RPC ตรวจเวอร์ชันซ้ำอีกชั้น)
         idempotencyKey: `tblpos-${input.operationKey}-${Date.parse(ticketUpdatedAt ?? "") || 0}`,
       });
@@ -2243,7 +2301,8 @@ export async function consolidateTableBillAction(input: {
       if (posOrderId) {
         await supabase
           .from("orders")
-          .update({ status: "cancelled", updated_at: new Date().toISOString() })
+          // คำนำหน้า system: = ระบบปิดบิลชั่วคราวเอง ไม่ใช่พนักงานยกเลิก (รายการยังอยู่ในตั๋ว)
+          .update({ status: "cancelled", void_reason: "system:รวมบิลโต๊ะไม่สำเร็จ รายการยังอยู่ในตั๋ว", updated_at: new Date().toISOString() })
           .eq("id", posOrderId)
           .eq("store_id", ctx.storeId)
           .in("status", ["open", "pending_payment"])
@@ -2584,12 +2643,12 @@ export async function settleWholeTableAction(
             changeAmount: method === "cash" ? 0 : undefined,
             qrPaymentVerified: method === "qr_promptpay" ? true : undefined,
           },
-          { tableId, tableNumber: ticket.tableNumber, customerId: null },
+          { tableId, tableNumber: ticket.tableNumber, customerId: null, ticketId: ticket.id },
         );
         if (res.error) {
           return { error: `ตั๋ว ${ticket.label || ticket.ticketNumber}: ${res.error}`, settledCount, total, closed: false };
         }
-        await deleteSavedTicket(ticket.id, ctx.storeId);
+        if (res.orderId) await finishSavedTicket(ticket.id, ctx.storeId, res.orderId);
         settledCount += 1;
         total += ticket.cart.total;
       }
@@ -2649,12 +2708,12 @@ export async function settleWholeTableAction(
           changeAmount: method === "cash" ? 0 : undefined,
           qrPaymentVerified: method === "qr_promptpay" ? true : undefined,
         },
-        { tableId, tableNumber: ticket.tableNumber, customerId: null },
+        { tableId, tableNumber: ticket.tableNumber, customerId: null, ticketId: ticket.id },
       );
       if (res.error) {
         return { error: `ตั๋ว ${ticket.label || ticket.ticketNumber}: ${res.error}`, settledCount, total, closed: false };
       }
-      await deleteSavedTicket(ticket.id, ctx.storeId);
+      if (res.orderId) await finishSavedTicket(ticket.id, ctx.storeId, res.orderId);
       settledCount += 1;
       total += ticket.cart.total;
     }
@@ -2676,18 +2735,21 @@ export async function voidOrderAction(
   try {
     await requirePermission("pos.delete_bill");
     const { user, ctx } = await getStoreContext();
+    // เจ้าของเลือกแล้ว (2 ม.ค. 2027): ยกเลิกบิลต้องมีเหตุผลทุกครั้ง
+    const why = normalizeReason(reason);
+    if (!why) return { error: "แตะเลือกเหตุผลก่อนยกเลิกบิล" };
 
-    const result = await voidOrder(orderId, ctx.storeId, user.id, reason);
+    const result = await voidOrder(orderId, ctx.storeId, user.id, why);
     if (result.error) return { error: result.error.userMessage };
     notifyOwnerSafely({
       type: "order_cancelled",
       organizationId: ctx.organizationId,
       storeId: ctx.storeId,
       title: "มีการยกเลิกออเดอร์",
-      message: `ออเดอร์ ${orderId} ถูกยกเลิก: ${reason || "ไม่ระบุเหตุผล"}`,
+      message: `ออเดอร์ ${orderId} ถูกยกเลิก: ${why}`,
       metadata: {
         orderId,
-        reason: reason || null,
+        reason: why,
       },
     });
     return { error: null };

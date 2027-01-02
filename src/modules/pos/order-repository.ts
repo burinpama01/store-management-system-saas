@@ -560,3 +560,18 @@ export async function listTodayOrders(storeId: string, storeTimezone = "Asia/Ban
   const today = getStoreLocalDate(storeTimezone, new Date());
   return listOrdersHistory(storeId, storeTimezone, { fromDate: today, toDate: today, limit: 100 });
 }
+
+/**
+ * บิลพักที่คนอื่นให้ส่วนลดไว้: ระบุคนนั้นแทนคนเก็บเงิน
+ * ใช้ service role เพราะ trigger ไม่ยอมให้ผู้ใช้ระบุชื่อคนอื่นเอง (คนเรียกต้องอ่านชื่อจากตั๋วในฐานข้อมูล)
+ */
+export async function setOrderDiscountGiver(orderId: string, storeId: string, userId: string) {
+  const service = await createSupabaseServiceClient();
+  const { error } = await service
+    .from("orders")
+    .update({ discount_by_user_id: userId })
+    .eq("id", orderId)
+    .eq("store_id", storeId)
+    .gt("discount", 0);
+  return { error: error ? mapError(error) : null };
+}

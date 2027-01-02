@@ -41,7 +41,7 @@ describe("POS server-backed saved tickets", () => {
     expect(repository).toContain("ticket.cart.storeId === storeId");
     expect(repository).toContain("Array.isArray(ticket.cart.items)");
     expect(repository).toContain('.select("id")');
-    expect(repository).toContain("ไม่พบตั๋วที่ต้องการลบ");
+    expect(repository).toContain('supabase.rpc("finish_pos_saved_ticket"');
   });
 
   it("extends saved tickets with restaurant context metadata", () => {
@@ -70,8 +70,8 @@ describe("POS server-backed saved tickets", () => {
 
     expect(repository).toContain("tableId: row.table_id ?? undefined");
     expect(repository).toContain("table_id: input.ticket.tableId ?? null");
-    expect(repository).toContain("deleteSavedTicketAndCloseTable");
-    expect(repository).toContain('supabase.rpc("delete_pos_saved_ticket_and_close_table"');
+    expect(repository).toContain("p_close_table: opts.closeTable ?? false");
+    expect(repository).toContain('supabase.rpc("delete_pos_saved_ticket"');
     expect(databaseTypes).toContain("table_id: string | null");
     expect(databaseTypes).toContain("customer_name: string | null");
   });
@@ -89,7 +89,7 @@ describe("POS server-backed saved tickets", () => {
     expect(actions).toContain("return { ticket: null, error: \"ไม่พบโต๊ะนี้ในร้านค้า\" }");
     expect(actions).toContain("buildTrustedCartFromCatalog(ticket.cart");
     expect(actions).toContain("saveSavedTicket({");
-    expect(actions).toContain("deleteSavedTicket(ticketId, ctx.storeId)");
+    expect(actions).toContain("deleteSavedTicket(ticketId, ctx.storeId, {");
     expect(actions).toContain("payment.method === \"qr_promptpay\" && payment.qrPaymentVerified !== true");
   });
 
@@ -99,9 +99,9 @@ describe("POS server-backed saved tickets", () => {
 
     expect(actions).toContain("listTodayOrdersAction");
     expect(actions).toContain("listTodayOrders(ctx.storeId, ctx.storeTimezone)");
-    expect(actions).toContain("deleteSavedTicketAction(ticketId: string, opts?: { closeRelatedTableSession?: boolean })");
+    expect(actions).toContain("opts?: { closeRelatedTableSession?: boolean; reason?: string | null }");
     expect(actions).toContain("opts?.closeRelatedTableSession");
-    expect(actions).toContain("deleteSavedTicketAndCloseTable(ticketId, ctx.storeId)");
+    expect(actions).toContain("closeTable: opts?.closeRelatedTableSession");
     expect(repository).toContain("export async function listTodayOrders");
     expect(repository).toContain("getStoreLocalDate(storeTimezone");
     expect(repository).toContain(".order(\"created_at\", { ascending: false })");

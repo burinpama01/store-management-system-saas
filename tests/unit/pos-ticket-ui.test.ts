@@ -142,7 +142,7 @@ describe("POS ticket UX guards", () => {
     expect(stateIndex).toBeGreaterThan(writeIndex);
     expect(source).toContain("startTicketTransition");
     expect(source).toContain("saveSavedTicketAction(ticket)");
-    expect(source).toContain("deleteSavedTicketAction(ticketId, { closeRelatedTableSession })");
+    expect(source).toContain('closeRelatedTableSession: answer.action === "close"');
   });
 
   it("loads saved ticket cache after mount so localStorage counts do not break hydration", () => {
@@ -157,7 +157,7 @@ describe("POS ticket UX guards", () => {
 
   it("does not clear a paid ticket from local cache when server delete fails", () => {
     const source = read("src/app/pos/PosTerminal.tsx");
-    const deleteIndex = source.indexOf("const deleteResult = await deleteSavedTicketAction(activeTicketId)");
+    const deleteIndex = source.indexOf("const deleteResult = await finishSavedTicketAction(activeTicketId, paidOrderId)");
     const errorIndex = source.indexOf("if (deleteResult.error)");
     const clearIndex = source.indexOf("persistSavedTickets(savedTickets.filter((ticket) => ticket.id !== activeTicketId))");
 
@@ -477,7 +477,7 @@ describe("POS ticket UX guards", () => {
     expect(paymentSource).not.toContain("กำลังบันทึก...");
     expect(confirmSource).toContain("collectPaymentAction(order.orderId");
     expect(confirmSource).not.toContain("saveSavedTicketAction");
-    expect(confirmSource).toContain("deleteSavedTicketAction(activeTicketId)");
+    expect(confirmSource).toContain("finishSavedTicketAction(activeTicketId, paidOrderId)");
   });
 
   it("requires QR verification before settling table bills", () => {

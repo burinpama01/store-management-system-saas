@@ -41,6 +41,8 @@ function mapStore(row: StoreRow): Store {
     dailySummaryEmailEnabled: row.daily_summary_email_enabled ?? true,
     closingTime: formatClosingTime(row.closing_time) || undefined,
     reportDayStartHour: normalizeDayStartHour(row.report_day_start_hour),
+    requireTicketDeleteReason: row.require_ticket_delete_reason ?? false,
+    requireDiscountReason: row.require_discount_reason ?? false,
     qrOrderingMode: row.qr_ordering_mode,
     tableOpenPolicy: row.table_open_policy,
     serviceButtons: parseServiceButtons(row.qr_service_buttons),
@@ -190,6 +192,9 @@ export interface UpdateStoreInput {
   closingTime?: string | null;
   /** 0–9; undefined = ไม่แตะค่าเดิม */
   reportDayStartHour?: number;
+  /** undefined = ไม่แตะค่าเดิม */
+  requireTicketDeleteReason?: boolean;
+  requireDiscountReason?: boolean;
   locale?: string;
   buffetEnabled?: boolean;
   qrOrderingEnabled?: boolean;
@@ -236,6 +241,8 @@ export async function updateStore(storeId: string, organizationId: string, input
       timezone: input.timezone,
       closing_time: input.closingTime,
       report_day_start_hour: input.reportDayStartHour,
+      require_ticket_delete_reason: input.requireTicketDeleteReason,
+      require_discount_reason: input.requireDiscountReason,
       locale: input.locale,
       buffet_enabled: input.buffetEnabled,
       qr_ordering_enabled: input.qrOrderingEnabled,

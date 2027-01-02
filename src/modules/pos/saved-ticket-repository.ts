@@ -157,28 +157,31 @@ export async function saveSavedTicket(input: SaveSavedTicketInput) {
   return { data: mapSavedTicket(data), error: null };
 }
 
-export async function deleteSavedTicket(ticketId: string, storeId: string) {
+/** พนักงานลบบิลพัก — ฐานข้อมูลจดว่าใครลบ เหตุผล เวลา และยอด (pos_cancel_events) */
+export async function deleteSavedTicket(
+  ticketId: string,
+  storeId: string,
+  opts: { reason?: string | null; closeTable?: boolean } = {},
+) {
   const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase
-    .from("pos_saved_tickets")
-    .delete()
-    .eq("id", ticketId)
-    .eq("store_id", storeId)
-    .select("id")
-    .maybeSingle();
-
+  const { error } = await supabase.rpc("delete_pos_saved_ticket", {
+    p_store_id: storeId,
+    p_ticket_id: ticketId,
+    p_reason: opts.reason ?? "",
+    p_close_table: opts.closeTable ?? false,
+  });
   if (error) return { ok: false, error: mapError(error) };
-  if (!data) return { ok: false, error: mapError(new Error("ไม่พบตั๋วที่ต้องการลบ")) };
   return { ok: true, error: null };
 }
 
-export async function deleteSavedTicketAndCloseTable(ticketId: string, storeId: string) {
+/** ตั๋วกลายเป็นบิลแล้ว: เอาตั๋วออกโดยไม่นับเป็นการลบ (ฐานข้อมูลตรวจบิลซ้ำ) */
+export async function finishSavedTicket(ticketId: string, storeId: string, orderId: string) {
   const supabase = await createSupabaseServerClient();
-  const { error } = await supabase.rpc("delete_pos_saved_ticket_and_close_table", {
-    p_ticket_id: ticketId,
+  const { error } = await supabase.rpc("finish_pos_saved_ticket", {
     p_store_id: storeId,
+    p_ticket_id: ticketId,
+    p_order_id: orderId,
   });
-
   if (error) return { ok: false, error: mapError(error) };
   return { ok: true, error: null };
 }

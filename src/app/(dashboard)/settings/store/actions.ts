@@ -61,6 +61,10 @@ export async function updateStoreAction(
     const dayStartRaw = formData.get("reportDayStartHour");
     const reportDayStartHour =
       dayStartRaw === null ? undefined : /^\d$/.test(String(dayStartRaw)) ? Number(dayStartRaw) : Number.NaN;
+    // ช่องนี้อยู่ในฟอร์มเสมอเมื่อมี reasonRules — ฟอร์มอื่นที่ไม่มีต้องไม่ปิดค่าที่ร้านเปิดไว้
+    const hasReasonRules = formData.get("reasonRules") === "1";
+    const requireTicketDeleteReason = hasReasonRules ? formData.get("requireTicketDeleteReason") === "1" : undefined;
+    const requireDiscountReason = hasReasonRules ? formData.get("requireDiscountReason") === "1" : undefined;
     const locale = (formData.get("locale") as string | null)?.trim() ?? "th-TH";
     const currencyCode = (formData.get("currencyCode") as string | null)?.trim() ?? "THB";
     const buffetEnabled = formData.get("buffetEnabled") === "1";
@@ -133,6 +137,8 @@ export async function updateStoreAction(
       timezone,
       closingTime,
       reportDayStartHour,
+      requireTicketDeleteReason,
+      requireDiscountReason,
       locale,
       currencyCode,
       buffetEnabled,

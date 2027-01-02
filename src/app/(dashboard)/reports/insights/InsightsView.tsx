@@ -21,7 +21,9 @@ import {
 } from "@/modules/reports/insights";
 import { Button } from "@/shared/components/ui";
 import type { ExpenseReport } from "@/modules/reports/expense-report";
+import type { SideSales } from "@/modules/reports/side-sales";
 import { ExpenseSection } from "./ExpenseSection";
+import { SideSalesSection } from "./SideSalesSection";
 import { HorizontalBars, HourHeatmap, Legend, StackedBarChart, baht, seriesColor, SERIES_COLORS } from "./charts";
 
 const METHOD_LABEL: Record<string, string> = {
@@ -40,12 +42,14 @@ interface Props {
   dayStartHour: number;
   data: InsightsRaw | null;
   error: string | null;
+  /** ยอดแยกบาร์กับครัว */
+  sides: { data: SideSales | null; error: string | null };
   breakEven?: BreakEvenBasis | null;
   /** null = ผู้ใช้ไม่มีสิทธิ์ดูรายจ่าย */
   expenses?: { data: ExpenseReport | null; error: string | null } | null;
 }
 
-export function InsightsView({ preset, from, to, today, dayStartHour, data, error, breakEven = null, expenses = null }: Props) {
+export function InsightsView({ preset, from, to, today, dayStartHour, data, error, sides, breakEven = null, expenses = null }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [customFrom, setCustomFrom] = useState(from);
@@ -103,14 +107,14 @@ export function InsightsView({ preset, from, to, today, dayStartHour, data, erro
       {error || !data ? (
         <div className="panel p-6 text-center text-sm text-[var(--color-danger)]">{error ?? "โหลดรายงานไม่สำเร็จ"}</div>
       ) : (
-        <InsightsBody data={data} pending={isPending} breakEven={breakEven} />
+        <InsightsBody data={data} sides={sides} pending={isPending} breakEven={breakEven} />
       )}
       {expenses && <ExpenseSection report={expenses.data} error={expenses.error} pending={isPending} />}
     </div>
   );
 }
 
-function InsightsBody({ data, pending, breakEven }: { data: InsightsRaw; pending: boolean; breakEven: BreakEvenBasis | null }) {
+function InsightsBody({ data, sides, pending, breakEven }: { data: InsightsRaw; sides: Props["sides"]; pending: boolean; breakEven: BreakEvenBasis | null }) {
   const categories = useMemo(() => categoryTotals(data.products), [data.products]);
   const stacked = useMemo(() => stackedCategorySeries(data, categories), [data, categories]);
   const rows = useMemo(() => productRows(data), [data]);
@@ -133,7 +137,7 @@ function InsightsBody({ data, pending, breakEven }: { data: InsightsRaw; pending
           <Kpi
             label="กำไรขั้นต้น"
             value={baht(profit.profit)}
-            sub={`มาร์จิ้น ${profit.marginPct}% · คิดจากยอด ${profit.coveragePct}% ที่มีสูตร`}
+            sub={`มาร์จิ้น ${profit.marginPct}% หลังส่วนลด · คิดจากยอด ${profit.coveragePct}% ที่มีสูตร`}
           />
         ) : (
           <Kpi label="กำไรขั้นต้น" value="—" sub="ตั้งสูตรต้นทุนเมนูเพื่อดูกำไร" href="/costing" />
@@ -171,6 +175,8 @@ function InsightsBody({ data, pending, breakEven }: { data: InsightsRaw; pending
             </Section>
             <TopMenus rows={rows} />
           </div>
+
+          <SideSalesSection data={sides.data} error={sides.error} />
 
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <Section title="ช่วงเวลาขายดี" subtitle="ยอดขายตามวันและชั่วโมงบนนาฬิกาจริง (เวลาร้าน)">
