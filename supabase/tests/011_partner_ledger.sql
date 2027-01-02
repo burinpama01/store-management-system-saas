@@ -206,6 +206,7 @@ do $$ begin
   perform pg_temp.ok(pg_temp.tot(1) = '100900/2000/0/0', 'ยกเลิกบิลอื่นไม่กระทบ');
   perform purchase_bill_void('99990000-0000-0000-0000-000000000391', 'คืนของ');
   perform pg_temp.ok(pg_temp.tot(1) = '100600/2000/0/0', 'ยกเลิกบิล เงินลงทุนของบิลลดตาม');
+  perform pg_temp.ok(exists (select 1 from partner_ledger_events where action = 'entry_voided' and detail->>'description' like 'บิล%300.00'), 'ประวัติบอกว่าบิลไหนถูกยกเลิก');
 end $$;
 reset role;
 

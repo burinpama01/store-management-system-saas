@@ -565,7 +565,8 @@ begin
    where p.bill_id = new.id and p.kind = 'payment' and e.transaction_id = p.transaction_id and e.voided_at is null;
   get diagnostics v_n = row_count;
   if v_n > 0 then
-    perform public.partner_log(new.organization_id, new.store_id, 'entry_voided', jsonb_build_object('billId', new.id, 'reason', 'บิลซื้อถูกยกเลิก', 'count', v_n));
+    perform public.partner_log(new.organization_id, new.store_id, 'entry_voided', jsonb_build_object('billId', new.id,
+      'description', concat_ws(' ', 'บิล', coalesce(new.supplier_name, new.bill_no), to_char(new.total, 'FM999,999,999,990.00')), 'reason', 'บิลซื้อถูกยกเลิก', 'count', v_n));
   end if;
   return new;
 end;

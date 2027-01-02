@@ -58,6 +58,24 @@ describe("หน้าสมุดหุ้นส่วน", () => {
     expect(screen.getByText(/เอ · ลงทุน · แก้ว/)).toBeTruthy();
   });
 
+  it("ประวัติบอกว่าใครทำอะไร กับใคร เท่าไร และรายการที่ไม่ได้ใส่คำอธิบายไม่ขึ้นคำซ้ำ", () => {
+    const at = "2026-12-31T03:00:00Z";
+    const linked = [{ ...partners[0], userId: "u1" }, partners[1]];
+    view({
+      partners: linked,
+      entries: [{ ...entry, kind: "withdrawal", source: "money", description: "ถอน", transactionId: null, createdShopSide: false }],
+      events: [
+        { id: "1", actorId: "u1", action: "entry_added", createdAt: at, detail: { kind: "withdrawal", partnerId: "p1", total: 300, description: "ถอน" } },
+        { id: "2", actorId: "u9", action: "entry_added", createdAt: at, detail: { payers: [{ partnerId: "p0" }, { partnerId: "p1" }], total: 1000, description: "แก้ว" } },
+        { id: "3", actorId: null, action: "shares_set", createdAt: at, detail: { effectiveFrom: "2026-12-01", items: shareSets[0].items } },
+      ],
+    });
+    expect(screen.getByText(/ลงรายการ: บี · ถอน · 300.00 บาท \(โดย เอ\)$/)).toBeTruthy();
+    expect(screen.getByText(/ลงรายการ: เอ, บี · แก้ว · 1,000.00 บาท$/)).toBeTruthy();
+    expect(screen.getByText(/ตั้งเปอร์เซ็นต์: เริ่ม ธันวาคม 2569 เอ 50% · บี 50%$/)).toBeTruthy();
+    expect(screen.getByText("เอ · ถอน")).toBeTruthy();
+  });
+
   it("หลายคนจ่าย: ยอดไม่ครบกดบันทึกไม่ได้ ครบแล้วส่งของทุกคน", async () => {
     const user = userEvent.setup();
     view();

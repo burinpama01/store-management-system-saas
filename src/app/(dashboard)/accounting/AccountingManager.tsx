@@ -42,7 +42,7 @@ function TransactionPhotos({ transactionId, count }: { transactionId: string; co
   };
   return (
     <>
-      <button type="button" onClick={() => void show()} className="ml-2 inline-flex min-h-11 items-center text-xs font-medium text-blue-700 underline">
+      <button type="button" onClick={() => void show()} className="inline-flex min-h-11 items-center text-xs font-medium text-blue-700 underline">
         ดูรูป ({count})
       </button>
       {open && (
@@ -383,8 +383,9 @@ export function AccountingManager({
                           )
                         )}
                       </td>
-                      <td className="px-3 py-2 text-gray-500 truncate max-w-[160px]">
-                        {tx.note ?? "—"}
+                      <td className="px-3 py-2 text-gray-500 max-w-[160px]">
+                        {/* ตัดเฉพาะข้อความ: ถ้าปุ่มดูรูปอยู่ในกล่องที่ตัดด้วย หมายเหตุยาวจะดันปุ่มหายจนกดไม่ได้ */}
+                        <span className="block truncate">{tx.note ?? "—"}</span>
                         {photoCounts[tx.id] > 0 && <TransactionPhotos transactionId={tx.id} count={photoCounts[tx.id]} />}
                       </td>
                       <td
