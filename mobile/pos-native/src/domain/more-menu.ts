@@ -1,8 +1,8 @@
 /** เมนูหน้า "เพิ่มเติม" แยกตามหมวด — สิทธิ์การเห็นเท่าเดิม แค่จัดกลุ่มใหม่ */
-export type MoreId = 'approvals' | 'attendance' | 'leave' | 'advance' | 'finance' | 'music' | 'home' | 'cash' | 'tickets' | 'tables' | 'kitchen' | 'online' | 'rider' | 'printers' | 'display' | 'settings' | 'ai';
+export type MoreId = 'approvals' | 'attendance' | 'leave' | 'advance' | 'finance' | 'stock' | 'music' | 'home' | 'cash' | 'tickets' | 'tables' | 'kitchen' | 'online' | 'rider' | 'printers' | 'display' | 'settings' | 'ai';
 export type MoreItem = { id: MoreId; label: string; icon: string; /** ระหว่างระบบทำงานอยู่ยังกดได้ */ whileBusy?: boolean };
 export type MoreSection = { title: string; items: MoreItem[] };
-type Access = Partial<Record<'approvals' | 'attendance' | 'leave' | 'advance' | 'finance' | 'music' | 'tables' | 'kitchen' | 'online' | 'rider', unknown>>;
+type Access = Partial<Record<'approvals' | 'attendance' | 'leave' | 'advance' | 'finance' | 'stock' | 'music' | 'tables' | 'kitchen' | 'online' | 'rider', unknown>>;
 
 export function moreSections(access: Access | null | undefined, { demo, ai }: { demo: boolean; ai: boolean }): MoreSection[] {
   const real = (id: keyof Access) => !demo && !!access?.[id];
@@ -26,6 +26,7 @@ export function moreSections(access: Access | null | undefined, { demo, ai }: { 
       [real('advance'), { id: 'advance', label: 'เบิกเงิน', icon: '฿' }],
     ]],
     ['ร้านและเครื่อง', [
+      [real('stock'), { id: 'stock', label: 'สต็อกวัตถุดิบ / ตรวจนับ', icon: '▥' }],
       [real('music'), { id: 'music', label: 'เพลงในร้าน', icon: '♪' }],
       [true, { id: 'printers', label: 'เครื่องพิมพ์', icon: '▤', whileBusy: true }],
       [!demo, { id: 'display', label: 'จับคู่จอลูกค้า', icon: '▭', whileBusy: true }],

@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
   printMode: vi.fn(), activeQr: vi.fn(), stations: vi.fn(), scope: vi.fn(), order: vi.fn(), products: vi.fn(), log: vi.fn(), pushRegister: vi.fn(), pushDelete: vi.fn(),
   clockIn: vi.fn(), clockOut: vi.fn(), backdate: vi.fn(), decideBackdate: vi.fn(), myView: vi.fn(), getStore: vi.fn(), salesTarget: vi.fn(), logError: vi.fn(), qrPending: vi.fn(),
   floorPlan: vi.fn(), getTable: vi.fn(),
-  displayApprove: vi.fn(), displayList: vi.fn(), displayRevoke: vi.fn(),
+  inventoryOn: vi.fn(), displayApprove: vi.fn(), displayList: vi.fn(), displayRevoke: vi.fn(),
   activeToday: vi.fn(), decide: vi.fn(), cap: vi.fn(), leaveImage: vi.fn(), requestLeave: vi.fn(), cancelLeave: vi.fn(), cancelAdvance: vi.fn(), requestAdvance: vi.fn(), availability: vi.fn(), loadApprovals: vi.fn(), loadMine: vi.fn(), countApprovals: vi.fn(), payroll: vi.fn(),
 }));
 vi.mock('@/app/(dashboard)/approvals/actions', () => ({ decideApprovalAction: m.decide, getAdvanceCapAction: m.cap, getLeaveImageAction: m.leaveImage }));
@@ -53,6 +53,7 @@ vi.mock('@/modules/system/event-log', () => ({ logSystemEvent: m.log, logActionE
 vi.mock('@/modules/floor-plan/repository', () => ({ getPublishedFloorPlan: m.floorPlan }));
 vi.mock('@/modules/hr/advanced/sales-target', () => ({ loadSalesTarget: m.salesTarget }));
 
+vi.mock('@/modules/inventory/repository', () => ({ isInventoryEnabled: m.inventoryOn }));
 vi.mock('@/modules/accounting/backdate-requests',()=>({listFinanceBackdates:async()=>({data:[],error:null}),requestFinanceBackdate:async()=>({error:null,status:'pending'}),decideFinanceBackdate:async()=>({error:null})}));
 import { applyPassLines, nativeParity, parityBodyLimit, receiptHeader } from '@/modules/native-pos/parity';
 
@@ -255,6 +256,20 @@ describe('native parity operations', () => {
     expect(m.qrPending).toHaveBeenCalledWith({ storeId, userId: 'user', role: 'kitchen' });
     expect((await call('qr-pending', 'GET', undefined, '', { ...scope, can: (p: string) => p === 'pos.use' }))?.status).toBe(403);
     expect((await call('qr-pending', 'POST'))?.status).toBe(405);
+  });
+
+  it('parity-config เปิดหน้าสต็อก: พนักงานเมื่อสาขาเปิดคลัง ผู้จัดการขึ้นไปเห็นก่อนเพื่อจัดรอบนับ', async () => {
+    m.storeTables.mockResolvedValue({ data: [], error: null }); m.stations.mockResolvedValue({ data: [], error: null }); m.onlineEnabled.mockResolvedValue(false); m.memberSwitch.mockResolvedValue(false);
+    const stock = async (role: string, can: string[]) => ((await call('parity-config', 'GET', undefined, '', { ...scope, role, can: (p: string) => can.includes(p) }))?.body as { stock: boolean }).stock;
+    m.inventoryOn.mockResolvedValue(false);
+    expect([await stock('staff', ['pos.use']), await stock('cashier', ['pos.use']), await stock('manager', ['pos.use']), await stock('owner', ['pos.use'])]).toEqual([false, false, true, true]);
+    m.inventoryOn.mockResolvedValue(true);
+    expect([await stock('staff', ['pos.use']), await stock('cashier', ['pos.use'])]).toEqual([true, true]);
+    m.inventoryOn.mockRejectedValue(new Error('down')); expect(await stock('cashier', ['pos.use'])).toBe(false);
+  });
+  it('คำสั่งสต็อกผ่านด่านของตัวเอง ไม่ต้องมี pos.use และเรียกผิด method ไม่ได้', async () => {
+    expect((await call('stock-count', 'GET'))?.status).toBe(405);
+    expect((await call('stock', 'GET', undefined, '', { ...scope, can: () => false }))?.body).toEqual({ error: 'ไม่มีสิทธิ์ดูสต็อก' });
   });
 
   it('parity-config enables the QR alert only for stores with active tables and QR order permission', async () => {

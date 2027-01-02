@@ -1,0 +1,53 @@
+/** หน้า "สต็อกวัตถุดิบ" ในแอป POS — ไม่มีราคาหรือต้นทุนในข้อมูลที่ส่งออก */
+export type NativeCountFrequency = 'daily' | 'weekly' | 'monthly';
+export type NativeCountSide = 'bar' | 'kitchen' | 'all';
+/** open = ยังนับไม่ครบฝั่ง · matched = ตรงกับระบบ · superseded = มียอดใหม่กว่าแล้ว */
+export type NativeCountStatus = 'open' | 'pending' | 'matched' | 'approved' | 'rejected' | 'superseded';
+
+export interface NativeStockUnits {
+  purchaseUnit: string;
+  usageUnit: string;
+  /** 1 หน่วยซื้อ = กี่หน่วยใช้ — ยอดทุกช่องเป็นหน่วยใช้ */
+  usagePerPurchase: number;
+}
+export interface NativeCountEntry { side: NativeCountSide; qty: number; note: string | null; countedByName: string; countedAt: string; mine: boolean }
+export interface NativeStockItem extends NativeStockUnits {
+  ingredientId: string;
+  name: string;
+  category: string | null;
+  frequency: NativeCountFrequency | null;
+  /** ยอดขั้นต่ำ (ingredients.reorder_point) null = ไม่ได้ตั้ง */
+  minQty: number | null;
+  /** ยอดคลังที่อนุมัติแล้ว null = ยังไม่เคยตั้งยอด */
+  onHand: number | null;
+  /** ยอดล่าสุดที่รู้ รวมผลนับที่รออนุมัติ */
+  level: number | null;
+  low: 'low' | 'out' | null;
+  sides: NativeCountSide[];
+  /** ฝั่งที่ยังไม่นับในรอบนี้ */
+  dueSides: NativeCountSide[];
+  status: NativeCountStatus | null;
+  entries: NativeCountEntry[];
+}
+export interface NativePendingCount extends NativeStockUnits {
+  countId: string;
+  ingredientId: string;
+  name: string;
+  frequency: NativeCountFrequency;
+  periodStart: string;
+  countedQty: number;
+  /** ยอดระบบตอนนับครบ null = ยังไม่เคยตั้งยอด (อนุมัติแล้วเป็นยอดเริ่มต้น) */
+  systemQty: number | null;
+  /** ผลนับของตัวเอง อนุมัติเองไม่ได้ (เจ้าของได้) */
+  isOwn: boolean;
+  entries: NativeCountEntry[];
+}
+export interface NativeStock {
+  /** สาขาเปิดคลังแล้ว — ปิดอยู่ ผู้จัดการจัดหมวดล่วงหน้าได้ แต่ยังนับไม่ได้ */
+  enabled: boolean;
+  canManage: boolean;
+  items: NativeStockItem[];
+  pending: NativePendingCount[];
+}
+/** due = รายวันที่ยังไม่นับ · low = ใกล้หมด/หมด (lowNames ไม่เกิน 3 ชื่อแรก) · pending = ผลนับรอผู้จัดการอนุมัติ */
+export interface NativeStockBadge { due: number; low: number; lowNames: string[]; pending: number }

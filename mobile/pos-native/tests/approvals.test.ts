@@ -66,7 +66,8 @@ describe('รออนุมัติ', () => {
     expect(app.match(/parity\?\.approvals && !isDemo && <View><(Entry)?Button secondary label="รออนุมัติ"/g)).toHaveLength(1);
     // หน้าเพิ่มเติม: สิทธิ์และจุดแดงอยู่ใน MoreMenu
     expect(read('../src/domain/more-menu.ts')).toContain("[real('approvals'), { id: 'approvals'"); expect(read('../src/MoreMenu.tsx')).toContain("{item.id === 'approvals' && <Badge corner count={pendingApprovals} />}");
-    expect(app).toContain("{id === 'more' && <Badge corner count={pendingApprovals} />}");
+    // ปุ่มเพิ่มเติมรวมคำขอรออนุมัติกับงานสต็อก
+    expect(app).toContain('const moreCount = pendingApprovals + stockTodo(stockBadge);'); expect(app).toContain("{id === 'more' && <Badge corner count={moreCount}");
   });
   it('คำขอของตัวเองไม่มีปุ่มปฏิเสธ/ยืนยัน', () => {
     expect(read('../src/Approvals.tsx')).toContain("{waiting && !item.isOwn && <View style={{ flexDirection: 'row'");
