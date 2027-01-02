@@ -369,7 +369,7 @@ export function TableBillModal({
                 </div>
               ) : (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-3 text-center text-xs text-amber-700">
-                  ยังไม่ได้ตั้งเลข PromptPay ของร้าน (ตั้งค่า › ใบเสร็จ)
+                  ยังไม่ได้ตั้งเลข PromptPay ของร้าน (ตั้งค่า › เครื่องพิมพ์)
                 </div>
               )}
 

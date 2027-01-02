@@ -12,6 +12,7 @@
 import { createSupabaseServiceClient } from "@/server/integrations/supabase/server";
 import { parseSetupProfileOrNull } from "@/modules/onboarding/setup-profile";
 import { bangkokDateIso, pickActivationNudge } from "@/modules/onboarding/nudges";
+import { hasQrPayment } from "@/modules/onboarding/repository";
 import { getStepCopy } from "@/modules/onboarding/step-copy";
 import type { Database } from "@/server/integrations/supabase/database.types";
 import { notifyOwnerNow } from "@/modules/notifications/dispatcher";
@@ -101,6 +102,10 @@ export async function GET(req: Request): Promise<Response> {
       countRows("orders", { status: "paid" }),
     ]);
 
+    // ถามเฉพาะร้านที่ยังไม่เคยขาย (ร้านอื่นไม่ถูกเตือนอยู่แล้ว) · อ่านไม่ได้ = ไม่เตือนเรื่องพร้อมเพย์ผิด ๆ
+    const qrPaymentReady =
+      paidOrders > 0 || (await hasQrPayment(supabase, store.id, store.organization_id).catch(() => true));
+
     // activation_nudge_log is intentionally NOT typed in database.types — including it
     // collapses supabase-js generics repo-wide (TS instantiation budget, see log 2026-08-28).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -121,6 +126,7 @@ export async function GET(req: Request): Promise<Response> {
         printers,
         members,
         paidOrders,
+        qrPaymentReady,
       },
       profile: setupProfile,
       nudgedStepsToday,

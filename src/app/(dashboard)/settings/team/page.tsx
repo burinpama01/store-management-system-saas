@@ -29,6 +29,7 @@ export default async function TeamSettingsPage() {
       members={membersRes.data ?? []}
       currentUserId={user.id}
       canManageUsers={resolved.can("users.manage")}
+      canAddStaff={resolved.can("users.manage") && resolved.can("attendance.manage")}
       canManagePermissions={resolved.can("permissions.manage") && advancedPermissionsEnabled}
       permissionsLockedMessage={resolved.can("permissions.manage") ? permissionsLockedMessage : null}
       canManagePlatform={resolved.can("system.manage")}

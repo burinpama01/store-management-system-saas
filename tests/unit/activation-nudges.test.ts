@@ -8,6 +8,7 @@ const ready = {
   printers: 1,
   members: 0,
   paidOrders: 0,
+  qrPaymentReady: true,
 };
 
 describe("activation nudges — deterministic, once daily, stop on first paid order", () => {
@@ -31,7 +32,7 @@ describe("activation nudges — deterministic, once daily, stop on first paid or
   it("respects opt-out", () => {
     const r = pickActivationNudge({
       storeId: "s1",
-      readiness: { profileComplete: false, products: 0, tables: 0, printers: 0, members: 0, paidOrders: 0 },
+      readiness: { profileComplete: false, products: 0, tables: 0, printers: 0, members: 0, paidOrders: 0, qrPaymentReady: false },
       profile: { usesTables: true, needsPrinting: true },
       nudgedStepsToday: [],
       optedOut: true,
@@ -43,7 +44,7 @@ describe("activation nudges — deterministic, once daily, stop on first paid or
   it("nudges the readiness next step with the store+step+date idempotency key", () => {
     const r = pickActivationNudge({
       storeId: "s1",
-      readiness: { profileComplete: false, products: 0, tables: 0, printers: 0, members: 0, paidOrders: 0 },
+      readiness: { profileComplete: false, products: 0, tables: 0, printers: 0, members: 0, paidOrders: 0, qrPaymentReady: false },
       profile: { usesTables: true, needsPrinting: true },
       nudgedStepsToday: [],
       optedOut: false,
@@ -68,7 +69,7 @@ describe("activation nudges — deterministic, once daily, stop on first paid or
   it("skips steps that the setup profile says are not used (via readiness engine)", () => {
     const r = pickActivationNudge({
       storeId: "s1",
-      readiness: { profileComplete: true, products: 0, tables: 0, printers: 0, members: 0, paidOrders: 0 },
+      readiness: { profileComplete: true, products: 0, tables: 0, printers: 0, members: 0, paidOrders: 0, qrPaymentReady: false },
       profile: { usesTables: false, needsPrinting: false },
       nudgedStepsToday: ["store-profile"],
       optedOut: false,
@@ -87,5 +88,19 @@ describe("activation nudges — deterministic, once daily, stop on first paid or
       now: new Date("2026-08-28T04:00:00Z"),
     });
     expect(r).toBeNull();
+  });
+
+  it("nudges promptpay after the catalog, but never a cash-only store", () => {
+    const args = {
+      storeId: "s1",
+      readiness: { ...ready, qrPaymentReady: false },
+      nudgedStepsToday: [],
+      optedOut: false,
+      now: new Date("2026-08-28T04:00:00Z"),
+    };
+    expect(pickActivationNudge({ ...args, profile: { usesTables: true, needsPrinting: true } })?.step).toBe("promptpay");
+    expect(
+      pickActivationNudge({ ...args, profile: { usesTables: true, needsPrinting: true, takesPromptPay: false } })?.step,
+    ).toBe("first-paid-order");
   });
 });

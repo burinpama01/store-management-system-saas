@@ -7,9 +7,15 @@ export type StoreSetupProfile = Readonly<{
   businessMode: BusinessMode;
   usesTables: boolean;
   needsPrinting: boolean;
+  /** ร้านรับเงินผ่านพร้อมเพย์ไหม — ไม่มีคีย์ = ร้านที่ตอบก่อนมีคำถามนี้ (ถือว่ารับ) */
+  takesPromptPay?: boolean;
+  /** ร้านมีพนักงานช่วยขายไหม — ไม่มีคีย์ = ยังไม่เคยถาม (ไม่แสดงขั้นของพนักงาน) */
+  hasStaff?: boolean;
 }>;
 
-const ALLOWED_KEYS = ["businessMode", "usesTables", "needsPrinting"] as const;
+// ข้อที่เพิ่มทีหลังต้องเว้นได้ ไม่งั้นคำตอบ 3 ข้อที่ร้านเดิมบันทึกไว้จะอ่านไม่ผ่านแล้วถูกถามใหม่
+const OPTIONAL_KEYS = ["takesPromptPay", "hasStaff"] as const;
+const ALLOWED_KEYS = ["businessMode", "usesTables", "needsPrinting", ...OPTIONAL_KEYS] as const;
 
 export function parseSetupProfile(value: unknown): StoreSetupProfile {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("invalid_profile");
@@ -19,7 +25,14 @@ export function parseSetupProfile(value: unknown): StoreSetupProfile {
     throw new Error("invalid_mode");
   }
   if (typeof p.usesTables !== "boolean" || typeof p.needsPrinting !== "boolean") throw new Error("invalid_options");
-  return { businessMode: p.businessMode, usesTables: p.usesTables, needsPrinting: p.needsPrinting };
+  const optional: { takesPromptPay?: boolean; hasStaff?: boolean } = {};
+  for (const key of OPTIONAL_KEYS) {
+    const answer = p[key];
+    if (answer === undefined) continue;
+    if (typeof answer !== "boolean") throw new Error("invalid_options");
+    optional[key] = answer;
+  }
+  return { businessMode: p.businessMode, usesTables: p.usesTables, needsPrinting: p.needsPrinting, ...optional };
 }
 
 /**

@@ -4,6 +4,7 @@
 export type ReadinessStepId =
   | "store-profile"
   | "catalog"
+  | "promptpay"
   | "table"
   | "printer"
   | "first-paid-order";
@@ -15,9 +16,11 @@ export type ReadinessSnapshot = Readonly<{
   printers: number;
   members: number;
   paidOrders: number;
+  /** ร้านรับเงินด้วย QR ได้แล้ว: ใส่เลขพร้อมเพย์ หรือเปิดใช้ Beam */
+  qrPaymentReady: boolean;
 }>;
 
-export type SetupProfile = Readonly<{ usesTables: boolean; needsPrinting: boolean }>;
+export type SetupProfile = Readonly<{ usesTables: boolean; needsPrinting: boolean; takesPromptPay?: boolean }>;
 
 export type ReadinessStep = Readonly<{ id: ReadinessStepId; status: "complete" | "pending" }>;
 
@@ -32,6 +35,8 @@ function buildRequiredSteps(s: ReadinessSnapshot, p: SetupProfile): ReadinessSte
     ["store-profile", s.profileComplete],
     ["catalog", s.products > 0],
   ];
+  // ร้านที่ยังไม่เคยตอบข้อนี้ถือว่ารับพร้อมเพย์ — รับเงินสดอย่างเดียวตอบ "ไม่รับ" แล้วขั้นนี้หายไป
+  if (p.takesPromptPay !== false) checks.push(["promptpay", s.qrPaymentReady]);
   if (p.usesTables) checks.push(["table", s.tables > 0]);
   if (p.needsPrinting) checks.push(["printer", s.printers > 0]);
   checks.push(["first-paid-order", s.paidOrders > 0]);

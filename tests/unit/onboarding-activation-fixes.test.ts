@@ -16,7 +16,7 @@ describe("ถ้อยคำขั้นเตรียมร้านปรั�
   });
 
   it("ทุกขั้นมีลิงก์ หัวข้อ คำอธิบาย และข้อความแจ้งเตือนครบ", () => {
-    for (const step of ["store-profile", "catalog", "table", "printer", "first-paid-order"] as const) {
+    for (const step of ["store-profile", "catalog", "promptpay", "table", "printer", "first-paid-order"] as const) {
       const copy = getStepCopy(step, null);
       expect(copy.href.startsWith("/")).toBe(true);
       expect(copy.title.length).toBeGreaterThan(0);
