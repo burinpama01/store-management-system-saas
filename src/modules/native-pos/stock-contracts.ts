@@ -15,7 +15,16 @@ export interface NativeStockItem extends NativeStockUnits {
   ingredientId: string;
   name: string;
   category: string | null;
+  /** หมวดที่คนตั้งไว้ */
   frequency: NativeCountFrequency | null;
+  /** ใกล้หมดหรือหมดเร็วแล้วขึ้นรายวันเอง (มีผลกับรายอาทิตย์/รายเดือน) */
+  autoDaily: boolean;
+  /** รอบที่ต้องนับจริงตอนนี้ */
+  round: NativeCountFrequency | null;
+  /** เหตุที่ round ต่างจากหมวด: หมด · ถึงขั้นต่ำ · เหลือใช้ไม่ถึง 3 วัน · นับค้างอยู่ในรอบเดิม (null = อยู่หมวดที่ตั้งไว้) */
+  moved: 'out' | 'low' | 'fast' | 'started' | null;
+  /** เหลือใช้อีกกี่วันโดยประมาณ จากยอดขาย x สูตร และผลนับ null = ยังไม่รู้อัตราใช้ */
+  daysLeft: number | null;
   /** ยอดขั้นต่ำ (ingredients.reorder_point) null = ไม่ได้ตั้ง */
   minQty: number | null;
   /** ยอดคลังที่อนุมัติแล้ว null = ยังไม่เคยตั้งยอด */
@@ -49,5 +58,5 @@ export interface NativeStock {
   items: NativeStockItem[];
   pending: NativePendingCount[];
 }
-/** due = รายวันที่ยังไม่นับ · low = ใกล้หมด/หมด (lowNames ไม่เกิน 3 ชื่อแรก) · pending = ผลนับรอผู้จัดการอนุมัติ */
+/** due = รายวันที่ยังไม่นับ รวมของที่ขึ้นรายวันเอง · low = ใกล้หมด/หมด (lowNames ไม่เกิน 3 ชื่อแรก) · pending = ผลนับรอผู้จัดการอนุมัติ */
 export interface NativeStockBadge { due: number; low: number; lowNames: string[]; pending: number }

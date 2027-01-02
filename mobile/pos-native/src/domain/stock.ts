@@ -39,12 +39,22 @@ export function qtyText(qty: number, unit: NativeStockUnits): string {
 export type CountTask = { key: string; item: NativeStockItem; side: NativeCountSide; done: boolean };
 /** รายการนับของรอบ: วัตถุดิบละหนึ่งแถวต่อฝั่ง ที่ยังไม่นับขึ้นก่อน · เลือกฝั่งแล้วยังเห็นของที่นับรวมทั้งร้าน */
 export function countTasks(items: NativeStockItem[], frequency: NativeCountFrequency, side: NativeCountSide | null): CountTask[] {
-  const tasks = items.filter(item => item.frequency === frequency).flatMap(item => item.sides
+  const tasks = items.filter(item => item.round === frequency).flatMap(item => item.sides
     .filter(value => side === null || value === side || value === 'all')
     .map(value => ({ key: `${item.ingredientId}:${value}`, item, side: value, done: !item.dueSides.includes(value) })));
   return [...tasks.filter(task => !task.done), ...tasks.filter(task => task.done)];
 }
-export const dueCount = (items: NativeStockItem[], frequency: NativeCountFrequency) => items.filter(item => item.frequency === frequency && item.dueSides.length > 0).length;
+export const dueCount = (items: NativeStockItem[], frequency: NativeCountFrequency) => items.filter(item => item.round === frequency && item.dueSides.length > 0).length;
+const label = (frequency: NativeCountFrequency | null) => FREQUENCIES.find(value => value.id === frequency)?.label ?? '';
+/** ของในหมวดนี้ที่ตอนนี้ขึ้นไปนับรายวันแทน */
+export const movedUp = (items: NativeStockItem[], frequency: NativeCountFrequency) => items.filter(item => item.frequency === frequency && frequency !== 'daily' && item.round === 'daily').length;
+/** บอกพนักงานว่าทำไมของชิ้นนี้อยู่รอบนี้ (null = อยู่หมวดของตัวเอง) */
+export function movedText(item: NativeStockItem): string | null {
+  if (!item.moved) return null;
+  if (item.moved === 'started') return `นับค้างไว้ ครบแล้วย้ายไป${label(item.frequency)}`;
+  const why = item.moved === 'out' ? 'ของหมด' : item.moved === 'low' ? 'ใกล้หมด' : `ใช้เร็ว ${(item.daysLeft ?? 0) < 1 ? 'อาจหมดวันนี้' : `เหลือใช้ราว ${Math.floor(item.daysLeft!)} วัน`}`;
+  return `ขึ้นจาก${label(item.frequency)}: ${why}`;
+}
 export const hasSides = (items: NativeStockItem[]) => items.some(item => item.sides.some(side => side !== 'all'));
 /** ปุ่ม "ตรงกับระบบ" ใช้ได้เมื่อรู้ยอดและนับครั้งเดียวจบ — ของสองฝั่งระบบรู้แค่ยอดรวม ต้องกรอกเอง */
 export const canConfirmSame = (item: NativeStockItem): item is NativeStockItem & { onHand: number } => item.onHand !== null && item.onHand >= 0 && item.sides.length === 1;

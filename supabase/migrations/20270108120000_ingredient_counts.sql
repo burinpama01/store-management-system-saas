@@ -8,6 +8,10 @@
 --   * รอบเดียวต่อวัตถุดิบต่อช่วงเวลา (unique) + request_id กันส่งซ้ำ
 --   * พนักงานอ่าน/เขียนผ่าน RPC เท่านั้น ไม่เห็นราคาหรือต้นทุน
 --   * ยอดขั้นต่ำใช้ ingredients.reorder_point เดิม (หน่วยใช้) ร่วมกับหน้าเว็บและระบบแจ้งเตือน
+--   * ของรายอาทิตย์/รายเดือนที่ใกล้หมด หมด หรือเหลือใช้ไม่ถึง 3 วัน ขึ้นรอบรายวันเอง (เจ้าของสั่ง 2027-01-02)
+--     หมวดที่คนตั้งเก็บไว้ตามเดิม รอบที่ต้องนับจริงคำนวณทับทุกครั้งที่อ่าน จึงกลับหมวดเดิมเองเมื่อของพอ
+--     ปิดได้รายตัว (count_auto_daily)
+--   * เปลี่ยนหมวดได้ตลอด: ประวัติเดิมอยู่ครบ รอบที่นับค้างอยู่จบในรอบเดิม และที่นับแล้วในช่วงเดียวกันไม่ต้องนับซ้ำ
 --   * เพิ่มอย่างเดียว ไม่แตะข้อมูลเดิม และไม่เปิดคลังให้ร้านไหน · ต้องขึ้นก่อนโค้ดเว็บ
 --   * ถอยกลับ: ปิด stores.inventory_enabled หน้านับหยุดทันที ประวัติที่นับไว้ยังอยู่
 -- ============================================================
@@ -18,6 +22,9 @@ alter table public.ingredients add constraint ingredients_count_frequency_check
   check (count_frequency is null or count_frequency in ('daily', 'weekly', 'monthly'));
 comment on column public.ingredients.count_frequency is
   'รอบตรวจนับ: daily / weekly (เริ่มวันจันทร์) / monthly · null = ยังไม่จัดหมวด ไม่ขึ้นให้นับ';
+alter table public.ingredients add column if not exists count_auto_daily boolean not null default true;
+comment on column public.ingredients.count_auto_daily is
+  'ของรายอาทิตย์/รายเดือนที่ใกล้หมดหรือหมดเร็ว ขึ้นให้นับรายวันเอง · false = อยู่หมวดที่ตั้งไว้เสมอ';
 
 create table if not exists public.ingredient_counts (
   id              uuid primary key default gen_random_uuid(),
@@ -116,13 +123,83 @@ as $$
                     p_at at time zone coalesce(nullif(p_timezone, ''), 'Asia/Bangkok'))::date;
 $$;
 
--- หนึ่งแถวต่อวัตถุดิบที่เปิดใช้: ใช้ร่วมกันทั้งหน้านับและจุดแดง เพื่อให้ตัวเลขตรงกันเสมอ
--- level = ยอดล่าสุดที่รู้: ผลนับที่รออนุมัติ ถ้าไม่มีใช้ยอดคลัง (null = ยังไม่เคยนับ)
-create or replace function public.ingredient_count_rows(p_store_id uuid)
+-- อัตราใช้ต่อวัน (หน่วยใช้) เฉพาะของที่อาจขึ้นรายวันเอง: รายอาทิตย์/รายเดือน เปิดขึ้นเอง และรู้ยอดแล้ว
+-- = ค่าที่มากกว่าระหว่าง (ก) ยอดขาย 7 วันหลังสุด x สูตร กับ (ข) ของที่หายไประหว่างผลนับสองครั้งหลัง รวมของที่รับเข้า
+-- (ข) จับของเสียและของที่ไม่มีสูตร · นับห่างกันไม่ถึง 20 ชั่วโมงไม่ใช้ เพราะเฉลี่ยต่อวันแล้วเพี้ยน
+create or replace function public.ingredient_count_use(p_store_id uuid, p_ingredient_id uuid default null)
+returns table (ingredient_id uuid, daily_use numeric)
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  with target as materialized (
+    select i.id, i.yield_pct
+      from ingredients i
+     where i.store_id = p_store_id and i.is_active and i.count_auto_daily and i.count_frequency in ('weekly', 'monthly')
+       and (p_ingredient_id is null or i.id = p_ingredient_id)
+       and (exists (select 1 from ingredient_stock st where st.ingredient_id = i.id)
+            or exists (select 1 from ingredient_counts c where c.ingredient_id = i.id and c.status = 'pending'))
+  ),
+  -- รวมรายการที่เหมือนกันก่อนแตกสูตร: ขายลาเต้เย็นหวานน้อย 80 แก้ว แตกสูตรครั้งเดียว
+  sold as materialized (
+    select oi.product_id, oi.variant_id, oi.modifiers, sum(oi.quantity * coalesce(oi.unit_quantity, 1)) as units
+      from orders o
+      join order_items oi on oi.order_id = o.id and oi.voided is not true
+      join products p on p.id = oi.product_id and p.sourcing_mode = 'made'
+     where o.store_id = p_store_id and o.created_at >= now() - interval '7 days'
+       and o.status not in ('voided', 'cancelled', 'refunded')
+       and not exists (select 1 from prepaid_pass_plans pl where pl.sale_product_id = oi.product_id)
+       and oi.product_id in (select rl.product_id from recipe_lines rl join target t on t.id = rl.ingredient_id)
+     group by oi.product_id, oi.variant_id, oi.modifiers
+  ),
+  by_sales as (
+    select t.id, sum(rl.quantity / (t.yield_pct / 100) * s.units) / 7 as daily
+      from sold s
+      cross join lateral ingredient_usage_options(s.product_id, s.modifiers) o
+      cross join lateral costing_recipe_lines(s.product_id, s.variant_id, o.option_ids) rl
+      join target t on t.id = rl.ingredient_id
+     group by t.id
+  ),
+  by_counts as (
+    select t.id,
+           (c0.counted_qty - c1.counted_qty + coalesce((
+              select sum(m.qty_delta) from ingredient_movements m
+               where m.ingredient_id = t.id and m.created_at > c0.last_counted_at and m.created_at <= c1.last_counted_at
+                 and (m.movement_type in ('receive', 'receive_void') or (m.movement_type = 'manual_adjust' and m.qty_delta > 0))), 0))
+           / (extract(epoch from c1.last_counted_at - c0.last_counted_at)::numeric / 86400) as daily
+      from target t
+      cross join lateral (
+        select c.counted_qty, c.last_counted_at from ingredient_counts c
+         where c.ingredient_id = t.id and c.status in ('pending', 'matched', 'approved')
+         order by c.last_counted_at desc limit 1
+      ) c1
+      -- นับถี่: เทียบย้อนไปไกลสุดใน 7 วัน · นับห่าง: เทียบกับครั้งก่อนหน้า
+      cross join lateral (
+        select c.counted_qty, c.last_counted_at from ingredient_counts c
+         where c.ingredient_id = t.id and c.status in ('pending', 'matched', 'approved')
+           and c.last_counted_at <= c1.last_counted_at - interval '20 hours'
+         order by (c.last_counted_at >= c1.last_counted_at - interval '7 days') desc,
+                  case when c.last_counted_at >= c1.last_counted_at - interval '7 days' then c.last_counted_at end,
+                  c.last_counted_at desc
+         limit 1
+      ) c0
+  )
+  select t.id, greatest(coalesce(s.daily, 0), coalesce(c.daily, 0))
+    from target t
+    left join by_sales s on s.id = t.id
+    left join by_counts c on c.id = t.id;
+$$;
+
+-- หนึ่งแถวต่อวัตถุดิบที่เปิดใช้: ใช้ร่วมกันทั้งหน้านับ จุดแดง และตอนบันทึก เพื่อให้ตรงกันเสมอ
+-- level = ยอดล่าสุดที่รู้: ผลนับที่รออนุมัติรวมของที่เข้าออกหลังนับ (สูตรเดียวกับตอนอนุมัติ) ถ้าไม่มีใช้ยอดคลัง (null = ยังไม่เคยนับ)
+-- frequency = หมวดที่คนตั้ง · round = รอบที่ต้องนับจริง · moved = เหตุที่ round ต่างจาก frequency:
+--   out หมด · low ถึงขั้นต่ำ · fast เหลือใช้ไม่ถึง 3 วัน (ยอดล่าสุด - อัตราใช้ x วันตั้งแต่นับ) · started นับค้างในรอบเดิม
+create or replace function public.ingredient_count_rows(p_store_id uuid, p_ingredient_id uuid default null)
 returns table (
   ingredient_id uuid, name text, category text, purchase_unit text, usage_unit text, usage_per_purchase numeric,
-  frequency text, min_qty numeric, on_hand numeric, sides text[], count_id uuid, status text,
-  due_sides text[], level numeric, low text
+  frequency text, auto_daily boolean, min_qty numeric, on_hand numeric, sides text[], round text, moved text, days_left numeric,
+  count_id uuid, status text, due_sides text[], level numeric, low text
 )
 language sql
 stable
@@ -130,55 +207,105 @@ security definer
 set search_path = public, pg_temp
 as $$
   with base as (
-    select i.*, s.timezone, st.on_hand as stock_on_hand
+    select i.*, s.timezone, st.on_hand as stock_on_hand, pend.last_counted_at as pending_at,
+           coalesce(pend.counted_qty, st.on_hand) as level,
+           case
+             when coalesce(pend.counted_qty, st.on_hand) <= 0 then 'out'
+             when coalesce(pend.counted_qty, st.on_hand) <= i.reorder_point then 'low'
+           end as low
       from ingredients i
       join stores s on s.id = i.store_id
       left join ingredient_stock st on st.ingredient_id = i.id
-     where i.store_id = p_store_id and i.is_active
+      left join lateral (
+        select x.last_counted_at,
+               x.counted_qty + coalesce((select sum(m.qty_delta) from ingredient_movements m where m.ingredient_id = i.id and m.created_at > x.last_counted_at), 0) as counted_qty
+          from ingredient_counts x
+         where x.ingredient_id = i.id and x.status = 'pending'
+           and not exists (select 1 from ingredient_movements m where m.ingredient_id = i.id and m.created_at > x.last_counted_at
+                              and m.movement_type in ('opening', 'manual_adjust', 'count_adjust'))
+         order by x.last_counted_at desc limit 1
+      ) pend on true
+     where i.store_id = p_store_id and i.is_active and (p_ingredient_id is null or i.id = p_ingredient_id)
   ),
   side as (
     select rl.ingredient_id, array_agg(distinct ks.stock_side order by ks.stock_side) as sides
       from recipe_lines rl
       join products p on p.id = rl.product_id and p.is_active
       join kitchen_stations ks on ks.id = p.kitchen_station_id and ks.is_active and ks.stock_side is not null
-     where rl.store_id = p_store_id
+     where rl.store_id = p_store_id and (p_ingredient_id is null or rl.ingredient_id = p_ingredient_id)
      group by rl.ingredient_id
   ),
-  joined as (
-    select b.*, coalesce(sd.sides, array['all']) as sides, c.id as count_id, c.status as count_status, pend.counted_qty as pending_qty
+  -- เวลาที่ยอดล่าสุดถูกตั้ง: ผลนับใช้เวลาที่นับ ไม่ใช่เวลาที่อนุมัติ · มีแต่รับของเข้า = ครั้งแรกที่รับ
+  paced as (
+    select b.*,
+           case when u.daily_use > 0 then b.level / u.daily_use - extract(epoch from now() - coalesce(
+             b.pending_at,
+             greatest(
+               (select max(c.last_counted_at) from ingredient_counts c where c.ingredient_id = b.id and c.status in ('matched', 'approved')),
+               (select max(m.created_at) from ingredient_movements m where m.ingredient_id = b.id
+                  and m.movement_type not in ('receive', 'receive_void') and m.reference_type is distinct from 'ingredient_count')),
+             (select min(m.created_at) from ingredient_movements m where m.ingredient_id = b.id),
+             now()))::numeric / 86400 end as days_left
       from base b
-      left join side sd on sd.ingredient_id = b.id
-      left join ingredient_counts c
-        on c.ingredient_id = b.id and c.frequency = b.count_frequency
-       and c.period_start = ingredient_count_period(b.count_frequency, b.timezone)
+      left join ingredient_count_use(p_store_id, p_ingredient_id) u on u.ingredient_id = b.id
+  ),
+  pulled as (
+    select d.*, last.frequency as last_frequency, last.period_start as last_start, last.status as last_status, last.last_counted_at as last_at,
+           case when d.count_auto_daily and d.count_frequency in ('weekly', 'monthly')
+                then coalesce(d.low, case when d.days_left < 3 then 'fast' end) end as pull
+      from paced d
       left join lateral (
-        select x.counted_qty from ingredient_counts x
-         where x.ingredient_id = b.id and x.status = 'pending'
-         order by x.last_counted_at desc limit 1
-      ) pend on true
+        select x.frequency, x.period_start, x.status, x.last_counted_at from ingredient_counts x
+         where x.ingredient_id = d.id order by x.last_counted_at desc nulls last limit 1
+      ) last on true
+  ),
+  rounds as (
+    select p.*,
+           case
+             when p.count_frequency is null then null
+             -- นับไปแล้วฝั่งหนึ่งวันนี้: ให้จบในรอบเดิม แม้หมวดหรือยอดเปลี่ยนระหว่างนั้น
+             when p.last_status = 'open' and ingredient_count_period('daily', p.timezone, p.last_at) = ingredient_count_period('daily', p.timezone) then p.last_frequency
+             when p.pull is not null then 'daily'
+             when p.last_status = 'open' and p.count_frequency <> 'daily'
+              and p.last_start = ingredient_count_period(p.last_frequency, p.timezone) then p.last_frequency
+             else p.count_frequency
+           end as round
+      from pulled p
+  ),
+  joined as (
+    select r.*, coalesce(sd.sides, array['all']) as sides, c.id as count_id, c.status as count_status
+      from rounds r
+      left join side sd on sd.ingredient_id = r.id
+      -- ผลนับของรอบนี้ หรือผลที่นับครบแล้วในช่วงเวลาเดียวกันแม้นับไว้ในหมวดอื่น
+      left join lateral (
+        select x.id, x.status from ingredient_counts x
+         where x.ingredient_id = r.id
+           and ((x.frequency = r.round and x.period_start = ingredient_count_period(r.round, r.timezone))
+             or (x.status not in ('open', 'rejected')
+                 and ingredient_count_period(r.round, r.timezone, x.last_counted_at) = ingredient_count_period(r.round, r.timezone)))
+         order by x.last_counted_at desc nulls last limit 1
+      ) c on r.round is not null
   )
   select j.id, j.name, j.category, j.purchase_unit, j.usage_unit, j.usage_per_purchase,
-         j.count_frequency, j.reorder_point, j.stock_on_hand, j.sides, j.count_id, j.count_status,
+         j.count_frequency, j.count_auto_daily, j.reorder_point, j.stock_on_hand, j.sides, j.round,
+         case when j.round is distinct from j.count_frequency then case when j.round = 'daily' then coalesce(j.pull, 'started') else 'started' end end,
+         case when j.days_left is not null then round(greatest(j.days_left, 0), 1) end, j.count_id, j.count_status,
          case
-           when j.count_frequency is null then array[]::text[]
+           when j.round is null then array[]::text[]
            when j.count_id is null or j.count_status = 'rejected' then j.sides
            when j.count_status <> 'open' then array[]::text[]
            else array(select x from unnest(j.sides) x
                        where not exists (select 1 from ingredient_count_entries e where e.count_id = j.count_id and e.side = x))
          end,
-         coalesce(j.pending_qty, j.stock_on_hand),
-         case
-           when coalesce(j.pending_qty, j.stock_on_hand) is null then null
-           when coalesce(j.pending_qty, j.stock_on_hand) <= 0 then 'out'
-           when j.reorder_point is not null and coalesce(j.pending_qty, j.stock_on_hand) <= j.reorder_point then 'low'
-         end
+         j.level, j.low
     from joined j;
 $$;
 
 revoke all on function public.ingredient_count_guard(uuid, text, boolean) from public, anon, authenticated;
 revoke all on function public.ingredient_count_sides(uuid) from public, anon, authenticated;
 revoke all on function public.ingredient_count_period(text, text, timestamptz) from public, anon, authenticated;
-revoke all on function public.ingredient_count_rows(uuid) from public, anon, authenticated;
+revoke all on function public.ingredient_count_use(uuid, uuid) from public, anon, authenticated;
+revoke all on function public.ingredient_count_rows(uuid, uuid) from public, anon, authenticated;
 
 -- ------------------------------------------------------------
 -- RPC: หน้านับ (พนักงานขึ้นไป) — ไม่คืนราคาหรือต้นทุน
@@ -205,7 +332,7 @@ begin
       select jsonb_agg(jsonb_build_object(
         'ingredientId', r.ingredient_id, 'name', r.name, 'category', r.category,
         'purchaseUnit', r.purchase_unit, 'usageUnit', r.usage_unit, 'usagePerPurchase', r.usage_per_purchase,
-        'frequency', r.frequency, 'minQty', r.min_qty, 'onHand', r.on_hand, 'sides', to_jsonb(r.sides),
+        'frequency', r.frequency, 'autoDaily', r.auto_daily, 'round', r.round, 'moved', r.moved, 'daysLeft', r.days_left, 'minQty', r.min_qty, 'onHand', r.on_hand, 'sides', to_jsonb(r.sides),
         'status', r.status, 'dueSides', to_jsonb(r.due_sides), 'level', r.level, 'low', r.low,
         'entries', coalesce((
           select jsonb_agg(jsonb_build_object('side', e.side, 'qty', e.qty, 'note', e.note, 'countedBy', e.counted_by, 'countedAt', e.counted_at) order by e.side)
@@ -227,7 +354,7 @@ begin
 end;
 $$;
 
--- RPC: ตัวเลขจุดแดง — รายวันที่ยังไม่นับ · ของใกล้หมด/หมด · ผลนับรออนุมัติ (เฉพาะผู้จัดการขึ้นไป)
+-- RPC: ตัวเลขจุดแดง — รายวันที่ยังไม่นับ (รวมของที่ขึ้นรายวันเอง) · ของใกล้หมด/หมด · ผลนับรออนุมัติ (เฉพาะผู้จัดการขึ้นไป)
 create or replace function public.ingredient_count_badge(p_store_id uuid)
 returns jsonb
 language plpgsql
@@ -243,7 +370,7 @@ begin
     return jsonb_build_object('due', 0, 'low', 0, 'lowNames', '[]'::jsonb, 'pending', 0);
   end if;
   select jsonb_build_object(
-           'due', count(*) filter (where r.frequency = 'daily' and cardinality(r.due_sides) > 0),
+           'due', count(*) filter (where r.round = 'daily' and cardinality(r.due_sides) > 0),
            'low', count(*) filter (where r.low is not null),
            'lowNames', coalesce(to_jsonb((array_agg(r.name order by (r.low = 'out') desc, r.name) filter (where r.low is not null))[1:3]), '[]'::jsonb),
            'pending', case when auth_user_role_in_store(v_org, p_store_id, 'manager')
@@ -277,6 +404,7 @@ declare
   v_sides text[];
   v_count ingredient_counts%rowtype;
   v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_round text;
   v_total numeric;
   v_on_hand numeric;
   v_status text;
@@ -284,25 +412,27 @@ begin
   if p_request_id is null then raise exception 'count_invalid'; end if;
   if p_qty is null or p_qty < 0 or p_qty > 9999999999 then raise exception 'count_invalid_qty'; end if;
   if char_length(coalesce(v_note, '')) > 200 then raise exception 'count_invalid'; end if;
-  select * into v_ing from ingredients where id = p_ingredient_id and store_id = p_store_id and is_active;
+  select * into v_ing from ingredients where id = p_ingredient_id and store_id = p_store_id and is_active
+   for no key update; -- ทีละคนต่อวัตถุดิบ: รอบที่ต้องนับขึ้นกับผลนับล่าสุด
   if not found then raise exception 'count_ingredient_not_found'; end if;
   if v_ing.count_frequency is null then raise exception 'count_not_scheduled'; end if;
   v_sides := ingredient_count_sides(v_ing.id);
   if p_side is null or not (p_side = any(v_sides)) then raise exception 'count_invalid_side'; end if;
 
+  -- เน็ตหลุดแล้วแอปส่งซ้ำ: คำขอเดิมไม่เขียนทับสิ่งที่เกิดหลังจากนั้น · ดูทุกรอบ เพราะครั้งแรกอาจทำให้ของย้ายรอบไปแล้ว
+  select c.status into v_status from ingredient_count_entries e join ingredient_counts c on c.id = e.count_id
+   where c.ingredient_id = v_ing.id and e.request_id = p_request_id limit 1;
+  if found then return jsonb_build_object('status', v_status, 'repeated', true); end if;
+
   select timezone into v_tz from stores where id = p_store_id;
+  select r.round into v_round from ingredient_count_rows(p_store_id, v_ing.id) r;
   insert into ingredient_counts (organization_id, store_id, ingredient_id, frequency, period_start)
-  values (v_org, p_store_id, v_ing.id, v_ing.count_frequency, ingredient_count_period(v_ing.count_frequency, v_tz))
+  values (v_org, p_store_id, v_ing.id, v_round, ingredient_count_period(v_round, v_tz))
   on conflict (ingredient_id, frequency, period_start) do nothing;
   select * into v_count from ingredient_counts
-   where ingredient_id = v_ing.id and frequency = v_ing.count_frequency
-     and period_start = ingredient_count_period(v_ing.count_frequency, v_tz)
+   where ingredient_id = v_ing.id and frequency = v_round
+     and period_start = ingredient_count_period(v_round, v_tz)
    for update;
-
-  -- เน็ตหลุดแล้วแอปส่งซ้ำ: คำขอเดิมไม่เขียนทับสิ่งที่เกิดหลังจากนั้น
-  if exists (select 1 from ingredient_count_entries where count_id = v_count.id and request_id = p_request_id) then
-    return jsonb_build_object('status', v_count.status, 'repeated', true);
-  end if;
 
   -- รอบที่จบแล้ว (อนุมัติ/ตรง/ตีกลับ) นับใหม่ = เริ่มทุกฝั่งใหม่ ไม่เอายอดเก่าของอีกฝั่งมาบวก
   delete from ingredient_count_entries e
@@ -419,8 +549,8 @@ end;
 $$;
 
 -- ------------------------------------------------------------
--- RPC: จัดหมวดและยอดขั้นต่ำ (ผู้จัดการขึ้นไป) — ทำก่อนเปิดคลังได้
--- p_items: [{"ingredientId": uuid, "frequency"?: text|null, "minQty"?: number|null}] ช่องที่ไม่ส่งมา = คงเดิม
+-- RPC: จัดหมวด ยอดขั้นต่ำ และการขึ้นรายวันเอง (ผู้จัดการขึ้นไป) — ทำก่อนเปิดคลังได้
+-- p_items: [{"ingredientId": uuid, "frequency"?: text|null, "minQty"?: number|null, "autoDaily"?: boolean}] ช่องที่ไม่ส่งมา = คงเดิม
 -- ------------------------------------------------------------
 create or replace function public.ingredient_count_configure(p_store_id uuid, p_items jsonb)
 returns integer
@@ -438,12 +568,14 @@ begin
   end if;
   for v_item in select * from jsonb_array_elements(p_items) loop
     if coalesce(v_item->>'frequency', 'daily') not in ('daily', 'weekly', 'monthly')
-       or coalesce((v_item->>'minQty')::numeric, 0) not between 0 and 9999999999 then
+       or coalesce((v_item->>'minQty')::numeric, 0) not between 0 and 9999999999
+       or (v_item ? 'autoDaily' and jsonb_typeof(v_item->'autoDaily') <> 'boolean') then
       raise exception 'count_invalid';
     end if;
     update ingredients
        set count_frequency = case when v_item ? 'frequency' then v_item->>'frequency' else count_frequency end,
-           reorder_point = case when v_item ? 'minQty' then round((v_item->>'minQty')::numeric, 4) else reorder_point end
+           reorder_point = case when v_item ? 'minQty' then round((v_item->>'minQty')::numeric, 4) else reorder_point end,
+           count_auto_daily = case when v_item ? 'autoDaily' then (v_item->>'autoDaily')::boolean else count_auto_daily end
      where id = (v_item->>'ingredientId')::uuid and store_id = p_store_id;
     if not found then raise exception 'count_ingredient_not_found'; end if;
     v_done := v_done + 1;

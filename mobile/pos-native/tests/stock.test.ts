@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { NativePendingCount, NativeStockItem } from '../../../src/modules/native-pos/stock-contracts';
-import { approvable, canConfirmSame, countTasks, countedQty, diffText, dueCount, lowBarText, lowItems, lowText, parseQty, qtyText, stockTodo, taskStatus } from '../src/domain/stock';
+import { approvable, canConfirmSame, countTasks, countedQty, diffText, dueCount, lowBarText, lowItems, lowText, movedText, movedUp, parseQty, qtyText, stockTodo, taskStatus } from '../src/domain/stock';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const bag = { purchaseUnit: 'ถุง', usageUnit: 'กรัม', usagePerPurchase: 1000 };
 const piece = { purchaseUnit: 'ชิ้น', usageUnit: 'ชิ้น', usagePerPurchase: 1 };
 const milk = { purchaseUnit: 'ml', usageUnit: 'ml', usagePerPurchase: 1000 };
-const item = (patch: Partial<NativeStockItem> = {}): NativeStockItem => ({ ...bag, ingredientId: 'a', name: 'ผงโกโก้', category: null, frequency: 'daily', minQty: null, onHand: null, level: null, low: null, sides: ['bar'], dueSides: ['bar'], status: null, entries: [], ...patch });
+const item = (patch: Partial<NativeStockItem> = {}): NativeStockItem => ({ ...bag, ingredientId: 'a', name: 'ผงโกโก้', category: null, frequency: 'daily', round: patch.frequency === undefined ? 'daily' : patch.frequency, autoDaily: true, moved: null, daysLeft: null, minQty: null, onHand: null, level: null, low: null, sides: ['bar'], dueSides: ['bar'], status: null, entries: [], ...patch });
 const entry = (side: 'bar' | 'kitchen' | 'all', qty: number) => ({ side, qty, note: null, countedByName: 'มิ้ว', countedAt: '2027-01-02T10:00:00Z', mine: false });
 
 describe('หน่วยนับ', () => {
@@ -47,6 +47,19 @@ describe('รายการนับตามรอบ', () => {
   });
 });
 
+describe('ขึ้นรายวันเองเมื่อใกล้หมดหรือหมดเร็ว', () => {
+  const up = (patch: Partial<NativeStockItem>) => item({ frequency: 'weekly', round: 'daily', moved: 'low', ...patch });
+  it('ไปอยู่รายการรายวันและนับเป็นงานค้าง ไม่เหลือในหมวดเดิม', () => {
+    const items = [up({ ingredientId: 'u' }), item({ ingredientId: 'w', frequency: 'weekly' }), item({ ingredientId: 'd' })];
+    expect(countTasks(items, 'daily', null).map(task => task.item.ingredientId)).toEqual(['u', 'd']); expect(countTasks(items, 'weekly', null).map(task => task.item.ingredientId)).toEqual(['w']);
+    expect([dueCount(items, 'daily'), dueCount(items, 'weekly'), movedUp(items, 'weekly'), movedUp(items, 'daily'), movedUp(items, 'monthly')]).toEqual([2, 1, 1, 0, 0]);
+  });
+  it('บอกเหตุผลให้พนักงานเห็นทุกแบบ', () => {
+    expect([up({}), up({ moved: 'out', frequency: 'monthly' }), up({ moved: 'fast', daysLeft: 2.5 }), up({ moved: 'fast', daysLeft: 0.4 }), item({ frequency: 'monthly', round: 'weekly', moved: 'started' }), item()].map(movedText)).toEqual([
+      'ขึ้นจากรายอาทิตย์: ใกล้หมด', 'ขึ้นจากรายเดือน: ของหมด', 'ขึ้นจากรายอาทิตย์: ใช้เร็ว เหลือใช้ราว 2 วัน', 'ขึ้นจากรายอาทิตย์: ใช้เร็ว อาจหมดวันนี้', 'นับค้างไว้ ครบแล้วย้ายไปรายเดือน', null]);
+  });
+});
+
 describe('ของใกล้หมดและจุดแดง', () => {
   it('ของหมดขึ้นก่อน และบอกขั้นต่ำ', () => {
     const list = lowItems([item({ name: 'ก', low: 'low', level: 800, minQty: 1000 }), item({ name: 'ข' }), item({ name: 'ค', low: 'out', level: 0 })]);
@@ -75,6 +88,9 @@ describe('ต่อเข้ากับแอป', () => {
     expect(app).toContain("{tab === 'stock' && parity?.stock && !isDemo && <Stock"); expect(app).toMatch(/MORE_TABS = \[.*'stock'/);
     expect(app).toContain('if (!parity?.stock || isDemo || !session || !boot?.store) return;'); expect(app).toContain("{tab === 'sale' && parity?.stock && !isDemo && <StockLowBar");
     expect(read('../src/domain/more-menu.ts')).toContain("[real('stock'), { id: 'stock'"); expect(read('../src/MoreMenu.tsx')).toContain("{item.id === 'stock' && <Badge corner count={stockDue}");
+  });
+  it('จัดรอบนับได้ครบ: หมวด ขั้นต่ำ และสวิตช์ขึ้นรายวันเอง', () => {
+    expect(screen).toContain('set(item.ingredientId, { autoDaily: !auto })'); expect(screen).toContain('...(autoDaily === undefined ? {} : { autoDaily })'); expect(screen).toContain('{movedText(item) && <Text style={st.moved}>');
   });
   it('รหัสคำขอเปลี่ยนเมื่อแก้ตัวเลขเท่านั้น กดซ้ำหลังเน็ตหลุดเป็นคำขอเดิม', () => {
     expect(screen).toContain('...patch, requestId: Crypto.randomUUID() }'); expect(screen).toContain('const requestId = draft?.requestId ?? Crypto.randomUUID();');

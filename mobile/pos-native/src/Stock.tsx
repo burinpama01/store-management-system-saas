@@ -4,7 +4,7 @@ import * as Crypto from 'expo-crypto';
 import type { NativeCountFrequency, NativeCountSide, NativePendingCount, NativeStock, NativeStockItem } from '../../../src/modules/native-pos/stock-contracts';
 import { Badge } from './Badge';
 import { Btn, ui } from './ParityUi';
-import { FREQUENCIES, SIDE_LABEL, STOCK_POLL_MS, approvable, canConfirmSame, countTasks, countedQty, diffText, dueCount, hasSides, lowItems, lowText, parseQty, qtyText, singleUnit, taskStatus, type CountTask } from './domain/stock';
+import { FREQUENCIES, SIDE_LABEL, STOCK_POLL_MS, approvable, canConfirmSame, countTasks, countedQty, diffText, dueCount, hasSides, lowItems, lowText, movedText, movedUp, parseQty, qtyText, singleUnit, taskStatus, type CountTask } from './domain/stock';
 import { theme } from './theme';
 
 type Request = <T>(operation: string, body?: unknown) => Promise<T>;
@@ -65,6 +65,7 @@ export function Stock({ request, busy, perform, onChanged }: Props) {
     {current !== 'pending' && <TextInput accessibilityLabel="ค้นหาวัตถุดิบ" placeholder="ค้นหาวัตถุดิบ…" placeholderTextColor={theme.muted} value={query} onChangeText={setQuery} style={ui.input} />}
     {frequency && <>
       {hasSides(data.items) && <View style={ui.actions}>{([null, 'bar', 'kitchen'] as const).map(value => <Pressable key={String(value)} accessibilityRole="radio" accessibilityState={{ checked: side === value }} onPress={() => setSide(value)} style={[st.side, side === value && st.sideOn]}><Text style={{ color: theme.primary, fontWeight: '600' }}>{value ? SIDE_LABEL[value] : 'ทุกฝั่ง'}</Text></Pressable>)}</View>}
+      {movedUp(data.items, frequency.id) > 0 && <Text style={ui.small}>{movedUp(data.items, frequency.id)} รายการใกล้หมดหรือหมดเร็ว ขึ้นไปอยู่แท็บรายวันแล้ว</Text>}
       <CountList tasks={countTasks(data.items, frequency.id, side).filter(task => match(task.item))} round={frequency.round} canManage={data.canManage} busy={busy} save={(task, qty, note, requestId) => act(async () => {
         const { status } = await request<{ status: string }>('stock-count', { requestId, ingredientId: task.item.ingredientId, side: task.side, qty, note });
         return `บันทึก ${task.item.name} แล้ว${status === 'matched' ? ' ตรงกับระบบ' : status === 'pending' ? ' รออนุมัติ' : ' รออีกฝั่งนับ'}`;
@@ -97,6 +98,7 @@ function CountList({ tasks, round, canManage, busy, save }: { tasks: CountTask[]
       const qty = countedQty(draft?.full ?? '', draft?.rest ?? '', item); const one = singleUnit(item);
       return <View key={task.key} style={[ui.card, { gap: 8 }, task.done && { backgroundColor: theme.background }]}>
         <View style={ui.rowBetween}><Text style={[ui.bold, { flexShrink: 1 }]}>{item.name}{task.side === 'all' ? '' : ` (${SIDE_LABEL[task.side]})`}</Text>{!open && <Btn secondary label="นับใหม่" disabled={busy} onPress={() => setAgain(task.key)} />}</View>
+        {movedText(item) && <Text style={st.moved}>{movedText(item)}</Text>}
         <Text style={[ui.small, item.status === 'rejected' && !task.done && { color: theme.danger }]}>{taskStatus(task)}{item.onHand !== null ? ` · ในระบบ${item.sides.length > 1 ? 'รวมทั้งร้าน' : ''} ${qtyText(item.onHand, item)}` : ''}</Text>
         {open && <>
           <View style={st.fields}>
@@ -144,8 +146,8 @@ function Pending({ list, busy, decide }: { list: NativePendingCount[]; busy: boo
   </View>;
 }
 
-type Change = { frequency?: NativeCountFrequency | null; min?: string };
-type Saved = { ingredientId: string; frequency?: NativeCountFrequency | null; minQty?: number | null };
+type Change = { frequency?: NativeCountFrequency | null; min?: string; autoDaily?: boolean };
+type Saved = { ingredientId: string; frequency?: NativeCountFrequency | null; minQty?: number | null; autoDaily?: boolean };
 function Setup({ items, match, busy, save }: { items: NativeStockItem[]; match: (item: NativeStockItem) => boolean; busy: boolean; save: (items: Saved[]) => Promise<boolean> }) {
   const [changes, setChanges] = useState<Record<string, Change>>({}); const [onlyNew, setOnlyNew] = useState(false);
   const unit = (item: NativeStockItem) => (singleUnit(item) ? 1 : item.usagePerPurchase);
@@ -157,8 +159,8 @@ function Setup({ items, match, busy, save }: { items: NativeStockItem[]; match: 
     const byId = new Map(items.map(item => [item.ingredientId, item]));
     const payload = ids.flatMap((id): Saved[] => {
       const item = byId.get(id); if (!item) return [];
-      const { frequency, min } = changes[id]!; const typed = min === undefined ? undefined : parseQty(min);
-      return [{ ingredientId: id, ...(frequency === undefined ? {} : { frequency }), ...(typed === undefined ? {} : { minQty: typed === null ? null : Math.round(typed * unit(item) * 10_000) / 10_000 }) }];
+      const { frequency, min, autoDaily } = changes[id]!; const typed = min === undefined ? undefined : parseQty(min);
+      return [{ ingredientId: id, ...(frequency === undefined ? {} : { frequency }), ...(typed === undefined ? {} : { minQty: typed === null ? null : Math.round(typed * unit(item) * 10_000) / 10_000 }), ...(autoDaily === undefined ? {} : { autoDaily }) }];
     });
     if (payload.length && await save(payload)) setChanges(value => Object.fromEntries(Object.entries(value).filter(([id]) => !payload.some(item => item.ingredientId === id))));
   };
@@ -166,10 +168,13 @@ function Setup({ items, match, busy, save }: { items: NativeStockItem[]; match: 
     <View style={ui.rowBetween}><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: onlyNew }} onPress={() => setOnlyNew(value => !value)} style={[st.side, onlyNew && st.sideOn]}><Text style={{ color: theme.primary, fontWeight: '600' }}>เฉพาะที่ยังไม่จัด ({items.filter(item => item.frequency === null).length})</Text></Pressable><Btn label={ids.length ? `บันทึก ${ids.length} รายการ` : 'บันทึก'} disabled={busy || !ids.length || invalid} onPress={() => void submit()} /></View>
     {shown.map(item => {
       const change = changes[item.ingredientId]; const frequency = change?.frequency === undefined ? item.frequency : change.frequency;
+      const auto = change?.autoDaily ?? item.autoDaily;
       const min = change?.min ?? (item.minQty === null ? '' : String(Math.round(item.minQty / unit(item) * 10_000) / 10_000));
       return <View key={item.ingredientId} style={[ui.card, { gap: 8 }]}>
         <Text style={ui.bold}>{item.name}</Text>
         <View style={ui.actions}>{FREQUENCIES.map(value => <Pressable key={value.id} accessibilityRole="radio" accessibilityState={{ checked: frequency === value.id }} accessibilityLabel={`${item.name} ${value.label}`} onPress={() => set(item.ingredientId, { frequency: frequency === value.id ? null : value.id })} style={[st.side, frequency === value.id && st.chipOn]}><Text style={{ color: frequency === value.id ? '#fff' : theme.primary, fontWeight: '600' }}>{value.label}</Text></Pressable>)}</View>
+        {(frequency === 'weekly' || frequency === 'monthly') && <Pressable accessibilityRole="switch" accessibilityState={{ checked: auto }} accessibilityLabel={`${item.name} ใกล้หมดหรือหมดเร็ว ขึ้นรายวันเอง`} onPress={() => set(item.ingredientId, { autoDaily: !auto })} style={[st.side, auto && st.sideOn]}><Text style={{ color: theme.primary, fontWeight: '600' }}>ใกล้หมดหรือหมดเร็ว ขึ้นรายวันเอง: {auto ? 'เปิด' : 'ปิด'}</Text></Pressable>}
+        {movedText(item) && <Text style={ui.small}>ตอนนี้: {movedText(item)}</Text>}
         <Field label={`เตือนเมื่อเหลือไม่เกิน (${singleUnit(item) ? item.usageUnit : item.purchaseUnit})`} name={item.name} value={min} onChange={text => set(item.ingredientId, { min: text })} />
       </View>;
     })}
@@ -190,6 +195,7 @@ const st = StyleSheet.create({
   side: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: theme.borderStrong, backgroundColor: theme.surface }, sideOn: { backgroundColor: theme.soft, borderColor: theme.primary },
   fields: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: theme.border },
+  moved: { color: '#78350f', fontWeight: '600', fontSize: 14, lineHeight: 21 },
   low: { backgroundColor: '#fef3c7', borderRadius: 12, padding: 12, gap: 2 }, lowTitle: { color: '#78350f', fontWeight: '700', fontSize: 15 }, lowText: { color: '#78350f', fontSize: 14, lineHeight: 21 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fef3c7', paddingLeft: 16, marginBottom: 6 },
 });

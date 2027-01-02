@@ -37,7 +37,8 @@ const configureSchema = z.object({
     ingredientId: uuid,
     frequency: z.enum(['daily', 'weekly', 'monthly']).nullable().optional(),
     minQty: qty.nullable().optional(),
-  }).strict().refine((item) => item.frequency !== undefined || item.minQty !== undefined)).min(1).max(500),
+    autoDaily: z.boolean().optional(),
+  }).strict().refine((item) => item.frequency !== undefined || item.minQty !== undefined || item.autoDaily !== undefined)).min(1).max(500),
 }).strict();
 
 const ERRORS: Array<[string, string, number]> = [

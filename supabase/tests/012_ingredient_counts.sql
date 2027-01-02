@@ -7,7 +7,8 @@ select plan(1);
 
 create temp table t(k text primary key, id uuid not null default gen_random_uuid()) on commit drop;
 insert into t(k) select unnest(array['org','orgx','store','store2','storex','cat','st_bar','st_kit','latte','curry','milk','egg','rice','salt','other',
-  'owner','manager','manager2','staff','staff2','outsider','r1','r2']);
+  'owner','manager','manager2','staff','staff2','outsider','r1','r2','r3',
+  'pie','tea','flour','leaf','bag','box','ice']);
 grant select on t to authenticated;
 create function pg_temp.i(p text) returns uuid language sql as $$ select id from t where k = p $$;
 create function pg_temp.ok(p_ok boolean, p_msg text) returns void language plpgsql as $$
@@ -175,7 +176,110 @@ reset role;
 select set_config('request.jwt.claims', '', true);
 select pg_temp.fails($q$select ingredient_count_sheet(pg_temp.i('store'))$q$, 'count_not_authenticated', 'ไม่ล็อกอินอ่านไม่ได้');
 
--- 11) แพ็กเกจไม่มีระบบสต็อก
+-- 11) รายอาทิตย์/รายเดือนที่ใกล้หมดหรือหมดเร็ว ขึ้นรายวันเอง หมวดที่ตั้งไว้ไม่เปลี่ยน
+create function pg_temp.conf(p_ing text, p_patch jsonb) returns integer language sql as $$
+  select ingredient_count_configure(pg_temp.i('store'), jsonb_build_array(jsonb_build_object('ingredientId', pg_temp.i(p_ing)) || p_patch)) $$;
+create function pg_temp.due() returns integer language sql as $$ select (ingredient_count_badge(pg_temp.i('store'))->>'due')::int $$;
+-- เลื่อนผลนับล่าสุดย้อนหลัง p_days วัน (รวมวันเริ่มรอบ ให้เหมือนนับวันนั้นจริง)
+create function pg_temp.ago(p_ing text, p_days numeric) returns void language sql as $$
+  update ingredient_counts set last_counted_at = last_counted_at - p_days * interval '1 day',
+         period_start = ingredient_count_period(frequency, 'Asia/Bangkok', last_counted_at - p_days * interval '1 day')
+   where id = pg_temp.cid(p_ing) $$;
+create function pg_temp.receive(p_ing text, p_qty numeric) returns void language sql as $$
+  insert into ingredient_movements(organization_id, store_id, ingredient_id, movement_type, qty_delta, before_qty, after_qty, created_at)
+  select pg_temp.i('org'), pg_temp.i('store'), pg_temp.i(p_ing), 'receive', p_qty, on_hand, on_hand + p_qty, clock_timestamp() from ingredient_stock where ingredient_id = pg_temp.i(p_ing);
+  update ingredient_stock set on_hand = on_hand + p_qty where ingredient_id = pg_temp.i(p_ing) $$;
+create function pg_temp.is(p_ing text, p_round text, p_moved text, p_due boolean) returns boolean language sql as $$
+  select (r->>'round') is not distinct from p_round and (r->>'moved') is not distinct from p_moved and (jsonb_array_length(r->'dueSides') > 0) = p_due from pg_temp.row(p_ing) r $$;
+insert into products(id, organization_id, store_id, category_id, name, base_price, kitchen_station_id) values
+  (pg_temp.i('pie'), pg_temp.i('org'), pg_temp.i('store'), pg_temp.i('cat'), 'pie', 60, pg_temp.i('st_kit')),
+  (pg_temp.i('tea'), pg_temp.i('org'), pg_temp.i('store'), pg_temp.i('cat'), 'tea', 60, pg_temp.i('st_bar'));
+insert into ingredients(id, organization_id, store_id, name, purchase_unit, usage_unit, usage_per_purchase, purchase_price)
+select pg_temp.i(k), pg_temp.i('org'), pg_temp.i('store'), k, 'แพ็ก', 'กรัม', 1000, 50 from unnest(array['flour','leaf','bag','box','ice']) k;
+insert into recipe_lines(organization_id, store_id, product_id, ingredient_id, quantity)
+select pg_temp.i('org'), pg_temp.i('store'), pg_temp.i(p), pg_temp.i(g), 10 from (values ('pie','flour'),('tea','leaf'),('tea','ice'),('pie','ice')) v(p,g);
+select pg_temp.as_user('owner');
+select ingredient_count_configure(pg_temp.i('store'), (select jsonb_agg(jsonb_build_object('ingredientId', pg_temp.i(k), 'frequency', f))
+  from (values ('flour','weekly'),('leaf','weekly'),('bag','monthly'),('box','monthly'),('ice','weekly')) v(k,f)));
+select pg_temp.conf('flour', '{"minQty": 100}');
+select pg_temp.ok(pg_temp.is('flour','weekly',null,true) and pg_temp.is('bag','monthly',null,true) and (pg_temp.row('flour')->>'autoDaily')::boolean, 'ยังไม่เคยนับ อยู่หมวดที่ตั้งไว้ และเปิดขึ้นเองเป็นค่าเริ่มต้น');
+create temp table base_due as select pg_temp.due() as n;
+grant select on base_due to authenticated;
+
+select pg_temp.save('flour','kitchen',500);
+select pg_temp.decide('flour','approve',500);
+select pg_temp.ok(pg_temp.is('flour','weekly',null,false), 'ของพอ นับแล้วจบรอบอาทิตย์');
+select pg_temp.save('flour','kitchen',80, pg_temp.i('r3'));
+select pg_temp.ok(pg_temp.is('flour','daily','low',false) and pg_temp.due() = (select n from base_due), 'นับเจอว่าใกล้หมด ขึ้นรายวัน แต่วันนี้นับแล้วไม่ให้นับซ้ำ');
+select pg_temp.save('flour','kitchen',9999, pg_temp.i('r3'));
+select pg_temp.ok((select count(*) = 1 and min(counted_qty) = 80 from ingredient_counts where ingredient_id = pg_temp.i('flour')), 'ส่งคำขอเดิมซ้ำหลังของย้ายรอบ ไม่เกิดผลนับใหม่');
+select pg_temp.decide('flour','approve',80);
+select pg_temp.ago('flour', 1);
+select pg_temp.ok(pg_temp.is('flour','daily','low',true) and pg_temp.due() = (select n + 1 from base_due), 'วันถัดไปยังใกล้หมด ขึ้นให้นับรายวันและจุดแดงนับรวม');
+select pg_temp.as_user('staff');
+select pg_temp.ok(pg_temp.due() = (select n + 1 from base_due) and pg_temp.save('flour','kitchen',90) = 'pending', 'พนักงานเห็นและนับได้');
+select pg_temp.ok((select frequency = 'daily' from ingredient_counts where id = pg_temp.cid('flour')) and (select count_frequency = 'weekly' from ingredients where id = pg_temp.i('flour')), 'เก็บเป็นผลนับรายวัน หมวดที่คนตั้งยังเป็นรายอาทิตย์');
+select pg_temp.receive('flour', 1000);
+select pg_temp.ok(pg_temp.is('flour','weekly',null,false) and (pg_temp.row('flour')->>'level')::numeric = 1090, 'รับของเข้าจนพอ กลับรายอาทิตย์เอง แม้ผลนับยังรออนุมัติ และไม่ต้องนับซ้ำในอาทิตย์นี้');
+select pg_temp.as_user('owner');
+select pg_temp.decide('flour','approve',90);
+select pg_temp.ok(pg_temp.hand('flour') = 1090 and pg_temp.is('flour','weekly',null,false), 'อนุมัติแล้วยอดเท่ากับที่แสดงก่อนอนุมัติ');
+
+-- หมด ขึ้นได้แม้ไม่ตั้งขั้นต่ำ · ปิดรายตัวแล้วอยู่หมวดเดิม แต่คำเตือนใกล้หมดยังอยู่
+select pg_temp.save('bag','all',0);
+select pg_temp.ok(pg_temp.is('bag','daily','out',false), 'หมด ขึ้นรายวันแม้ไม่ได้ตั้งขั้นต่ำ');
+select pg_temp.conf('bag', '{"autoDaily": false}');
+select pg_temp.ok(pg_temp.is('bag','monthly',null,false) and pg_temp.row('bag')->>'low' = 'out' and not (pg_temp.row('bag')->>'autoDaily')::boolean, 'ปิดขึ้นเองรายตัว อยู่รายเดือน แต่ยังเตือนว่าหมด');
+select pg_temp.conf('bag', '{"minQty": 5}');
+select pg_temp.ok((select not count_auto_daily and count_frequency = 'monthly' from ingredients where id = pg_temp.i('bag')), 'แก้ขั้นต่ำ ไม่ไปเปิดสวิตช์หรือเปลี่ยนหมวด');
+select pg_temp.fails($q$select pg_temp.conf('bag', '{"autoDaily": "yes"}')$q$, 'count_invalid', 'ค่าสวิตช์ที่ไม่ใช่จริง/เท็จถูกปฏิเสธ');
+select pg_temp.fails($q$select pg_temp.conf('bag', '{"autoDaily": null}')$q$, 'count_invalid', 'ค่าสวิตช์ว่างถูกปฏิเสธ');
+
+-- หมดเร็วจากยอดขาย: ชา 70 แก้วใน 7 วัน x 10 กรัม = วันละ 100 · บิลยกเลิกและรายการที่ลบไม่นับ
+with o as (insert into orders(id, organization_id, store_id, order_number, status, paid_at)
+  select gen_random_uuid(), pg_temp.i('org'), pg_temp.i('store'), gen_random_uuid()::text, s, now() from unnest(array['paid','voided']) s returning id, status)
+insert into order_items(order_id, product_id, product_name, modifiers, quantity, unit_price, total_price, unit_quantity, voided)
+select o.id, pg_temp.i('tea'), 'tea', '[]', 70, 10, 700, 1, v from o cross join (values (false), (true)) x(v) where o.status = 'paid' or not v;
+select pg_temp.save('leaf','bar',1000);
+select pg_temp.ok(pg_temp.is('leaf','weekly',null,false) and (pg_temp.row('leaf')->>'daysLeft')::numeric = 10, 'ใช้วันละ 100 เหลือ 1000 = 10 วัน ไม่ต้องขึ้น');
+select pg_temp.decide('leaf','approve',1000);
+select pg_temp.ago('leaf', 8);
+select pg_temp.ok(pg_temp.is('leaf','daily','fast',true) and (pg_temp.row('leaf')->>'daysLeft')::numeric = 2 and pg_temp.row('leaf')->>'low' is null, 'นับไว้ 8 วันก่อน เหลือใช้อีก 2 วัน ขึ้นรายวันเพราะหมดเร็ว แม้ไม่ได้ตั้งขั้นต่ำ');
+select pg_temp.receive('leaf', 500);
+select pg_temp.ok((pg_temp.row('leaf')->>'daysLeft')::numeric = 7 and pg_temp.row('leaf')->>'moved' is null, 'รับของเข้า กลับหมวดเดิม');
+
+-- หมดเร็วจากผลนับสองครั้ง: ของที่ไม่มีสูตร
+select pg_temp.save('box','all',1000);
+select pg_temp.decide('box','approve',1000);
+select pg_temp.ago('box', 0.5);
+update ingredient_counts set frequency = 'daily', period_start = period_start - 400 where id = pg_temp.cid('box');
+select pg_temp.save('box','all',500);
+select pg_temp.ok(pg_temp.row('box')->>'daysLeft' is null, 'นับห่างกันครึ่งวัน ยังไม่ใช้คิดอัตรา');
+update ingredient_counts set last_counted_at = last_counted_at - interval '3.5 days' where ingredient_id = pg_temp.i('box') and counted_qty = 1000;
+select pg_temp.ok(pg_temp.is('box','monthly',null,false) and (pg_temp.row('box')->>'daysLeft')::numeric = 4, 'หายไป 500 ใน 4 วัน เหลือ 500 = 4 วัน ยังไม่ขึ้น');
+select pg_temp.save('box','all',300);
+select pg_temp.ok(pg_temp.is('box','daily','fast',false), 'หายไป 700 ใน 4 วัน เหลือไม่ถึง 3 วัน ขึ้นรายวัน');
+
+-- 12) เปลี่ยนหมวดกลางรอบ: รอบที่ค้างจบในรอบเดิม ประวัติอยู่ครบ ไม่ต้องนับซ้ำ
+select pg_temp.save('ice','bar',50000);
+select pg_temp.conf('ice', '{"frequency": "monthly"}');
+select pg_temp.ok(pg_temp.is('ice','weekly','started',true) and pg_temp.row('ice')->>'frequency' = 'monthly' and pg_temp.row('ice')->'dueSides' = '["kitchen"]', 'นับไปฝั่งเดียวแล้วเปลี่ยนหมวด ยังนับต่อในรอบเดิม');
+select pg_temp.ok(pg_temp.save('ice','kitchen',30000) = 'pending' and pg_temp.is('ice','monthly',null,false), 'นับครบแล้วจึงย้ายไปหมวดใหม่ และถือว่านับแล้วในเดือนนี้');
+select pg_temp.ok((select count(*) = 1 and min(counted_qty) = 80000 from ingredient_counts where ingredient_id = pg_temp.i('ice')), 'ยอดสองฝั่งรวมเป็นผลนับเดียว');
+select pg_temp.conf('ice', '{"frequency": "daily"}');
+select pg_temp.ok(pg_temp.is('ice','daily',null,false) and pg_temp.decide('ice','approve',80000) = 'approved', 'สลับเป็นรายวัน วันนี้นับแล้วไม่ต้องนับซ้ำ ผลที่ค้างยังอนุมัติได้');
+select pg_temp.conf('ice', '{"frequency": null}');
+select pg_temp.ok(pg_temp.is('ice',null,null,false) and (select count(*) from ingredient_counts where ingredient_id = pg_temp.i('ice')) = 1, 'เอาออกจากรอบนับ ประวัติยังอยู่');
+select pg_temp.conf('ice', '{"frequency": "weekly"}');
+select pg_temp.decide('box','reject',300);
+select pg_temp.ok(pg_temp.row('box')->'dueSides' = '["all"]', 'ตีกลับของที่ขึ้นรายวันเอง ต้องนับใหม่');
+select pg_temp.as_user('staff');
+select pg_temp.fails($q$select pg_temp.conf('ice', '{"autoDaily": false}')$q$, 'count_forbidden', 'พนักงานปิดสวิตช์ไม่ได้');
+set local role authenticated;
+select pg_temp.fails($q$select * from ingredient_count_use(pg_temp.i('store'))$q$, 'permission denied', 'เรียกตัวคำนวณอัตราใช้ตรงไม่ได้');
+reset role;
+
+-- 13) แพ็กเกจไม่มีระบบสต็อก
 update subscriptions set plan = 'free' where organization_id = pg_temp.i('org');
 select pg_temp.as_user('owner');
 select pg_temp.fails($q$select ingredient_count_sheet(pg_temp.i('store'))$q$, 'count_plan_locked', 'แพ็กเกจไม่มีระบบสต็อก');

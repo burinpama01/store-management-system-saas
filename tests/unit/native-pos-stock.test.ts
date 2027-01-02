@@ -55,10 +55,10 @@ describe('สต็อกวัตถุดิบในแอป POS', () => {
   });
   it('ตั้งรอบนับ/ขั้นต่ำ: ส่งเฉพาะช่องที่แก้ ล้างค่าด้วย null ได้ และไม่รับรายการว่าง', async () => {
     m.rpc.mockResolvedValue({ data: 2, error: null });
-    const items = [{ ingredientId: id(2), frequency: 'daily' }, { ingredientId: id(3), minQty: null }];
+    const items = [{ ingredientId: id(2), frequency: 'daily' }, { ingredientId: id(3), minQty: null }, { ingredientId: id(4), autoDaily: false }];
     expect(await nativeStock('stock-configure', { items }, scope())).toEqual({ status: 200, body: { saved: 2 } });
     expect(m.rpc).toHaveBeenCalledWith('ingredient_count_configure', { p_store_id: id(1), p_items: items });
-    for (const bad of [[], [{ ingredientId: id(2) }], [{ ingredientId: id(2), frequency: 'yearly' }], [{ ingredientId: id(2), minQty: -1 }]]) expect((await nativeStock('stock-configure', { items: bad }, scope())).status).toBe(400);
+    for (const bad of [[], [{ ingredientId: id(2) }], [{ ingredientId: id(2), frequency: 'yearly' }], [{ ingredientId: id(2), minQty: -1 }], [{ ingredientId: id(2), autoDaily: 'no' }]]) expect((await nativeStock('stock-configure', { items: bad }, scope())).status).toBe(400);
   });
   it('ข้อความผิดพลาดเป็นภาษาไทย ไม่ส่งข้อความ SQL ดิบ', () => {
     expect(stockError('count_invalid_side')).toMatchObject({ status: 409 }); expect(stockError('count_inventory_disabled')).toMatchObject({ status: 409, body: { error: expect.stringContaining('ยังไม่ได้เปิดคลัง') } });
