@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { LandingNewFeatures } from "@/shared/components/marketing/LandingNewFeatures";
-import { LandingWorkflow } from "@/shared/components/marketing/LandingWorkflow";
+import { LandingWorkflow, type LandingWorkflowStep } from "@/shared/components/marketing/LandingWorkflow";
 import { MarketingFooter, MarketingHeader } from "@/shared/components/marketing/MarketingShell";
 import { LandingPlayground } from "@/shared/components/marketing/LandingPlayground";
 import { LandingStoreLogos } from "@/shared/components/marketing/LandingStoreLogos";
@@ -22,36 +22,40 @@ export const metadata = {
 
 const FEATURE_CHIPS = ["POS", "QR Ordering", "สั่งออนไลน์", "จอลูกค้า", "สมาชิก", "สต็อก", "ลงเวลา", "เงินเดือน", "รายงาน", "หลายสาขา"];
 
-const FLOW_STEPS = [
+// requires = ด่านแพ็กเกจจริงของหัวข้อนั้น ป้ายคำนวณจากสิทธิ์จริง (landingPlanLabel) · ไม่ใส่ = ทุกแพ็กเกจ
+const FLOW_STEPS: LandingWorkflowStep[] = [
   {
     title: "POS",
     detail: "รับออเดอร์ จัดการบิล และชำระเงิน",
-    bullets: ["เลือกสินค้าและรับออเดอร์", "จัดการโต๊ะและบิล", "รับชำระเงินและพิมพ์ใบเสร็จ", "ใช้ส่วนลดและคูปอง"],
+    bullets: ["เลือกสินค้าและรับออเดอร์", "แตะโต๊ะในแปลนร้านเพื่อเปิดบิลบนเว็บ", "รับชำระเงินและพิมพ์ใบเสร็จ", "หักค่า GP ของแอปเดลิเวอรีตอนคิดเงิน"],
   },
   {
     title: "QR Ordering",
     detail: "ลูกค้าสั่งเอง ลดงานหน้าร้าน",
+    requires: "qrOrdering",
     bullets: ["เปิดเมนูของร้านผ่าน QR โต๊ะ", "เลือกเมนูและส่งออร์เดอร์", "ดูออร์เดอร์ของโต๊ะ", "เรียกพนักงานและขอเช็คบิล"],
   },
   {
     title: "สต็อกสินค้า",
     detail: "จัดการ Stock Pool และจำนวนคงเหลือ",
+    requires: "stockManagement",
     bullets: ["ใช้สต็อกกลางร่วมกันหลายตัวเลือกสินค้า", "กำหนดจำนวนที่ตัดต่อการขาย", "เพิ่มและปรับยอดคงเหลือ", "ตั้งเกณฑ์เตือนสต็อกต่ำ"],
   },
   {
     title: "ลงเวลา",
     detail: "เช็กอินพนักงานและวันหยุดร้าน",
-    bullets: ["ลงชื่อเข้าและออกงาน", "ดูปฏิทินและสถานะการลงเวลา", "ขอลาและอนุมัติคำขอในระบบ", "ตั้งค่า GPS ยืนยันพื้นที่เข้างาน"],
+    bullets: ["ลงชื่อเข้าและออกงาน", "ดูปฏิทินและสถานะการลงเวลา", "ขอลาและอนุมัติคำขอในระบบ", "ยืนยันพื้นที่เข้างานด้วย GPS (Premium ขึ้นไป)"],
   },
   {
     title: "รายงาน",
-    detail: "ยอดขาย ช่องทางชำระเงิน และสินค้าขายดี",
-    bullets: ["เลือกช่วงเวลาและดูยอดขายรายวัน", "ดูจำนวนออร์เดอร์และค่าเฉลี่ยต่อบิล", "เปรียบเทียบช่องทางชำระเงินและสินค้าขายดี", "ส่งออกรายงาน CSV"],
+    detail: "ยอดขาย รายจ่าย และสินค้าขายดี",
+    bullets: ["เลือกช่วงเวลาและดูยอดขายรายวัน", "ดูรายจ่ายแยกหมวด (Standard ขึ้นไป)", "เทียบช่องทางชำระเงินและสินค้าขายดี (Standard ขึ้นไป)", "ส่งออกรายงาน CSV (Standard ขึ้นไป)"],
   },
   {
     title: "หลายสาขา",
     detail: "จัดการสาขาภายในองค์กรเดียวกัน",
-    bullets: ["เพิ่มสาขาตามสิทธิ์แพ็กเกจ", "เลือกสาขาจากแถบด้านข้าง", "ระบบจำสาขาที่กำลังใช้งาน", "แยกข้อมูลของแต่ละสาขา"],
+    requires: "multiBranchReporting",
+    bullets: ["เพิ่มสาขาใหม่จากหน้าตั้งค่า", "เลือกสาขาจากแถบด้านข้าง", "ระบบจำสาขาที่กำลังใช้งาน", "แยกข้อมูลของแต่ละสาขา"],
   },
 ];
 
@@ -154,7 +158,7 @@ export default async function LandingPage() {
       <section className="reference-final" id="customers">
         <span className="play-eyebrow">ให้เรื่องจัดการร้าน เป็นเรื่องง่าย</span>
         <h2>พร้อมให้เจ้าของร้านเห็นภาพรวมในที่เดียว</h2>
-        <p>เริ่มจากร้านเดียว แล้วขยายเป็นหลายสาขาได้โดยไม่ต้องเปลี่ยนระบบ</p>
+        <p>เริ่มจากร้านเดียวได้ทุกแพ็กเกจ เมื่อจะเพิ่มสาขา ใช้ Enterprise หรือ Business ที่เลือกฟีเจอร์เพิ่มสาขา โดยไม่ต้องเปลี่ยนระบบ</p>
         <Link href="/register" className="btn-primary reference-primary-cta">
           เริ่มใช้งาน StoreOS
         </Link>

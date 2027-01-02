@@ -50,6 +50,24 @@ describe("workflow CSS 3D", () => {
     expect(container.querySelectorAll("img, canvas")).toHaveLength(0);
   });
 
+  it("ติดป้ายแพ็กเกจเฉพาะหัวข้อที่มีด่าน", () => {
+    const { container } = render(
+      <LandingWorkflow
+        steps={[
+          { title: "POS", detail: "ขาย", bullets: [] },
+          { title: "QR Ordering", detail: "สั่งเอง", bullets: [], requires: "qrOrdering" },
+          { title: "หลายสาขา", detail: "สาขา", bullets: [], requires: "multiBranchReporting" },
+        ]}
+      />,
+    );
+    const panel = () => container.querySelector(".reference-feature-copy .play-news-plan")?.textContent;
+    expect(panel()).toBeUndefined();
+    const cards = container.querySelectorAll(".reference-mini-card");
+    expect([...cards].map((card) => card.querySelector(".play-news-plan")?.textContent)).toEqual(["Premium ขึ้นไป", "Enterprise"]);
+    fireEvent.click(cards[1]);
+    expect(panel()).toBe("Enterprise");
+  });
+
   it("animates only while visible and respects user pause, tab hiding and reduced motion", () => {
     const { container, unmount } = render(<WorkflowDemo3D step={0} />);
     const demo = container.querySelector(".workflow-demo")!;

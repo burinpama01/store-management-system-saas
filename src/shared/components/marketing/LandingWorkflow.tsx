@@ -3,11 +3,14 @@
 import { type CSSProperties, useState } from "react";
 import { GlassPanel } from "./MarketingShell";
 import { WorkflowDemo3D } from "./WorkflowDemo3D";
+import { landingPlanLabel, type LandingFeatureGate } from "./landing-new-features";
 
 export type LandingWorkflowStep = {
   title: string;
   detail: string;
   bullets: string[];
+  /** ด่านแพ็กเกจจริงของหัวข้อนี้ — ไม่ใส่ = ทุกแพ็กเกจ */
+  requires?: LandingFeatureGate;
 };
 
 type LandingWorkflowProps = {
@@ -17,6 +20,7 @@ type LandingWorkflowProps = {
 export function LandingWorkflow({ steps }: LandingWorkflowProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const activeStep = steps[activeIndex] ?? steps[0];
+  const activePlan = landingPlanLabel(activeStep.requires);
   const progress = steps.length > 1 ? `${(activeIndex / (steps.length - 1)) * 100}%` : "0%";
 
   return (
@@ -44,6 +48,7 @@ export function LandingWorkflow({ steps }: LandingWorkflowProps) {
         <div key={activeStep.title} className="reference-feature-copy">
           <span className="reference-number">{activeIndex + 1}</span>
           <h3>{activeStep.title}</h3>
+          {activePlan && <span className="play-news-plan">{activePlan}</span>}
           <p>{activeStep.detail}</p>
           <ul>
             {activeStep.bullets.map((item) => (
@@ -60,6 +65,7 @@ export function LandingWorkflow({ steps }: LandingWorkflowProps) {
       <div className="reference-mini-grid">
         {steps.slice(1).map((step, index) => {
           const stepIndex = index + 1;
+          const plan = landingPlanLabel(step.requires);
 
           return (
             <button
@@ -72,6 +78,7 @@ export function LandingWorkflow({ steps }: LandingWorkflowProps) {
               <span>{stepIndex + 1}</span>
               <strong>{step.title}</strong>
               <p>{step.detail}</p>
+              {plan && <em className="play-news-plan">{plan}</em>}
             </button>
           );
         })}

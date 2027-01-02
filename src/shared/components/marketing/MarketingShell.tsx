@@ -77,8 +77,9 @@ export function MarketingFooter({ showSupportEmail = false }: { showSupportEmail
     <footer className="marketing-footer">
       <MarketingBrand />
       <span>ระบบจัดการร้าน POS, QR ordering, สต็อก, ลงเวลา และรายงานในระบบเดียว</span>
-      <nav className="marketing-footer-links" aria-label={showSupportEmail ? "ติดต่อและเอกสารทางกฎหมาย" : "เอกสารทางกฎหมาย"}>
+      <nav className="marketing-footer-links" aria-label={showSupportEmail ? "ติดต่อ คู่มือ และเอกสารทางกฎหมาย" : "คู่มือและเอกสารทางกฎหมาย"}>
         {showSupportEmail ? <a href={`mailto:${SUPPORT_EMAIL}`}>ติดต่อเรา: {SUPPORT_EMAIL}</a> : null}
+        <Link href="/guide">คู่มือใช้งาน</Link>
         <Link href="/privacy-policy">นโยบายความเป็นส่วนตัว</Link>
         <Link href="/terms-of-service">ข้อกำหนดการใช้บริการ</Link>
       </nav>

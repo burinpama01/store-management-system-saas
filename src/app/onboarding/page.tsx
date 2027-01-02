@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getResolvedCurrentPermissions } from "@/modules/auth/guards";
+import { getOrganizationBillingState } from "@/modules/billing/billing-service";
 import { getReadinessSnapshot, getStaffSetupSnapshot } from "@/modules/onboarding/repository";
 import { getStoreReadiness } from "@/modules/onboarding/readiness";
 import { getStaffSetup } from "@/modules/onboarding/staff-setup";
@@ -8,6 +9,7 @@ import { getStepCopy } from "@/modules/onboarding/step-copy";
 import { getStore } from "@/modules/stores/repository";
 import { LineAddDialog } from "./LineAddDialog";
 import { MenuTemplatePicker } from "./MenuTemplatePicker";
+import { getPackageStatus, SetupFootnote } from "./SetupFootnote";
 import { SetupProfileForm } from "./SetupProfileForm";
 import { StaffSetupSection } from "./StaffSetupSection";
 import { pageMetadata } from "@/shared/navigation/page-titles";
@@ -53,6 +55,7 @@ export default async function OnboardingPage({
   const canAddStaff = resolved.can("users.manage") && resolved.can("attendance.manage");
   const staffRes =
     profile?.hasStaff && canAddStaff ? await getStaffSetupSnapshot(ctx.storeId, ctx.organizationId) : null;
+  const packageStatus = getPackageStatus(await getOrganizationBillingState(ctx.organizationId), ctx.role === "super_admin");
   const membersCount = snapshotRes.data?.members ?? null;
   const setupForm = (
     <SetupProfileForm
@@ -154,20 +157,7 @@ export default async function OnboardingPage({
                 </Link>
               );
             })}
-            <p className="text-xs text-[var(--muted)]">
-              เพิ่มพนักงานและเลือกแพ็กเกจทำภายหลังได้ — ทำเองคนเดียวก็เริ่มขายได้:{" "}
-              {canAddStaff ? (
-                <>
-                  <Link href="/staff" className="font-bold underline">
-                    พนักงาน
-                  </Link>{" "}
-                  ·{" "}
-                </>
-              ) : null}
-              <Link href="/settings/billing" className="font-bold underline">
-                แพ็กเกจ
-              </Link>
-            </p>
+            <SetupFootnote status={packageStatus} canAddStaff={canAddStaff} />
           </div>
         ) : null}
 
