@@ -6,7 +6,8 @@ import { GlassPanel, MarketingFooter, MarketingHeader } from "@/shared/component
 import { GuideText } from "../GuideText";
 
 export const dynamic = "force-static";
-export const dynamicParams = false;
+// ห้ามตั้ง dynamicParams = false: revalidatePath("/", "layout") (เช่น ตอนร้านเปิดเช็กลิสต์) ล้างหน้าที่สร้างไว้
+// แล้ว Next สร้างใหม่ไม่ได้ ทุกบทจะกลายเป็น 404 จนกว่าจะ deploy ใหม่ · บทที่ไม่มีจริงใช้ notFound() ด้านล่าง
 
 type GuideChapterPageProps = { params: Promise<{ slug: string }> };
 

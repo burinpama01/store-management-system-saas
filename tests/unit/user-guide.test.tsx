@@ -107,6 +107,15 @@ describe("หน้าคู่มือ", () => {
   });
 });
 
+describe("หน้าบทหลังล้างแคชทั้งเว็บ", () => {
+  it("สร้างใหม่ได้หลัง revalidatePath('/', 'layout') และบทที่ไม่มีจริงยังเป็น 404", async () => {
+    // dynamicParams = false ทำให้ทุกบทเป็น 404 หลังมีร้านเปิดเช็กลิสต์ (ลองเจอในเบราว์เซอร์จริง 2 ม.ค. 2027)
+    const page = await import("@/app/guide/[slug]/page");
+    expect(page).not.toHaveProperty("dynamicParams", false);
+    await expect(GuideChapterPage({ params: Promise.resolve({ slug: "nope" }) })).rejects.toThrow(/NEXT_HTTP_ERROR_FALLBACK;404/);
+  });
+});
+
 describe("proxy กับหน้าคู่มือ", () => {
   beforeEach(() => updateSession.mockReset().mockResolvedValue(new Response("session")));
   const open = (url: string) => proxy(new NextRequest(url, { headers: { host: new URL(url).host } }));
