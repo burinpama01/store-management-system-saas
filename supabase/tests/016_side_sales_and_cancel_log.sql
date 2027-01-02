@@ -246,6 +246,7 @@ begin
   perform pg_temp.act(0); update stores set require_ticket_delete_reason = true where id = s;
   perform pg_temp.act(4);
   perform pg_temp.fails(format('select delete_pos_saved_ticket(%L, %L, %L)', s, '99990000-0000-0000-0000-0000000006f5', '  '), '22023', 'บังคับแล้วลบโดยไม่มีเหตุผลไม่ได้');
+  perform pg_temp.fails(format('select finish_pos_saved_ticket(%L, %L, %L)', s, '99990000-0000-0000-0000-0000000006f5', gen_random_uuid()), '22023', 'บังคับแล้วอ้างบิลปลอมเพื่อข้ามเหตุผลไม่ได้');
   perform pg_temp.act(5); perform pg_temp.fails(format('select delete_pos_saved_ticket(%L, %L, %L)', s, '99990000-0000-0000-0000-0000000006f5', 'กดผิด'), '42501', 'พนักงานทั่วไปลบไม่ได้');
   perform pg_temp.act(6); perform pg_temp.fails(format('select delete_pos_saved_ticket(%L, %L, %L)', s, '99990000-0000-0000-0000-0000000006f5', 'กดผิด'), '42501', 'ร้านอื่นลบไม่ได้');
   perform pg_temp.fails(format('select finish_pos_saved_ticket(%L, %L, %L)', s, '99990000-0000-0000-0000-0000000006f5', v_id), '42501', 'ร้านอื่นปิดตั๋วไม่ได้');

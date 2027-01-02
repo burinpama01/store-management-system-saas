@@ -105,6 +105,15 @@ export function StoreSettingsForm({
           <InfoItem label="สกุลเงิน" value={store.currencyCode} />
           <InfoItem label="ที่อยู่" value={store.address ?? "ยังไม่ได้ตั้งค่า"} wide />
           <InfoItem
+            label="เหตุผลที่พนักงานต้องเลือกใน POS"
+            value={[
+              "ยกเลิกบิล",
+              store.requireTicketDeleteReason ? "ลบบิลพัก" : null,
+              store.requireDiscountReason ? "ให้ส่วนลด" : null,
+            ].filter(Boolean).join(", ")}
+            wide
+          />
+          <InfoItem
             label="ฟีเจอร์"
             value={[
               store.buffetEnabled && canUseBuffet ? "บุฟเฟต์" : null,

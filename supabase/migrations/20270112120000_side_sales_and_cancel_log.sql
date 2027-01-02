@@ -552,7 +552,7 @@ revoke all on function public.delete_pos_saved_ticket(uuid, uuid, text, boolean)
 grant execute on function public.delete_pos_saved_ticket(uuid, uuid, text, boolean) to authenticated;
 
 -- เก็บเงินจากบิลพักเสร็จ: เอาตั๋วออกโดยไม่จดว่าเป็นการลบ เฉพาะเมื่อมีบิลของร้านนี้ที่ยังไม่ถูกยกเลิก
--- ไม่ตรงเงื่อนไข = ยังลบให้ แต่จดไว้เป็นการลบที่ไม่มีเหตุผล
+-- ไม่ตรงเงื่อนไข = จดไว้เป็นการลบที่ไม่มีเหตุผล · ร้านที่เปิดบังคับเหตุผล: ไม่ลบให้
 create or replace function public.finish_pos_saved_ticket(p_store_id uuid, p_ticket_id uuid, p_order_id uuid)
 returns void
 language plpgsql
@@ -572,6 +572,9 @@ begin
   if exists (select 1 from orders o where o.id = p_order_id and o.store_id = p_store_id
                 and o.status in ('open', 'pending_payment', 'paid') and o.created_at >= v_ticket.created_at - interval '1 day') then -- เวลาเปิดตั๋วมาจากเครื่องขาย นาฬิกาอาจเพี้ยน
     perform set_config('storeos.finished_ticket', p_ticket_id::text, true);
+  elsif jsonb_array_length(v_ticket.cart_snapshot -> 'items') > 0
+        and (select st.require_ticket_delete_reason from stores st where st.id = p_store_id) then
+    raise exception 'ไม่พบบิลที่เก็บเงินจากตั๋วนี้ — ถ้าต้องการลบ กรุณาเลือกเหตุผล' using errcode = '22023';
   end if;
   delete from pos_saved_tickets where id = p_ticket_id and store_id = p_store_id;
   perform set_config('storeos.finished_ticket', '', true);
